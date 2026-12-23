@@ -1,0 +1,232 @@
+//! Top bar (compass, title, search, buttons) and the document tabs.
+
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+use egui::{
+    Align, Align2, Area, Id, Key, Layout, Order, Popup, Pos2, Rect, Response, Sense, Shape, Stroke,
+    TextEdit, Ui, UiBuilder, Vec2,
+};
+
+use super::Ctx;
+use crate::branding::PRODUCT;
+use crate::icons;
+use crate::theme::Look;
+
+#[derive(Default)]
+pub struct Search {
+    text: String,
+    highlighted: usize,
+    open: bool,
+}
+
+pub fn top(ui: &mut Ui, cx: &mut Ctx, search: &mut Search) {
+    let look = *cx.look;
+    let bar = ui.max_rect();
+    let width = look.s.search.min(bar.width() / 3.0);
+    let field = Rect::from_center_size(bar.center(), Vec2::new(width, look.s.button));
+    let left = Rect::from_min_max(bar.min, Pos2::new(field.left() - look.s.gap, bar.bottom()));
+    let right = Rect::from_min_max(Pos2::new(field.right() + look.s.gap, bar.top()), bar.max);
+
+    let builder = UiBuilder::new()
+        .max_rect(left)
+        .layout(Layout::left_to_right(Align::Center));
+    ui.scope_builder(builder, |ui| {
+        compass(ui, cx);
+        let title = format!("{PRODUCT} | {}", cx.state.document_name());
+        let text = egui::RichText::new(title).size(look.s.text_title).strong();
+        ui.add(egui::Label::new(text).truncate());
+    });
+    let builder = UiBuilder::new()
+        .max_rect(right)
+        .layout(Layout::right_to_left(Align::Center));
+    ui.scope_builder(builder, |ui| {
+        for (command, icon) in [("app.help", "help"), ("app.preferences", "settings")] {
+            if icons::button(ui, &look, icon, &cx.tooltip(command)).clicked() {
+                cx.invoke(command);
+            }
+        }
+    });
+    search_field(ui, cx, search, field);
+    ui.painter()
+        .hline(bar.x_range(), bar.bottom(), look.border());
+}
+
+/// The round four-quadrant button that lists the workbenches.
+fn compass(ui: &mut Ui, cx: &mut Ctx) {
+    let look = *cx.look;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(look.s.compass), Sense::click());
+    paint_compass(ui, &look, rect, &response);
+    Popup::menu(&response).show(|ui| {
+        ui.label(egui::RichText::new("Workbenches").color(look.c.text_dim));
+        for bench in &cx.state.config.layout.workbenches {
+            let active = bench.id == cx.state.workbench;
+            if ui.selectable_label(active, &bench.label).clicked() {
+                cx.queue
+                    .push((format!("workbench.{}", bench.id), Default::default()));
+                ui.close();
+            }
+        }
+    });
+    response.on_hover_text("Compass: switch workbench");
+}
+
+fn paint_compass(ui: &Ui, look: &Look, rect: Rect, response: &Response) {
+    let center = rect.center();
+    let radius = rect.width() / 2.0;
+    let painter = ui.painter();
+    for quadrant in 0..4u8 {
+        let start = FRAC_PI_2 * f32::from(quadrant) - FRAC_PI_2 / 2.0;
+        let mut points = vec![center];
+        points.extend((0..=8u8).map(|i| {
+            let a = start + TAU / 4.0 * f32::from(i) / 8.0;
+            center + radius * Vec2::angled(a)
+        }));
+        let color = look.c.compass[usize::from(quadrant % 2)];
+        let gap = Stroke::new(look.s.line * 2.0, look.c.panel);
+        painter.add(Shape::convex_polygon(points, color, gap));
+    }
+    painter.circle(center, radius / 3.0, look.c.panel, look.border());
+    if response.hovered() {
+        painter.circle_stroke(center, radius, Stroke::new(look.s.line * 2.0, look.c.text));
+    }
+}
+
+/// Centred command search with a result list below it.
+fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
+    let look = *cx.look;
+    let pad = look.s.gap;
+    let edit = TextEdit::singleline(&mut search.text)
+        .hint_text("Search commands")
+        .align(Align2::LEFT_CENTER)
+        .margin(egui::Margin {
+            left: (look.s.icon + pad).round() as i8,
+            right: pad.round() as i8,
+            top: 0,
+            bottom: 0,
+        });
+    let response = ui.put(rect, edit);
+    let icon = Rect::from_center_size(
+        Pos2::new(rect.left() + pad + look.s.icon / 2.0, rect.center().y),
+        Vec2::splat(look.s.icon * 0.8),
+    );
+    let dim = look.c.text_dim;
+    icons::draw(
+        ui.painter(),
+        icon,
+        "search",
+        dim,
+        look.c.accent,
+        look.s.icon_stroke,
+    );
+
+    if response.changed() {
+        search.highlighted = 0;
+        search.open = true;
+    }
+    if response.gained_focus() {
+        search.open = true;
+    }
+    let limit = cx
+        .state
+        .config
+        .settings
+        .get_int("search.results")
+        .unwrap_or(1);
+    let hits: Vec<(String, String)> = cx
+        .registry
+        .search(&search.text)
+        .into_iter()
+        .take(usize::try_from(limit).unwrap_or(1))
+        .map(|m| (m.id.clone(), m.label.clone()))
+        .collect();
+    let (up, down, enter, escape) = ui.input(|i| {
+        (
+            i.key_pressed(Key::ArrowUp),
+            i.key_pressed(Key::ArrowDown),
+            i.key_pressed(Key::Enter),
+            i.key_pressed(Key::Escape),
+        )
+    });
+    let mut chosen = None;
+    if response.has_focus() || response.lost_focus() {
+        if down {
+            search.highlighted += 1;
+        }
+        if up {
+            search.highlighted = search.highlighted.saturating_sub(1);
+        }
+        search.highlighted = search.highlighted.min(hits.len().saturating_sub(1));
+        if enter {
+            chosen = hits.get(search.highlighted).map(|h| h.0.clone());
+        }
+    }
+    if escape {
+        search.open = false;
+    }
+    if search.open && !hits.is_empty() {
+        let area = Area::new(Id::unique("search_results"))
+            .order(Order::Foreground)
+            .pivot(Align2::LEFT_TOP)
+            .fixed_pos(rect.left_bottom() + Vec2::new(0.0, pad))
+            .show(ui.ctx(), |ui| {
+                look.floating_frame().show(ui, |ui| {
+                    ui.set_width(rect.width() - 2.0 * pad);
+                    for (index, (id, label)) in hits.iter().enumerate() {
+                        let shortcut = cx.state.config.keys.shortcut(id);
+                        let button = egui::Button::selectable(index == search.highlighted, label)
+                            .right_text(shortcut.map(ToString::to_string).unwrap_or_default())
+                            .min_size(Vec2::new(ui.available_width(), look.s.button));
+                        if ui.add(button).clicked() {
+                            chosen = Some(id.clone());
+                        }
+                    }
+                });
+            });
+        if area.response.clicked_elsewhere() && response.clicked_elsewhere() {
+            search.open = false;
+        }
+    }
+    if let Some(id) = chosen {
+        cx.invoke(&id);
+        *search = Search::default();
+        response.surrender_focus();
+    }
+}
+
+/// Document tabs with a "+" button.
+pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
+    let look = *cx.look;
+    let bar = ui.max_rect();
+    let mut close = None;
+    ui.horizontal_centered(|ui| {
+        for index in 0..cx.state.documents.len() {
+            let active = index == cx.state.active_document;
+            let name = cx.state.documents[index].clone();
+            let response = ui.selectable_label(active, name);
+            if active {
+                let under = response.rect.x_range();
+                let stroke = Stroke::new(look.s.line * 2.0, look.c.accent);
+                ui.painter()
+                    .hline(under, bar.bottom() - look.s.line, stroke);
+            }
+            if response.clicked() {
+                cx.state.active_document = index;
+            }
+            if response.middle_clicked() {
+                close = Some(index);
+            }
+            response.context_menu(|ui| {
+                if ui.button("Close").clicked() {
+                    close = Some(index);
+                    ui.close();
+                }
+            });
+        }
+        if icons::button(ui, &look, "plus", &cx.tooltip("file.new")).clicked() {
+            cx.invoke("file.new");
+        }
+    });
+    if let Some(index) = close {
+        cx.state.close_document(index);
+    }
+}

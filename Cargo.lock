@@ -1565,6 +1565,14 @@ version = "0.1.0"
 [[package]]
 name = "mf-geom"
 version = "0.1.0"
+dependencies = [
+ "approx",
+ "mf-math",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.22",
+]
 
 [[package]]
 name = "mf-math"

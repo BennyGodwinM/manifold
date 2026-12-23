@@ -13,3 +13,14 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+mf-cmd = { path = "../mf-cmd" }
+# "clipboard" is off for the same reason (it needs gdi32, shell32, advapi32).
+eframe.workspace = true
+wgpu.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+image.workspace = true
+dirs = "6"

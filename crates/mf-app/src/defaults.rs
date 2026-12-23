@@ -1,0 +1,305 @@
+//! Every factory default of the shell, in one place: settings (colours, sizes,
+//! behaviour), key bindings and the action-bar arrangement.
+
+use mf_cmd::{ActionBarLayout, Section, SettingDef, SettingError, Settings, Workbench};
+
+/// Names of the themes; each has its own colour settings.
+pub const THEMES: [&str; 2] = ["oled", "light"];
+
+/// `(key, label, OLED value, light value)`; values are `0xRRGGBBAA`.
+const COLORS: &[(&str, &str, u32, u32)] = &[
+    ("background", "Window background", 0x000000ff, 0xf3f5f8ff),
+    (
+        "viewport_background",
+        "Viewport background",
+        0x000000ff,
+        0xe4e9f0ff,
+    ),
+    ("panel", "Panels and bars", 0x0a0b0dff, 0xffffffff),
+    ("raised", "Buttons and fields", 0x14171cff, 0xedf0f4ff),
+    ("hover", "Hovered item", 0x1f242cff, 0xdde5efff),
+    ("border", "Borders", 0x262b33ff, 0xc5cdd8ff),
+    ("text", "Text", 0xe6eaf0ff, 0x17202bff),
+    ("text_dim", "Secondary text", 0x98a2b0ff, 0x56616fff),
+    ("accent", "Accent", 0x3b9cffff, 0x0a66c8ff),
+    ("selection", "Selection fill", 0x12406eff, 0xbfdcffff),
+    ("icon", "Icon lines", 0xd5dbe4ff, 0x2a3644ff),
+    ("error", "Errors", 0xff5c66ff, 0xc42b36ff),
+    ("shadow", "Shadow", 0x000000b0, 0x00000030),
+    ("axis_x", "X axis", 0xff5c66ff, 0xc42b36ff),
+    ("axis_y", "Y axis", 0x4cd17aff, 0x1f8a45ff),
+    ("axis_z", "Z axis", 0x3b9cffff, 0x0a66c8ff),
+    ("compass_a", "Compass quadrant A", 0x3b9cffff, 0x0a66c8ff),
+    ("compass_b", "Compass quadrant B", 0x1c5f9fff, 0x6aa9e8ff),
+];
+
+/// `(id, label, default, min, max)` of every size, in points.
+const SIZES: &[(&str, &str, f64, f64, f64)] = &[
+    (
+        "window.width",
+        "Start-up window width",
+        1440.0,
+        640.0,
+        7680.0,
+    ),
+    (
+        "window.height",
+        "Start-up window height",
+        900.0,
+        400.0,
+        4320.0,
+    ),
+    ("size.text", "Text size", 14.0, 8.0, 32.0),
+    ("size.text_small", "Small text size", 11.5, 7.0, 28.0),
+    ("size.text_title", "Title text size", 16.0, 10.0, 40.0),
+    ("size.topbar", "Top bar height", 46.0, 30.0, 90.0),
+    ("size.tabbar", "Tab row height", 30.0, 22.0, 60.0),
+    ("size.statusbar", "Status bar height", 28.0, 20.0, 60.0),
+    ("size.compass", "Compass diameter", 34.0, 20.0, 70.0),
+    ("size.search", "Search field width", 420.0, 160.0, 900.0),
+    ("size.button", "Toolbar button size", 30.0, 20.0, 64.0),
+    ("size.icon", "Icon size", 22.0, 12.0, 48.0),
+    ("size.icon_stroke", "Icon line width", 1.5, 0.5, 4.0),
+    (
+        "size.action_width",
+        "Action bar button width",
+        66.0,
+        40.0,
+        140.0,
+    ),
+    ("size.action_icon", "Action bar icon size", 28.0, 16.0, 64.0),
+    ("size.tree_row", "Tree row height", 24.0, 16.0, 48.0),
+    ("size.tree_indent", "Tree indent", 18.0, 8.0, 48.0),
+    ("size.tree_width", "Tree maximum width", 320.0, 160.0, 900.0),
+    ("size.triad", "Axis triad size", 46.0, 20.0, 120.0),
+    ("size.radius", "Corner radius", 6.0, 0.0, 20.0),
+    ("size.gap", "Spacing", 6.0, 0.0, 20.0),
+    ("size.margin", "Overlay margin", 12.0, 0.0, 48.0),
+    ("size.line", "Border width", 1.0, 0.0, 4.0),
+    (
+        "size.panel_width",
+        "Command panel width",
+        280.0,
+        200.0,
+        600.0,
+    ),
+    (
+        "size.prefs_width",
+        "Preferences width",
+        860.0,
+        520.0,
+        1600.0,
+    ),
+    (
+        "size.prefs_height",
+        "Preferences height",
+        560.0,
+        300.0,
+        1200.0,
+    ),
+];
+
+/// Factory shortcuts by command id. Users change them in Preferences.
+pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("file.new", "Ctrl+N"),
+    ("file.open", "Ctrl+O"),
+    ("file.save", "Ctrl+S"),
+    ("file.save_as", "Ctrl+Shift+S"),
+    ("app.quit", "Ctrl+Q"),
+    ("edit.undo", "Ctrl+Z"),
+    ("edit.redo", "Ctrl+Y"),
+    ("edit.cut", "Ctrl+X"),
+    ("edit.copy", "Ctrl+C"),
+    ("edit.paste", "Ctrl+V"),
+    ("edit.delete", "Delete"),
+    ("edit.deselect", "Escape"),
+    ("app.preferences", "Ctrl+,"),
+    ("app.help", "F1"),
+    ("view.toggle_tree", "F3"),
+    ("view.toggle_action_bar", "F4"),
+    ("view.fit_all", "F"),
+];
+
+fn rgba(value: u32) -> [u8; 4] {
+    value.to_be_bytes()
+}
+
+/// The settings registry with every default.
+pub fn settings() -> Result<Settings, SettingError> {
+    let mut s = Settings::new();
+    s.define(SettingDef::choice(
+        "ui.theme",
+        "Interface",
+        "Theme",
+        "oled",
+        &THEMES,
+    ))?;
+    s.define(
+        SettingDef::float("ui.scale", "Interface", "Interface scale", 1.0, 0.5, 3.0)
+            .describe("Multiplies every size on top of the system display scale."),
+    )?;
+    s.define(
+        SettingDef::text("ui.font_path", "Interface", "Font file", "")
+            .describe("TTF or OTF file. Empty uses the system interface font."),
+    )?;
+    s.define(SettingDef::bool(
+        "tree.visible",
+        "Interface",
+        "Show specification tree",
+        true,
+    ))?;
+    s.define(SettingDef::bool(
+        "action_bar.visible",
+        "Interface",
+        "Show action bar",
+        true,
+    ))?;
+    s.define(SettingDef::bool(
+        "action_bar.collapsed",
+        "Interface",
+        "Collapse action bar",
+        false,
+    ))?;
+    s.define(SettingDef::choice(
+        "units.length",
+        "Units",
+        "Length unit",
+        "mm",
+        &["mm", "cm", "m", "in"],
+    ))?;
+    s.define(SettingDef::choice(
+        "units.angle",
+        "Units",
+        "Angle unit",
+        "deg",
+        &["deg", "rad"],
+    ))?;
+    s.define(SettingDef::int(
+        "search.results",
+        "Interface",
+        "Search results shown",
+        8,
+        1,
+        30,
+    ))?;
+    for &(id, label, default, min, max) in SIZES {
+        s.define(SettingDef::float(id, "Sizes", label, default, min, max))?;
+    }
+    for theme in THEMES {
+        let category = if theme == "oled" {
+            "Theme: OLED"
+        } else {
+            "Theme: Light"
+        };
+        for &(key, label, oled, light) in COLORS {
+            let value = if theme == "oled" { oled } else { light };
+            let id = color_id(theme, key);
+            s.define(SettingDef::color(&id, category, label, rgba(value)))?;
+        }
+    }
+    Ok(s)
+}
+
+/// Setting id of a theme colour.
+pub fn color_id(theme: &str, key: &str) -> String {
+    format!("theme.{theme}.{key}")
+}
+
+const STANDARD: &[&str] = &[
+    "file.new",
+    "file.open",
+    "file.save",
+    "edit.undo",
+    "edit.redo",
+    "edit.cut",
+    "edit.copy",
+    "edit.paste",
+];
+const VIEW: &[&str] = &[
+    "view.fit_all",
+    "view.front",
+    "view.back",
+    "view.left",
+    "view.right",
+    "view.top",
+    "view.bottom",
+    "view.iso",
+];
+const TOOLS: &[&str] = &[
+    "app.preferences",
+    "view.toggle_tree",
+    "view.toggle_action_bar",
+    "view.switch_theme",
+    "tools.record_macro",
+];
+
+/// The factory action-bar arrangement.
+pub fn action_bar() -> ActionBarLayout {
+    let part = Workbench {
+        id: "part_design".into(),
+        label: "Part Design".into(),
+        sections: vec![
+            Section::new("standard", "Standard", STANDARD),
+            Section::new(
+                "model",
+                "Model",
+                &[
+                    "part.sketch",
+                    "part.pad",
+                    "part.pocket",
+                    "part.shaft",
+                    "part.groove",
+                    "part.hole",
+                    "part.plane",
+                    "part.point",
+                    "part.line",
+                ],
+            ),
+            Section::new(
+                "transform",
+                "Transform",
+                &[
+                    "part.translate",
+                    "part.rotate",
+                    "part.scale",
+                    "part.mirror",
+                    "part.pattern",
+                ],
+            ),
+            Section::new(
+                "refine",
+                "Refine",
+                &["part.fillet", "part.chamfer", "part.shell", "part.draft"],
+            ),
+            Section::new(
+                "review",
+                "Review",
+                &[
+                    "review.measure",
+                    "review.section",
+                    "view.hide_show",
+                    "view.fit_all",
+                ],
+            ),
+            Section::new("view", "View", VIEW),
+            Section::new("tools", "Tools", TOOLS),
+        ],
+    };
+    let assembly = Workbench {
+        id: "assembly_design".into(),
+        label: "Assembly Design".into(),
+        sections: vec![
+            Section::new("standard", "Standard", STANDARD),
+            Section::new("assembly", "Assembly", &["asm.component", "asm.constraint"]),
+            Section::new("view", "View", VIEW),
+            Section::new("tools", "Tools", TOOLS),
+        ],
+    };
+    ActionBarLayout {
+        workbenches: vec![part, assembly],
+    }
+}
+
+/// Section shown when a workbench is first opened.
+pub const FIRST_SECTIONS: &[(&str, &str)] =
+    &[("part_design", "model"), ("assembly_design", "assembly")];
