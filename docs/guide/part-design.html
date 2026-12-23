@@ -64,6 +64,11 @@
 <tr><td>yz plane</td><td>+X</td><td>+Y</td></tr>
 <tr><td>zx plane</td><td>+Y</td><td>+Z</td></tr>
 </tbody></table></div>
+<p>A reference plane is drawn as a small square centred on its origin, with an outline and a faint fill. Half its side is <code>view.plane_size</code> (0.15) times the largest side of the visible solids, and never less than <code>view.plane_min_size</code> (5 mm). The fill, of opacity <code>view.plane_opacity</code> (0.02), shows only against the background and does not tint solids unless <code>view.plane_tint_solids</code> is on. Where a solid is in front, the outline is hidden.</p>
+<figure>
+<img src="../assets/shots/s1-planes.png" width="1600" height="900" alt="A long block and a short cylinder passing through the three reference planes: the small blue squares show against the black background, their outlines are hidden where the solids are in front, and the solids are not tinted." />
+<figcaption>Reference planes with solids passing through them.</figcaption>
+</figure>
 <p>A solid inserted without a parent goes into the first body of the part. A body may hold any number of solids; they are kept side by side and are not merged (merging is a boolean operation, planned for stage 2).</p>
 
 <h2>Primitive solids</h2>
@@ -95,8 +100,8 @@
 </figure>
 
 <figure>
-<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-panel" alt="Demonstration solids with the cylinder selected and tinted orange." />
-<figcaption>A selected solid. This picture does not show the feature panel.</figcaption>
+<img src="../assets/shots/s1-panel.png" width="1600" height="900" alt="A new part with a cylinder previewed through the three reference planes, and the Cylinder Definition panel at the right: radius 5 mm, height 10 mm, origin, Z and X directions, and OK, Cancel and Preview buttons." />
+<figcaption>The definition panel while a cylinder is being inserted.</figcaption>
 </figure>
 
 <h2>Editing</h2>
@@ -116,15 +121,15 @@
 <p>A feature that cannot be built is marked in error with the message <em>name: reason</em>, for example a torus whose tube is wider than its ring. Features that depend on it are marked <em>depends on failed node 'X'</em>, those depending on a suppressed one <em>depends on suppressed node 'X'</em>. The rest of the part still builds. Correcting the value, or undoing, clears the error.</p>
 
 <figure>
-<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-error" alt="Demonstration solids with the cylinder selected and tinted orange." />
-<figcaption>A selected solid. This picture does not show a feature in error.</figcaption>
+<img src="../assets/shots/s1-error.png" width="1600" height="900" alt="The Torus.1 Definition panel shows in red that major minus minor radius must exceed the tolerance; the tree marks Torus.1 and PartBody with red badges, two messages report both failures, and the block is still shown." />
+<figcaption>A torus whose minor radius (20) is larger than its major radius (8). The torus and its body are in error; the block still builds.</figcaption>
 </figure>
 
 <h2>Mass properties</h2>
 <p>The <em>Mass Properties</em> command (<code>measure.mass_properties</code>) reports volume, surface area, centroid and the inertia tensor about the centroid for unit density, for the selected node or, with nothing selected, the whole document. The window shows them in a panel, in the document's units, and measures again after an edit. For a body or an assembly the contributions are combined. The method and its accuracy are described in <a href="../theory/mass-properties.html">Mass properties</a>.</p>
 <figure>
-<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-props" alt="Demonstration solids with the cylinder selected and tinted orange." />
-<figcaption>A selected solid. This picture does not show the mass-properties panel.</figcaption>
+<img src="../assets/shots/s1-props.png" width="1600" height="900" alt="Block.1 is selected and tinted orange; the Properties of Block.1 panel lists volume 140000 mm&#179;, area 16600 mm&#178;, centre of mass 35, 25, 20 mm and the six inertia terms." />
+<figcaption>Mass properties of the block. Inertia is about the centre of mass at unit density.</figcaption>
 </figure>
 </main>
 </div>

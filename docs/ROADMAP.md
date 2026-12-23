@@ -29,7 +29,7 @@ workbench placed right after Assembly.
 
 | # | Stage | Contents | Status |
 |---|---|---|---|
-| 1 | Foundation | Workspace, mf-math, mf-geom, mf-topo, primitives + mass properties, tessellation, document model + undo + file format + autosave, command and settings registries, wgpu viewport, 3DEXPERIENCE shell, logo, CI, guide skeleton | in progress |
+| 1 | Foundation | Workspace, mf-math, mf-geom, mf-topo, primitives + mass properties, tessellation, document model + undo + file format + autosave, command and settings registries, wgpu viewport, 3DEXPERIENCE shell, logo, CI, guide skeleton | built and verified 2026-12-23 (821 tests, fmt and clippy clean, CI green); see the state log for release status |
 | 2 | Sketcher + Part Design | Constraint solver, sketch tools, Pad, Pocket, Shaft, Groove, Hole, Rib, Slot, booleans, Fillet, Chamfer, Draft, Shell, patterns, mirror, parameters and formulas, sub-shape naming | not started |
 | 3 | Generative Shape Design | Wireframe, extrude/revolve/sweep/multi-section/fill/blend surfaces, offset, trim/split/join/heal, curve and surface intersections, analysis (curvature, draft, connect checker) | not started |
 | 4 | Assembly + Mechanisms | Product structure, instances, assembly constraints and solver, clash and clearance, bill of materials; joints, commands, laws, motion playback, swept volume, traces | not started |
@@ -53,11 +53,39 @@ workbench placed right after Assembly.
 | I | `mf-feat` + app integration (viewport, tree, open/save, undo, `--shot`) | B C D G H | high |
 | J | Guide site skeleton with stage 1 theory | G H | routine |
 
+## Stage 2 plan (Sketcher + Part Design), for the next session
+
+Order matters: each row builds on the ones above. Risk "high" means the lead verifies the substance
+(re-runs tests, reads the critical code, compares with closed forms), not just the report.
+
+| Pkg | Output | Depends on | Risk |
+|---|---|---|---|
+| 2A | `mf-geom` intersections: curve-curve (2-D and 3-D), curve-surface, surface-surface for all analytic pairs in closed form, NURBS by subdivision + Newton; tangency and overlap cases reported, never dropped | - | high |
+| 2B | `mf-sketch` (new crate): 2-D entities (point, line, arc, circle, ellipse, spline), constraints (coincident, horizontal, vertical, parallel, perpendicular, tangent, concentric, equal, symmetric, fix, distance, angle, radius), own Newton/Levenberg-Marquardt solver with degree-of-freedom analysis and over/under-constraint diagnosis by rank; profile extraction (closed loops, nesting) | mf-math | high |
+| 2C | Document redesign for ordered features: container children are first-class dependencies; `part.body` evaluates its features in order, each taking the previous solid (replaces the hidden `members` list; schema 3 with migration and golden files); placement separated from shape so identical solids share meshes | mf-doc, mf-feat | high |
+| 2D | Persistent sub-shape naming in `mf-topo`/`mf-ops`: every face and edge carries a stable name derived from its generating feature and sketch element, kept across rebuilds; references in features resolve by name | 2C | high |
+| 2E | `mf-ops` sweeps: extrude (Pad/Pocket profile solids with limits: dimension, up to next/last/plane, mirrored extent, draft), revolve (Shaft/Groove) from sketch profiles | 2A 2B | high |
+| 2F | `mf-ops` booleans: union, subtract, intersect on B-rep (face-face intersection curves, face splitting, classification, shell reconstruction), with coincident, tangent and partial-overlap faces handled; result always passes `Body::check`; failures are errors, never a broken body | 2A 2D | high (hardest item of the stage) |
+| 2G | Dress-up: Hole (simple, counterbore, countersink, threaded as annotation), Edge Fillet (constant radius, rolling-ball on planar/cylindrical/conical faces first), Chamfer, Draft, Shell, Thickness | 2F | high |
+| 2H | Transformation features: mirror, rectangular and circular pattern, user pattern; translate/rotate/scale body | 2F | routine |
+| 2I | Parameters and formulas: named parameters, expression parser and evaluator with units, formula-driven feature parameters (`Param.expr`), dependency tracking through formulas, design-table import later | 2C | high |
+| 2J | Sketcher workbench UI: enter/exit sketch on a plane or planar face, drawing tools with snapping and auto-constraints, constraint and dimension display and editing, degree-of-freedom colouring, trim/extend/offset/mirror/fillet/chamfer corner | 2B | high |
+| 2K | Part Design workbench UI: Pad, Pocket, Shaft, Groove, Hole, Fillet, Chamfer, Draft, Shell, patterns, booleans between bodies, define-in-work-object, reorder and edit with replay, update diagnosis | 2E 2F 2G 2H 2J | high |
+| 2L | Guide: Sketcher and Part Design user pages and theory pages (constraint solving, boolean algorithm, naming, blends) | all | routine |
+
+Acceptance for the stage: a standard set of benchmark parts (bracket with holes and fillets, flange
+with circular pattern, shaft with grooves, shelled housing) built by script, each passing `Body::check`,
+volume and area checked against hand calculation or an independent derivation, rebuilt after parameter
+edits without losing references, saved, reopened and identical. Booleans additionally run a property
+test: random pairs of primitives in random poses, volume of union + volume of intersection = sum of
+volumes, to 1e-8 relative.
+
 ## Performance budgets (to be measured and filled in)
 
 | Measure | Budget | Measured |
 |---|---|---|
-| Frame time, 10,000 instances of 100 distinct shapes, 5M triangles in view | under 16 ms | - |
+| Frame time, 10,000 instances of 100 distinct shapes, 5M triangles in view | under 16 ms | 1.63 ms mean full frame at 10.8M triangles (renderer CPU 0.78 ms, p95 frame interval 4.8 ms); 41M triangles: 1.67 ms mean, p95 interval 13.1 ms, worst 26.8 ms. 1920x1080, development PC, GPU adapter not confirmed (2026-12-23) |
+| Full UI frame with a 10,002-row specification tree expanded | under 16 ms | 1.24 ms mean, 1.53 ms p95 |
 | Open a 10,000-instance product from display cache | under 2 s | 73 ms (mf-session stress example, release, 2026-12-23) |
 | First scene snapshot of that product | under 200 ms | 0.9 ms |
 | Scene delta after a one-instance edit | under 5 ms | 0.02 ms |

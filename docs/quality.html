@@ -72,7 +72,7 @@
 <tr><td>Hostile input</td><td>No parser panics, hangs or allocates without bound</td><td>Mutation and truncation tests on the container, display cache, mesh format and serialised bodies</td></tr>
 <tr><td>Valid geometry</td><td>Every returned body passes <code>Body::check</code>; closed-form comparisons</td><td>Checked by every builder; primitives compared with exact volume, area, centroid and inertia</td></tr>
 <tr><td>Determinism</td><td>Same input, same bits, any thread count</td><td>One thread against eight for meshes; determinism tests for sessions and mass properties</td></tr>
-<tr><td>Performance</td><td>Budgets measured; a regression fails the stage</td><td>See below; frame time is not yet measured</td></tr>
+<tr><td>Performance</td><td>Budgets measured; a regression fails the stage</td><td>Measured, see below; no automatic regression check yet</td></tr>
 <tr><td>Supply chain</td><td>Permissive licences, no known advisories, locked, few dependencies</td><td><code>cargo deny</code> in CI. Two named exceptions in <code>deny.toml</code>: <code>option-ext</code> (MPL-2.0, through the <code>dirs</code> crate) and the fonts in <code>epaint_default_fonts</code> (OFL-1.1, Ubuntu font licence)</td></tr>
 <tr><td>Diagnostics</td><td>Rotating log, errors with context, nothing silent</td><td>Log and crash reports; errors name the node or line</td></tr>
 <tr><td>Automation parity</td><td>Every UI action is a command with arguments</td><td>A test requires every action-bar button and session command to be registered</td></tr>
@@ -106,14 +106,15 @@
 <div class="scroll"><table>
 <thead><tr><th>Measure</th><th>Budget</th><th>Measured</th></tr></thead>
 <tbody>
-<tr><td>Frame time, 10,000 instances of 100 shapes, 5 million triangles in view</td><td>under 16 ms</td><td>not yet measured</td></tr>
+<tr><td>Frame time, 10,000 instances of 100 shapes, at least 5 million triangles in view</td><td>under 16 ms</td><td>10.8 million triangles, 100 draw calls: mean full frame 1.63 ms (renderer CPU 0.78 ms), 95th-percentile frame interval 4.8 ms. 41 million: mean 1.67 ms, 95th-percentile interval 13.1 ms, worst 26.8 ms</td></tr>
+<tr><td>Full frame with a 10,002-row specification tree expanded</td><td>under 16 ms</td><td>mean 1.24 ms, 95th percentile 1.53 ms</td></tr>
 <tr><td>Open a 10,000-instance product from its display cache</td><td>under 2 s</td><td>73 ms</td></tr>
 <tr><td>First scene snapshot of that product</td><td>under 200 ms</td><td>0.9 ms</td></tr>
 <tr><td>Scene update after editing one instance</td><td>under 5 ms</td><td>0.02 ms</td></tr>
 <tr><td>Tessellate a 500-face body at default quality</td><td>under 50 ms</td><td>3.5 ms</td></tr>
 <tr><td><code>Body::check</code> on a 500-face prism</td><td>under 5 ms</td><td>2.6 ms</td></tr>
 </tbody></table></div>
-<p>Measured in release builds on the development PC, as recorded in the <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ROADMAP.md">roadmap</a>.</p>
+<p>Measured in release builds on the development PC (frame figures at 1920 &#215; 1080; the graphics adapter used was not confirmed). A full frame is the CPU time of one frame; the frame interval, the time between frames, is what shows the graphics load. The figures are recorded in the <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ROADMAP.md">roadmap</a>.</p>
 
 <h2>Known gaps</h2>
 <ul>

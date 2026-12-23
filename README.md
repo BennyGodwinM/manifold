@@ -100,12 +100,13 @@ Tests passing on 2026-12-23 on Windows (`cargo test -p <crate>`):
 
 ## Performance budgets
 
-Measured in release builds on the development PC, as recorded in the
+Measured in release builds on the development PC (frame figures at 1920x1080, graphics adapter not confirmed), as recorded in the
 [roadmap](docs/ROADMAP.md).
 
 | Measure | Budget | Measured |
 |---|---|---|
-| Frame time, 10,000 instances of 100 shapes, 5 million triangles in view | under 16 ms | not yet measured |
+| Frame time, 10,000 instances of 100 shapes, at least 5 million triangles in view | under 16 ms | 10.8 million triangles: mean full frame 1.63 ms, 95th-percentile interval 4.8 ms; 41 million: 1.67 ms, 13.1 ms (worst 26.8 ms) |
+| Full frame with a 10,002-row specification tree | under 16 ms | mean 1.24 ms, 95th percentile 1.53 ms |
 | Open a 10,000-instance product from its display cache | under 2 s | 73 ms |
 | First scene snapshot of that product | under 200 ms | 0.9 ms |
 | Scene update after editing one instance | under 5 ms | 0.02 ms |

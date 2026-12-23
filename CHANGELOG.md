@@ -30,7 +30,7 @@ them in products. It is not yet a tool for designing real engineering parts.
 - A script cannot use the result of an earlier line.
 - Identical primitives at different positions do not share a mesh; use instances to repeat.
 - Holes nested inside holes are not detected by the body check.
-- Frame time on large products has not been measured.
+- Frame times have been measured on one development PC only.
 - Full keyboard reachability has not been audited.
 - The action bar cannot be rearranged in an editor.
 - The Windows download is a plain zip: no installer, and the program is not code-signed, so
