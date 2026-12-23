@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1690" height="512" viewBox="0 0 1690 512">
+  <title>Manifold</title>
+  <g>
+    <rect width="512" height="512" rx="113" fill="#000000"/>
+    <defs>
+      <linearGradient id="fillet" x1="200.57" y1="0" x2="311.43" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#112E54"/>
+        <stop offset="0.45" stop-color="#2F6AB0"/>
+        <stop offset="1" stop-color="#0B2040"/>
+      </linearGradient>
+    </defs>
+    <g stroke="none">
+      <!-- top face, left face, right face, filleted front edge -->
+      <path fill="#173F70" d="M256 95.37 L439.6 201.37 L311.43 275.37 A78.38 45.25 0 0 1 200.57 275.37 L72.4 201.37 Z"/>
+      <path fill="#112E54" d="M72.4 201.37 L200.57 275.37 V403.37 L72.4 329.37 Z"/>
+      <path fill="#0B2040" d="M439.6 201.37 L311.43 275.37 V403.37 L439.6 329.37 Z"/>
+      <path fill="url(#fillet)" d="M311.43 275.37 A78.38 45.25 0 0 1 200.57 275.37 V403.37 A78.38 45.25 0 0 0 311.43 403.37 Z"/>
+      <!-- pocket: left wall, right wall, floor -->
+      <path fill="#081830" d="M256 135.37 L141.68 201.37 L195.38 232.37 L256 197.37 Z"/>
+      <path fill="#0E2747" d="M256 135.37 L370.32 201.37 L316.62 232.37 L256 197.37 Z"/>
+      <path fill="#143661" d="M256 197.37 L195.38 232.37 L256 267.37 L316.62 232.37 Z"/>
+    </g>
+    <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <!-- fillet tangent lines -->
+      <path stroke="#1F5FBF" stroke-width="8" d="M200.57 275.37 V403.37 M311.43 275.37 V403.37"/>
+      <!-- pocket interior -->
+      <path stroke="#2F81F7" stroke-width="12" d="M256 135.37 V197.37 M195.38 232.37 L256 197.37 L316.62 232.37"/>
+      <!-- outline and face edges -->
+      <path stroke="#2F81F7" stroke-width="14" d="M256 95.37 L439.6 201.37 V329.37 L311.43 403.37 A78.38 45.25 0 0 1 200.57 403.37 L72.4 329.37 V201.37 Z"/>
+      <path stroke="#79B8FF" stroke-width="14" d="M72.4 201.37 L200.57 275.37 A78.38 45.25 0 0 0 311.43 275.37 L439.6 201.37"/>
+      <path stroke="#79B8FF" stroke-width="14" d="M256 135.37 L370.32 201.37 L256 267.37 L141.68 201.37 Z"/>
+    </g>
+  </g>
+  <text x="568" y="348" font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="600" font-size="264" letter-spacing="-2" fill="#FFFFFF">Manifold</text>
+</svg>

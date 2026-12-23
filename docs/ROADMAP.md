@@ -18,7 +18,7 @@ Read this first in a new session, then `docs/ARCHITECTURE.md`.
 | Platforms | Windows first, portable code |
 | Model scale | Full product, 10,000+ parts |
 | Publishing | Public MIT repository `BennyGodwinM/manifold` with a GitHub Pages guide; each release needs its own go-ahead |
-| Run length | Keep going stage after stage; hand off to a new session at about 300K context |
+| Run length | Keep going stage after stage; hand off to a new session at about 300K context. "You need to automatically hand over sessions": start the follow-on session without asking, briefed from this file |
 | Method | "Effective use": lead session plans and verifies, Sonnet medium-effort workers build |
 
 Assumptions made by the lead session (not the user's words): nothing is copied from Dustbench

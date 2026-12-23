@@ -1,0 +1,5 @@
+# The windows-gnullvm toolchain has no system linker on a PC without LLVM-MinGW installed.
+# Use the linker that ships with Rust. Scoped to this target, so other hosts are unaffected.
+[target.x86_64-pc-windows-gnullvm]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]

@@ -1,0 +1,13 @@
+# Stand-alone tool: the empty [workspace] keeps it out of the main workspace.
+[workspace]
+
+[package]
+name = "brandgen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+resvg = "0.45"
+ico = "0.4"
