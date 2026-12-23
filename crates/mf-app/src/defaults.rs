@@ -41,6 +41,13 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
         0x5a86bcff,
     ),
     ("shadow", "Shadow", 0x000000b0, 0x00000030),
+    ("focus", "Keyboard focus ring", 0xffd23fff, 0x8a3ffcff),
+    (
+        "contrast_border",
+        "Borders in high contrast",
+        0xc9d1ddff,
+        0x17202bff,
+    ),
     ("axis_x", "X axis", 0xff5c66ff, 0xc42b36ff),
     ("axis_y", "Y axis", 0x4cd17aff, 0x1f8a45ff),
     ("axis_z", "Z axis", 0x3b9cffff, 0x0a66c8ff),
@@ -141,6 +148,21 @@ const SIZES: &[(&str, &str, f64, f64, f64)] = &[
         300.0,
         1200.0,
     ),
+    ("size.focus_ring", "Focus ring width", 2.0, 1.0, 8.0),
+    (
+        "size.contrast_line",
+        "Border width in high contrast",
+        2.0,
+        1.0,
+        6.0,
+    ),
+    (
+        "size.contrast_focus_ring",
+        "Focus ring width in high contrast",
+        3.5,
+        1.0,
+        10.0,
+    ),
 ];
 
 /// Factory shortcuts by command id. Users change them in Preferences.
@@ -163,6 +185,21 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("view.toggle_projection", "F5"),
     ("app.focus_search", "Ctrl+F"),
     ("app.show_log", "F12"),
+    ("app.next_region", "F6"),
+    ("app.previous_region", "Shift+F6"),
+    ("view.front", "Ctrl+1"),
+    ("view.back", "Ctrl+2"),
+    ("view.left", "Ctrl+3"),
+    ("view.right", "Ctrl+4"),
+    ("view.top", "Ctrl+5"),
+    ("view.bottom", "Ctrl+6"),
+    ("view.iso", "Ctrl+7"),
+    ("view.rotate_left", "Alt+Left"),
+    ("view.rotate_right", "Alt+Right"),
+    ("view.rotate_up", "Alt+Up"),
+    ("view.rotate_down", "Alt+Down"),
+    ("view.zoom_in", "Alt+Equals"),
+    ("view.zoom_out", "Alt+Minus"),
 ];
 
 fn rgba(value: u32) -> [u8; 4] {
@@ -191,6 +228,10 @@ pub fn settings() -> Result<Settings, SettingError> {
     s.define(
         SettingDef::text("ui.font_path", "Interface", "Font file", "")
             .describe("TTF or OTF file. Empty uses the system interface font."),
+    )?;
+    s.define(
+        SettingDef::bool("ui.high_contrast", "Interface", "High contrast", false)
+            .describe("Stronger borders, brighter secondary text and a wider focus ring."),
     )?;
     s.define(SettingDef::bool(
         "tree.visible",

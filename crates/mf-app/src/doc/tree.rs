@@ -18,6 +18,8 @@ struct Entry {
     depth: usize,
     /// Index after the last node below this one.
     end: usize,
+    /// Position among its siblings, from 1, and their number.
+    place: (usize, usize),
 }
 
 /// One visible line.
@@ -117,9 +119,13 @@ impl TreeView {
             parent,
             depth,
             end: at + 1,
+            place: (1, 1),
         });
-        for child in children {
+        let count = children.len();
+        for (index, child) in children.into_iter().enumerate() {
+            let below = self.entries.len();
             self.push(child, Some(at), depth + 1);
+            self.entries[below].place = (index + 1, count);
         }
         self.entries[at].end = self.entries.len();
     }
@@ -205,6 +211,17 @@ impl TreeView {
     /// How many rows are visible.
     pub fn row_count(&self) -> usize {
         self.visible.len()
+    }
+
+    /// The nodes of the visible rows, from the top.
+    pub fn visible_nodes(&self) -> impl Iterator<Item = NodeId> {
+        self.visible.iter().map(|&at| self.entries[at].node.id)
+    }
+
+    /// The position of a node among its siblings, from 1, and how many there are.
+    pub fn place(&self, id: NodeId) -> (usize, usize) {
+        let at = self.by_id.get(&id);
+        at.map_or((1, 1), |&at| self.entries[at].place)
     }
 
     /// The row a node is shown in, if no branch above it is closed.

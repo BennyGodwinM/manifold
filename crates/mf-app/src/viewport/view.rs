@@ -4,10 +4,17 @@
 use glam::DVec2;
 use mf_render::{Bounds, Camera, Projection, StandardView};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Request {
     Standard(StandardView),
     FitAll,
+    /// Turn about the pivot; radians.
+    Orbit {
+        yaw: f64,
+        pitch: f64,
+    },
+    /// Multiply the viewing distance.
+    Zoom(f64),
 }
 
 /// Camera defaults taken from the settings.
@@ -117,6 +124,8 @@ impl ViewState {
                         fit |= p.fit_on_standard;
                     }
                     Request::FitAll => fit = true,
+                    Request::Orbit { yaw, pitch } => goal.orbit(yaw, pitch),
+                    Request::Zoom(factor) => goal.zoom(factor, self.size / 2.0, self.size),
                 }
             }
             if let Some(bounds) = bounds.filter(|_| fit) {

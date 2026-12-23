@@ -7,7 +7,7 @@ use crate::diag;
 use crate::strings::{tr, tr_args};
 
 pub fn show(ctx: &egui::Context, cx: &mut Ctx, config: Option<&std::path::Path>) {
-    let Some(notice) = &cx.state.crash else {
+    let Some(notice) = cx.state.crash.as_ref() else {
         return;
     };
     let look = *cx.look;
@@ -20,7 +20,8 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, config: Option<&std::path::Path>)
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            ui.set_width(look.s.dialog_width);
+            crate::a11y::trap(ui);
+            ui.set_width(look.s.dialog_width.min(ctx.content_rect().width()));
             match &notice.report {
                 Some(report) => {
                     ui.label(tr_args("ui.crash.intro", &[("time", &report.timestamp)]));
@@ -36,7 +37,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, config: Option<&std::path::Path>)
             let path = notice.path.display().to_string();
             ui.add(egui::Label::new(tr_args("ui.crash.path", &[("path", &path)])).wrap());
             ui.separator();
-            close = ui.button(tr("ui.close")).clicked();
+            let button = ui.button(tr("ui.close"));
+            cx.state.focus.initial(crate::a11y::Overlay::Crash, &button);
+            close = button.clicked();
         });
     if close || !open {
         if let Some(dir) = config {

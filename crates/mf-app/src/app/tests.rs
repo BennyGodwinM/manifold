@@ -1,6 +1,7 @@
 //! Drives the whole shell headlessly: synthetic input in, widgets found
 //! through the accessibility tree.
 
+mod access;
 mod closing;
 mod documents;
 mod tree;
@@ -36,6 +37,8 @@ struct Harness {
     fields: Vec<(String, Pos2)>,
     time: f64,
     dir: TestDir,
+    /// The accessibility tree of the last frame.
+    access: Option<accesskit::TreeUpdate>,
 }
 
 impl Harness {
@@ -84,6 +87,7 @@ impl Harness {
             fields: Vec::new(),
             time: 0.0,
             dir,
+            access: None,
         };
         harness.settle();
         harness
@@ -111,7 +115,13 @@ impl Harness {
 
     /// Replaces the text of the field with this name.
     fn retype(&mut self, field: &str, text: &str) {
-        let at = self.fields.iter().find(|f| f.0 == field).map(|f| f.1);
+        // Field names end in their unit.
+        let with_unit = format!("{field} (");
+        let at = self
+            .fields
+            .iter()
+            .find(|f| f.0 == field || f.0.starts_with(&with_unit))
+            .map(|f| f.1);
         assert!(at.is_some(), "no field '{field}'");
         self.click(at.unwrap_or_default());
         self.key(Key::A, Modifiers::COMMAND);
@@ -134,6 +144,7 @@ impl Harness {
             let fields = update.nodes.iter().map(|(_, n)| n);
             let fields = fields.filter(|n| n.role() == accesskit::Role::TextInput);
             self.fields = fields.filter_map(named).collect();
+            self.access = Some(update);
         }
     }
 
@@ -296,7 +307,7 @@ fn preferences_pages_render_and_bindings_can_be_captured() {
     ] {
         h.click_on(page);
     }
-    h.click_on("Ctrl+O");
+    h.click_on("Key for Open: Ctrl+O");
     assert!(h.app.prefs.capturing());
     h.key(Key::J, Modifiers::ALT);
     assert_eq!(h.app.state.config.keys.command("Alt+J"), Some("doc.open"));

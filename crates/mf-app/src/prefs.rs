@@ -5,8 +5,11 @@ mod keys;
 use egui::{Align, Align2, ComboBox, DragValue, Layout, ScrollArea, TextEdit, Ui, Window};
 use mf_cmd::{SettingDef, SettingKind, SettingValue, Settings};
 
+use crate::a11y::{self, Group, Overlay, node};
 use crate::layout::Ctx;
-use crate::strings::tr;
+use crate::strings::{tr, tr_args};
+use crate::theme::Look;
+use mf_cmd::value::{format_color, parse_color};
 
 const KEY_PAGE: &str = "Key bindings";
 
@@ -42,8 +45,10 @@ impl Preferences {
         }
         let look = *cx.look;
         let screen = ctx.content_rect();
-        let size = egui::vec2(look.s.prefs_width, look.s.prefs_height)
-            .min(screen.size() - egui::Vec2::splat(4.0 * look.s.margin));
+        // Room for the title bar as well, when the window is small or the
+        // interface scale large.
+        let frame = egui::vec2(4.0 * look.s.margin, 4.0 * look.s.margin + look.s.button);
+        let size = egui::vec2(look.s.prefs_width, look.s.prefs_height).min(screen.size() - frame);
         let mut open = true;
         Window::new(tr("ui.prefs.title"))
             .id(egui::Id::unique("preferences"))
@@ -52,6 +57,7 @@ impl Preferences {
             .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .open(&mut open)
             .show(ctx, |ui| {
+                a11y::trap(ui);
                 ui.set_width(size.x);
                 ui.set_height(size.y);
                 self.contents(ui, cx);
@@ -71,7 +77,9 @@ impl Preferences {
                 .align(Align2::LEFT_CENTER)
                 .min_size(egui::vec2(0.0, look.s.button))
                 .desired_width(look.s.panel_width);
-            ui.add(search);
+            let search = ui.add(search);
+            node::edit(&search, |n| n.set_label(tr("ui.prefs.search")));
+            cx.state.focus.initial(Overlay::Preferences, &search);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button(tr("ui.prefs.reset_all")).clicked() {
                     cx.state.config.settings.reset_all();
@@ -89,27 +97,44 @@ impl Preferences {
             ui.set_height(height);
             ui.vertical(|ui| {
                 ui.set_width(look.s.panel_width / 2.0);
-                let pages = categories.iter().map(String::as_str).chain([KEY_PAGE]);
-                for page in pages {
-                    let active = self.filter.is_empty() && self.page == page;
-                    let title = if page == KEY_PAGE {
-                        tr("ui.prefs.keys")
-                    } else {
-                        tr(&format!("category.{page}"))
-                    };
-                    if ui.selectable_label(active, title).clicked() {
-                        self.page = page.to_owned();
-                        self.filter.clear();
-                    }
-                }
+                // Scrolls when the window is too short for every page, as at
+                // large interface scales.
+                let list = ScrollArea::vertical()
+                    .id_salt("prefs_pages")
+                    .max_height(height)
+                    .show(ui, |ui| {
+                        let pages = categories.iter().map(String::as_str).chain([KEY_PAGE]);
+                        for page in pages {
+                            let active = self.filter.is_empty() && self.page == page;
+                            let title = if page == KEY_PAGE {
+                                tr("ui.prefs.keys")
+                            } else {
+                                tr(&format!("category.{page}"))
+                            };
+                            let entry = ui.selectable_label(active, title);
+                            node::tab(&entry, active);
+                            cx.state.focus.member(Group::Pages, entry.id);
+                            if active {
+                                let line = egui::Stroke::new(look.s.line * 2.0, look.c.accent);
+                                ui.painter()
+                                    .vline(entry.rect.left(), entry.rect.y_range(), line);
+                            }
+                            if entry.clicked() {
+                                self.page = page.to_owned();
+                                self.filter.clear();
+                            }
+                        }
+                    });
+                a11y::name_scroll_bars(ui, list.id);
             });
             ui.separator();
             ui.vertical(|ui| {
-                ScrollArea::vertical()
+                let list = ScrollArea::vertical()
                     .id_salt((&self.page, self.filter.is_empty()))
                     .auto_shrink(false)
                     .max_height(height)
                     .show(ui, |ui| self.rows(ui, cx));
+                a11y::name_scroll_bars(ui, list.id);
             });
         });
     }
@@ -164,10 +189,13 @@ impl Preferences {
                 ui.add_space(look.s.margin);
                 let modified = settings.is_modified(&def.id);
                 let reset = ui.add_enabled(modified, egui::Button::new(tr("ui.prefs.reset")));
+                let name = translated(def);
+                let label = tr_args("ui.a11y.reset", &[("name", &name)]);
+                node::edit(&reset, |n| n.set_label(label));
                 if reset.clicked() {
                     self.error = settings.reset(&def.id).err().map(|e| e.to_string());
                 }
-                if let Some(value) = editor(ui, settings, def) {
+                if let Some(value) = editor(ui, settings, def, &look) {
                     self.error = settings.set(&def.id, value).err().map(|e| e.to_string());
                     if def.id == "ui.theme" {
                         cx.state.theme_override = None;
@@ -206,30 +234,25 @@ fn categories(settings: &Settings) -> Vec<String> {
 }
 
 /// The widget for one setting; returns the new value if it was changed.
-fn editor(ui: &mut Ui, settings: &Settings, def: &SettingDef) -> Option<SettingValue> {
+fn editor(ui: &mut Ui, settings: &Settings, def: &SettingDef, look: &Look) -> Option<SettingValue> {
     let current = settings.get(&def.id)?.clone();
     let mut value = current.clone();
+    let label = translated(def);
+    let name = |response: &egui::Response| node::edit(response, |n| n.set_label(label.as_str()));
     match (&mut value, &def.kind) {
-        (SettingValue::Bool(v), _) => {
-            ui.checkbox(v, "");
-        }
+        (SettingValue::Bool(v), _) => name(&ui.checkbox(v, "")),
         (SettingValue::Int(v), SettingKind::Int { min, max }) => {
             let range = min.unwrap_or(i64::MIN)..=max.unwrap_or(i64::MAX);
-            ui.add(DragValue::new(v).range(range));
+            name(&ui.add(DragValue::new(v).range(range)));
         }
         (SettingValue::Float(v), SettingKind::Float { min, max }) => {
             let range = min.unwrap_or(f64::MIN)..=max.unwrap_or(f64::MAX);
-            ui.add(DragValue::new(v).range(range).speed(0.1));
+            name(&ui.add(DragValue::new(v).range(range).speed(0.1)));
         }
-        (SettingValue::Text(v), _) => {
-            ui.text_edit_singleline(v);
-        }
-        (SettingValue::Color(c), _) => {
-            ui.color_edit_button_srgba_unmultiplied(c);
-            ui.monospace(mf_cmd::value::format_color(*c));
-        }
+        (SettingValue::Text(v), _) => name(&ui.text_edit_singleline(v)),
+        (SettingValue::Color(c), _) => colour(ui, c, &label, look),
         (SettingValue::Choice(v), SettingKind::Choice { choices }) => {
-            ComboBox::from_id_salt(&def.id)
+            let combo = ComboBox::from_id_salt(&def.id)
                 .selected_text(tr(&format!("choice.{v}")))
                 .show_ui(ui, |ui| {
                     for choice in choices {
@@ -237,8 +260,32 @@ fn editor(ui: &mut Ui, settings: &Settings, def: &SettingDef) -> Option<SettingV
                         ui.selectable_value(v, choice.clone(), text);
                     }
                 });
+            name(&combo.response);
         }
         _ => {}
     }
     (value != current).then_some(value)
+}
+
+/// A swatch with a picker, and the value as text for the keyboard.
+fn colour(ui: &mut Ui, value: &mut [u8; 4], label: &str, look: &Look) {
+    let id = ui.scope_id().with(("hex", label));
+    let held = ui.data(|d| d.get_temp::<String>(id));
+    let mut text = held.unwrap_or_else(|| format_color(*value));
+    let field = ui.add(TextEdit::singleline(&mut text).desired_width(look.s.action_width * 1.3));
+    let hex = tr_args("ui.a11y.colour_hex", &[("name", label)]);
+    node::edit(&field, |n| n.set_label(hex));
+    if field.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        if field.lost_focus()
+            && let Some(parsed) = parse_color(&text)
+        {
+            *value = parsed;
+        }
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    let swatch = ui.color_edit_button_srgba_unmultiplied(value);
+    let picker = tr_args("ui.a11y.colour_picker", &[("name", label)]);
+    node::edit(&swatch, |n| n.set_label(picker));
 }

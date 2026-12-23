@@ -1,11 +1,12 @@
 //! Arrow keys, Home and End move the selection through the specification tree.
 
-use egui::{Context, Id, Key, Modifiers};
+use egui::{Context, Id, Key};
 use mf_cmd::Args;
 use mf_doc::NodeId;
 use serde_json::json;
 
 use super::Ctx;
+use crate::a11y::Region;
 use crate::doc::tree::Step;
 
 const KEYS: [(Key, Step); 6] = [
@@ -36,7 +37,7 @@ fn free(ctx: &Context, cx: &Ctx) -> bool {
         || state.tree.renaming.is_some()
         || egui::Popup::is_any_open(ctx);
     let focused = ctx.memory(|m| m.focused());
-    let on_row = focused.is_none_or(|f| state.selection().iter().any(|&n| row_id(n) == f));
+    let on_row = focused.is_none_or(|f| state.focus.in_region(Region::Tree, f));
     !busy && on_row && !ctx.text_edit_focused()
 }
 
@@ -45,10 +46,17 @@ pub fn pressed(ctx: &Context, cx: &mut Ctx) {
     if !free(ctx, cx) {
         return;
     }
-    let start = cx.state.selection().last().copied();
+    let focused = ctx.memory(|m| m.focused());
+    // Arrows move from the row with the keyboard, else from the selection.
+    let on_row = cx
+        .state
+        .tree
+        .visible_nodes()
+        .find(|&n| focused == Some(row_id(n)));
+    let start = on_row.or_else(|| cx.state.selection().last().copied());
     let mut cursor = start;
     for (key, step) in KEYS {
-        let times = ctx.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, key));
+        let times = crate::a11y::plain(ctx, key);
         for _ in 0..times {
             cursor = cx.state.tree.step(cursor, step).or(cursor);
         }
@@ -56,9 +64,8 @@ pub fn pressed(ctx: &Context, cx: &mut Ctx) {
     let Some(node) = cursor.filter(|_| cursor != start) else {
         return;
     };
-    // Otherwise the arrows would also move egui's focus from row to row.
-    if let Some(focused) = ctx.memory(|m| m.focused()) {
-        ctx.memory_mut(|m| m.surrender_focus(focused));
+    if focused.is_some() {
+        cx.state.focus.want(row_id(node));
     }
     cx.state.tree.reveal = Some(node);
     let args = Args::from([("nodes".to_owned(), json!([node.0]))]);

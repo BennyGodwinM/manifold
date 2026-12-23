@@ -56,6 +56,39 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             Ok(())
         },
     )?;
+    for (id, label, tooltip, by) in [
+        (
+            "app.next_region",
+            "Next Area",
+            "Move the keyboard to the next part of the window",
+            1,
+        ),
+        (
+            "app.previous_region",
+            "Previous Area",
+            "Move the keyboard to the previous part of the window",
+            -1,
+        ),
+    ] {
+        add(r, (id, label, tooltip, "search"), move |s, _| {
+            s.focus.cycle += by;
+            Ok(())
+        })?;
+    }
+    add(
+        r,
+        (
+            "view.toggle_contrast",
+            "High Contrast",
+            "Turn high contrast on or off",
+            "theme",
+        ),
+        |s, _| {
+            let on = s.config.settings.get_bool("ui.high_contrast");
+            let value = SettingValue::Bool(!on.unwrap_or_default());
+            set(s, "ui.high_contrast", value)
+        },
+    )?;
     add(
         r,
         (

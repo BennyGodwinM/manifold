@@ -5,6 +5,7 @@ use log::LevelFilter;
 use mf_diag::logging::LogHandle;
 
 use super::Ctx;
+use crate::a11y::{self, Overlay};
 use crate::strings::{tr, tr_args};
 
 pub struct LogViewer {
@@ -46,6 +47,7 @@ impl LogViewer {
             log.recent(usize::try_from(limit).unwrap_or_default())
         });
         let mut open = true;
+        let mut close = false;
         Window::new(tr("ui.log.title"))
             .id(egui::Id::unique("log_viewer"))
             .collapsible(false)
@@ -53,16 +55,20 @@ impl LogViewer {
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
+                a11y::trap(ui);
                 ui.set_width(look.s.log_width.min(ctx.content_rect().width()));
                 ui.horizontal(|ui| {
-                    ui.label(tr("ui.log.level"));
-                    ComboBox::from_id_salt("log_level")
+                    let caption = ui.label(tr("ui.log.level")).id;
+                    let combo = ComboBox::from_id_salt("log_level")
                         .selected_text(self.level.as_str())
                         .show_ui(ui, |ui| {
                             for level in LevelFilter::iter().skip(1) {
                                 ui.selectable_value(&mut self.level, level, level.as_str());
                             }
                         });
+                    combo.response.clone().labelled_by(caption);
+                    a11y::node::edit(&combo.response, |n| n.set_label(tr("ui.log.level")));
+                    cx.state.focus.initial(Overlay::Log, &combo.response);
                     if let Some(log) = &self.log {
                         let path = log.path().display().to_string();
                         ui.label(
@@ -73,11 +79,12 @@ impl LogViewer {
                     }
                 });
                 ui.separator();
-                ScrollArea::both()
+                let list = ScrollArea::both()
                     .auto_shrink(false)
                     .max_height(look.s.log_height.min(ctx.content_rect().height() / 2.0))
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
+                        a11y::scroll_by_page(ui, look.s.log_height / 2.0);
                         let mut shown = 0;
                         for line in lines.iter().filter(|l| passes(l, self.level)) {
                             ui.add(
@@ -89,8 +96,13 @@ impl LogViewer {
                             ui.label(tr("ui.log.empty"));
                         }
                     });
+                a11y::name_scroll_bars(ui, list.id);
+                ui.separator();
+                if ui.button(tr("ui.close")).clicked() {
+                    close = true;
+                }
             });
-        cx.state.log_open = open;
+        cx.state.log_open = open && !close;
     }
 }
 

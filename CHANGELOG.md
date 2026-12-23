@@ -19,6 +19,10 @@ them in products. It is not yet a tool for designing real engineering parts.
   every setting and key binding, log viewer.
 - **Automation**: every action is a command; scripts, windowless batch mode and macro
   recording.
+- **Keyboard and accessibility**: every control has an accessible name, role and state and can
+  be reached and operated from the keyboard (F6 moves between regions, arrow keys in the tree,
+  tabs and action bar, key equivalents for views, zoom and rotation); visible focus ring, a
+  high-contrast option and interface scaling up to 200%.
 - **Guide site** covering use and the theory behind stage 1.
 
 ### Known limitations
@@ -31,7 +35,8 @@ them in products. It is not yet a tool for designing real engineering parts.
 - Identical primitives at different positions do not share a mesh; use instances to repeat.
 - Holes nested inside holes are not detected by the body check.
 - Frame times have been measured on one development PC only.
-- Full keyboard reachability has not been audited.
+- Accessibility has been checked through the accessibility tree and keyboard-only tests, not
+  with a real screen reader. Faces and edges cannot be picked in the 3-D view from the keyboard.
 - The action bar cannot be rearranged in an editor.
 - The Windows download is a plain zip: no installer, and the program is not code-signed, so
   Windows may warn before running it.

@@ -69,8 +69,9 @@ pub fn exists(name: &str) -> bool {
     glyphs::NAMES.contains(&name)
 }
 
-/// A square frameless button showing an icon, with a tooltip.
-pub fn button(ui: &mut Ui, look: &Look, name: &str, tooltip: &str) -> Response {
+/// A square frameless button showing an icon, with a tooltip. `label` is its
+/// accessible name.
+pub fn button(ui: &mut Ui, look: &Look, name: &str, label: &str, tooltip: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(look.s.button), Sense::click());
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius(), look.c.hover);
@@ -84,8 +85,10 @@ pub fn button(ui: &mut Ui, look: &Look, name: &str, tooltip: &str) -> Response {
         look.c.accent,
         look.s.icon_stroke,
     );
-    let label = tooltip.to_owned();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    crate::a11y::node::button(&response, label);
+    if label != tooltip {
+        crate::a11y::node::edit(&response, |node| node.set_description(tooltip));
+    }
     response.on_hover_text(tooltip)
 }
 

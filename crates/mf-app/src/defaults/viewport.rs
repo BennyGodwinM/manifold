@@ -7,6 +7,20 @@ const VIEW_NUMBERS: &[(&str, &str, f64, f64, f64)] = &[
     ("view.fov", "Field of view (degrees)", 30.0, 5.0, 100.0),
     ("view.fit_margin", "Fit margin", 1.15, 1.0, 3.0),
     (
+        "view.key_rotate_deg",
+        "Rotation per key press (degrees)",
+        15.0,
+        1.0,
+        90.0,
+    ),
+    (
+        "view.key_zoom_step",
+        "Zoom factor per key press",
+        1.25,
+        1.01,
+        4.0,
+    ),
+    (
         "view.animation_ms",
         "View transition (ms)",
         250.0,

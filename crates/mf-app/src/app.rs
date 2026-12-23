@@ -24,7 +24,7 @@ use crate::state::{AppState, Invocation, session_options};
 use crate::strings::tr_args;
 use crate::theme::Look;
 use crate::viewport::ViewportHost;
-use crate::{input, panel, prefs};
+use crate::{a11y, input, panel, prefs};
 
 pub use setup::{load_config, run};
 
@@ -62,6 +62,8 @@ struct App {
     size: Option<egui::Vec2>,
     title: String,
     closed: bool,
+    /// Where the action bar was, for the tree to keep clear of.
+    bar_rect: Option<egui::Rect>,
 }
 
 impl App {
@@ -95,6 +97,7 @@ impl App {
             size: None,
             title: String::new(),
             closed: false,
+            bar_rect: None,
         }
     }
 
@@ -183,14 +186,24 @@ impl App {
             shot.frame(&ctx, self.size, ready);
         }
         self.apply_appearance(&ctx);
-        self.run_startup(&ctx);
 
         let mut queue: Vec<Invocation> = Vec::new();
-        if !self.prefs.capturing() {
+        let capturing = self.prefs.capturing();
+        // Escape that closes a menu or the search list does nothing else.
+        let escape_taken = egui::Popup::is_any_open(&ctx)
+            || self.state.focus.search_open
+            || self.state.tree.renaming.is_some();
+        let browsing = self.browser.is_open();
+        a11y::begin(&ctx, &mut self.state, &mut queue, browsing, capturing);
+        if !capturing {
             for id in input::pressed_commands(&ctx, &self.state.config.keys) {
-                queue.push((id, Args::new()));
+                if !(escape_taken && id == "edit.deselect") {
+                    queue.push((id, Args::new()));
+                }
             }
         }
+        // After the focus keys, so that start-up commands act on a drawn window.
+        self.run_startup(&ctx);
         if std::mem::take(&mut self.state.focus_search) {
             ctx.memory_mut(|m| m.request_focus(layout::top_bar::Search::id()));
         }
@@ -226,14 +239,19 @@ impl App {
             .show(ui, |ui| {
                 let rect = ui.max_rect();
                 self.viewport.ui(ui, rect, &mut cx);
+                // The tree comes before the action bar in the Tab order.
+                if cx.state.flag("tree.visible") {
+                    layout::tree::show(ui, &mut cx, rect, self.bar_rect);
+                }
                 let action_bar = layout::action_bar::show(ui.ctx(), &mut cx, rect);
+                if action_bar != self.bar_rect {
+                    self.bar_rect = action_bar;
+                    ui.ctx().request_repaint();
+                }
                 let covered = action_bar.map_or(0.0, |bar| rect.bottom() - bar.top());
                 if covered != cx.state.view.covered {
                     cx.state.view.covered = covered;
                     ui.ctx().request_repaint();
-                }
-                if cx.state.flag("tree.visible") {
-                    layout::tree::show(ui, &mut cx, rect, action_bar);
                 }
             });
         panel::view::show(&ctx, &mut cx);
@@ -252,7 +270,15 @@ impl App {
         for (id, args) in queue {
             let _ = self.execute(&id, &args);
         }
+        let before = ctx.memory(|m| m.focused());
         self.dialogs(&ctx, parent);
+        if self.browser.is_open() {
+            self.state.focus.opened(a11y::Overlay::Browser, before);
+        }
+        for &row in &self.browser.rows {
+            self.state.focus.member(a11y::Group::Files, row);
+        }
+        a11y::end(&ctx, &mut self.state, &look);
         self.closing(&ctx);
         self.autosave(&ctx);
         self.window_title(&ctx);

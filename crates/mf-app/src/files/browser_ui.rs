@@ -7,6 +7,7 @@ use egui::{Align, Align2, Key, Layout, ScrollArea, TextEdit, Ui, Window};
 use super::browser::{Browser, Outcome};
 use super::recent::Recent;
 use super::{DialogKind, DialogResult, FileDialogs};
+use crate::a11y::node;
 use crate::icons;
 use crate::strings::{tr, tr_args};
 use crate::theme::Look;
@@ -18,15 +19,22 @@ pub struct BrowserDialogs {
     recent: Recent,
     /// Put the cursor in the file name once.
     focus: bool,
+    /// The rows of the list, for the arrow keys.
+    pub rows: Vec<egui::Id>,
 }
 
 impl BrowserDialogs {
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     pub fn new(recent: Recent) -> Self {
         Self {
             open: None,
             confirm: None,
             recent,
             focus: false,
+            rows: Vec::new(),
         }
     }
 }
@@ -61,6 +69,10 @@ impl FileDialogs for BrowserDialogs {
         let confirm = &mut self.confirm;
         let recent = &self.recent;
         let focus = &mut self.focus;
+        let rows = &mut self.rows;
+        rows.clear();
+        // A menu that is open takes Escape for itself.
+        let menu_open = egui::Popup::is_any_open(ctx);
         Window::new(title)
             .id(egui::Id::unique("file_browser"))
             .collapsible(false)
@@ -68,6 +80,7 @@ impl FileDialogs for BrowserDialogs {
             .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .open(&mut open)
             .show(ctx, |ui| {
+                crate::a11y::trap(ui);
                 ui.set_width(look.s.browser_width.min(ctx.content_rect().width()));
                 if let Some(path) = confirm.clone() {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -76,8 +89,14 @@ impl FileDialogs for BrowserDialogs {
                         if ui.button(tr("ui.files.replace")).clicked() {
                             done = Some(Some(path.clone()));
                         }
-                        if ui.button(tr("ui.files.keep")).clicked() {
+                        let keep = ui.button(tr("ui.files.keep"));
+                        // The choice that loses nothing starts with the keyboard.
+                        if ui.memory(|m| m.focused()).is_none() {
+                            keep.request_focus();
+                        }
+                        if keep.clicked() {
                             *confirm = None;
+                            *focus = true;
                         }
                     });
                     return;
@@ -85,7 +104,7 @@ impl FileDialogs for BrowserDialogs {
                 location(ui, look, browser);
                 recents(ui, browser, recent);
                 ui.separator();
-                let mut accept = entries(ui, look, browser);
+                let mut accept = entries(ui, look, browser, rows);
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label(tr("ui.files.name"));
@@ -94,6 +113,9 @@ impl FileDialogs for BrowserDialogs {
                             .desired_width(look.s.browser_width / 2.0),
                     );
                     let label = tr("ui.files.name");
+                    if *focus {
+                        ui.ctx().request_repaint();
+                    }
                     field.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::TextInput, true, label.clone())
                     });
@@ -118,12 +140,25 @@ impl FileDialogs for BrowserDialogs {
                 if accept {
                     match browser.accept() {
                         Outcome::Stay => {}
-                        Outcome::Confirm(path) => *confirm = Some(path),
+                        Outcome::Confirm(path) => {
+                            *confirm = Some(path);
+                            // Let go, so that the question takes the keyboard.
+                            ui.memory_mut(|m| {
+                                if let Some(id) = m.focused() {
+                                    m.surrender_focus(id);
+                                }
+                            });
+                            ui.ctx().request_repaint();
+                        }
                         Outcome::Chosen(path) => done = Some(Some(path)),
                     }
                 }
             });
-        if !open || ctx.input(|i| i.key_pressed(Key::Escape)) {
+        let escape = !menu_open && ctx.input(|i| i.key_pressed(Key::Escape));
+        if escape && self.confirm.is_some() {
+            self.confirm = None;
+            self.focus = true;
+        } else if !open || escape {
             done = Some(None);
         }
         let path = done?;
@@ -138,7 +173,8 @@ impl FileDialogs for BrowserDialogs {
 
 fn location(ui: &mut Ui, look: &Look, browser: &mut Browser) {
     ui.horizontal(|ui| {
-        if icons::button(ui, look, "chevron_up", &tr("ui.files.up")).clicked() {
+        let up = tr("ui.files.up");
+        if icons::button(ui, look, "chevron_up", &up, &up).clicked() {
             browser.up();
         }
         let field = ui.add(
@@ -146,6 +182,7 @@ fn location(ui: &mut Ui, look: &Look, browser: &mut Browser) {
                 .hint_text(tr("ui.files.path"))
                 .desired_width(look.s.browser_width - 2.0 * look.s.action_width),
         );
+        node::edit(&field, |n| n.set_label(tr("ui.files.path")));
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         if ui.button(tr("ui.files.go")).clicked() || entered {
             browser.go();
@@ -168,10 +205,10 @@ fn recents(ui: &mut Ui, browser: &mut Browser, recent: &Recent) {
 }
 
 /// The list; returns true on a double-clicked file.
-fn entries(ui: &mut Ui, look: &Look, browser: &mut Browser) -> bool {
+fn entries(ui: &mut Ui, look: &Look, browser: &mut Browser, rows: &mut Vec<egui::Id>) -> bool {
     let mut chosen = None;
     let mut accept = false;
-    ScrollArea::vertical()
+    let list = ScrollArea::vertical()
         .id_salt("file_list")
         .auto_shrink(false)
         .max_height(look.s.browser_height / 2.0)
@@ -187,12 +224,22 @@ fn entries(ui: &mut Ui, look: &Look, browser: &mut Browser) -> bool {
                 };
                 let selected = !entry.folder && entry.name == browser.file_name;
                 let response = ui.selectable_label(selected, text);
+                rows.push(response.id);
+                node::edit(&response, |n| {
+                    n.set_role(egui::Role::ListBoxOption);
+                    n.clear_toggled();
+                    n.set_selected(selected);
+                    if entry.folder {
+                        n.set_description(tr("ui.a11y.folder"));
+                    }
+                });
                 if response.clicked() {
                     chosen = Some(entry.clone());
                 }
                 accept |= response.double_clicked() && !entry.folder;
             }
         });
+    crate::a11y::name_scroll_bars(ui, list.id);
     if let Some(entry) = chosen {
         browser.choose(&entry);
     }

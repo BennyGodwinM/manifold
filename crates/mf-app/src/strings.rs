@@ -216,6 +216,33 @@ const ENGLISH: &[(&str, &str)] = &[
     ("ui.prefs.clear", "Clear"),
     ("ui.prefs.press", "Press keys…"),
     ("ui.prefs.clash", "Also used by {commands}"),
+    // Accessible names and descriptions.
+    ("ui.a11y.action_bar", "Action bar"),
+    ("ui.a11y.tree", "Specification tree"),
+    ("ui.a11y.expand", "Expand {name}"),
+    ("ui.a11y.collapse", "Collapse {name}"),
+    ("ui.a11y.hidden", "Hidden"),
+    ("ui.a11y.suppressed", "Suppressed"),
+    ("ui.a11y.error", "Error: {message}"),
+    ("ui.a11y.rename_field", "New name of {name}"),
+    ("ui.a11y.reset", "Reset {name}"),
+    ("ui.a11y.reset_key", "Reset the key of {name}"),
+    ("ui.a11y.clear_key", "Clear the key of {name}"),
+    ("ui.a11y.key_for", "Key for {name}: {key}"),
+    ("ui.a11y.colour_hex", "{name}, as #RRGGBBAA"),
+    ("ui.a11y.colour_picker", "{name}, colour picker"),
+    ("ui.a11y.folder", "Folder"),
+    ("ui.a11y.scroll_bar", "Scroll bar"),
+    ("ui.a11y.move_window", "Move {name}, with the arrow keys"),
+    (
+        "ui.a11y.viewport_keys",
+        "Arrows turn the model, plus and minus zoom, Home fits all",
+    ),
+    (
+        "ui.help.keys",
+        "Tab and Shift+Tab move between controls, arrows within tabs and the action bar, \
+         F6 between areas. Menu key or Shift+F10 opens a context menu.",
+    ),
     // Viewport.
     ("ui.viewport.name", "3-D viewport"),
     (

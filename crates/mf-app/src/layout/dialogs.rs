@@ -9,6 +9,7 @@ use mf_session::{DocId, Session};
 use serde_json::Value;
 
 use super::Ctx;
+use crate::a11y::{self, Overlay};
 use crate::doc;
 use crate::strings::{tr, tr_args};
 
@@ -128,7 +129,12 @@ fn confirm(ctx: &egui::Context, cx: &mut Ctx) {
         ui.separator();
         ui.horizontal(|ui| {
             for &(label, command) in buttons {
-                if ui.button(tr(label)).clicked() {
+                let button = ui.button(tr(label));
+                // Cancel is the choice that loses nothing.
+                if command == "app.confirm_cancel" {
+                    cx.state.focus.initial(Overlay::Confirm, &button);
+                }
+                if button.clicked() {
                     answer = Some(command);
                 }
             }
@@ -155,15 +161,18 @@ fn recovery(ctx: &egui::Context, cx: &mut Ctx) {
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            ui.set_width(look.s.browser_width);
+            a11y::trap(ui);
+            ui.set_width(look.s.browser_width.min(ctx.content_rect().width()));
             ui.label(tr("ui.recovery.intro"));
             ui.separator();
             Grid::new("journals").num_columns(1).show(ui, |ui| {
-                for item in &cx.state.recovery {
+                for item in cx.state.recovery.iter() {
                     ui.add(egui::Label::new(item.name()).wrap());
                     ui.end_row();
                     ui.horizontal(|ui| {
-                        if ui.button(tr("ui.recovery.recover")).clicked() {
+                        let recover = ui.button(tr("ui.recovery.recover"));
+                        cx.state.focus.initial(Overlay::Recovery, &recover);
+                        if recover.clicked() {
                             cx.queue.push(("doc.recover".to_owned(), item.args()));
                         }
                         if let Some(path) = &item.path

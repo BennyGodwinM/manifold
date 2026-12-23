@@ -25,7 +25,7 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
             let dim = |t: String| egui::RichText::new(t).color(look.c.text_dim);
             ui.label(dim(units));
             ui.separator();
-            ui.label(dim(selected));
+            crate::a11y::node::announce(&ui.label(dim(selected)));
             if loading {
                 ui.separator();
                 ui.spinner();
@@ -40,7 +40,8 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
                 );
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(egui::Label::new(&cx.state.prompt).truncate());
+                let prompt = ui.add(egui::Label::new(&cx.state.prompt).truncate());
+                crate::a11y::node::announce(&prompt);
             });
         });
     });

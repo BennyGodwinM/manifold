@@ -1,6 +1,7 @@
 //! `manifold`: the application shell.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod a11y;
 mod app;
 mod batch;
 mod branding;

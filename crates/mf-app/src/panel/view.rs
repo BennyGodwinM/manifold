@@ -1,9 +1,10 @@
 //! The floating window of the feature panel.
 
-use egui::{Align, Align2, Grid, Key, Layout, TextEdit, Ui, Window};
+use egui::{Align, Align2, Grid, Key, Layout, ScrollArea, TextEdit, Ui, Window};
 use mf_feat::{UnitKind, ValueType};
 
 use super::{FeaturePanel, Field};
+use crate::a11y::{Overlay, Region, node};
 use crate::doc::units::symbol;
 use crate::layout::Ctx;
 use crate::strings::tr;
@@ -13,6 +14,10 @@ use crate::strings::tr;
 struct Typed {
     changed: bool,
     entered: bool,
+    /// The fields, in the order drawn.
+    fields: Vec<egui::Response>,
+    /// Why the field being drawn cannot be used.
+    invalid: Option<String>,
 }
 
 fn input(ui: &mut Ui, text: &mut String, name: &str, width: f32, typed: &mut Typed) {
@@ -25,8 +30,24 @@ fn input(ui: &mut Ui, text: &mut String, name: &str, width: f32, typed: &mut Typ
         info.current_text_value = Some(value.clone());
         info
     });
+    if let Some(error) = &typed.invalid {
+        node::edit(&response, |n| {
+            n.set_invalid(egui::accesskit::Invalid::True);
+            n.set_description(error.as_str());
+        });
+    }
     typed.changed |= response.changed();
     typed.entered |= response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    typed.fields.push(response);
+}
+
+/// The accessible name of a field: its label and unit.
+fn named(label: &str, unit: &str) -> String {
+    if unit.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label} ({unit})")
+    }
 }
 
 /// A row of X, Y and Z fields.
@@ -42,6 +63,7 @@ fn triple(ui: &mut Ui, field: &mut Field, at: usize, name: &str, width: f32, typ
 
 fn rows(ui: &mut Ui, cx_width: f32, field: &mut Field, units: mf_doc::Units, typed: &mut Typed) {
     let narrow = cx_width / 5.0;
+    typed.invalid = field.json(units).err();
     let label = field.label.clone();
     let length = symbol(units, UnitKind::Length);
     match field.spec.ty {
@@ -53,28 +75,32 @@ fn rows(ui: &mut Ui, cx_width: f32, field: &mut Field, units: mf_doc::Units, typ
             ] {
                 let name = tr(key);
                 ui.label(&name);
-                triple(ui, field, at, &name, narrow, typed);
+                triple(ui, field, at, &named(&name, unit), narrow, typed);
                 ui.label(unit);
                 ui.end_row();
             }
         }
         ValueType::Point | ValueType::Vector => {
             ui.label(&label);
-            triple(ui, field, 0, &label, narrow, typed);
-            ui.label(if field.spec.ty == ValueType::Point {
+            let unit = if field.spec.ty == ValueType::Point {
                 length
             } else {
                 ""
-            });
+            };
+            triple(ui, field, 0, &named(&label, unit), narrow, typed);
+            ui.label(unit);
             ui.end_row();
         }
         ValueType::Bool => {
             ui.label(&label);
             let mut on = field.texts.first().is_some_and(|t| t == "true");
-            if ui.checkbox(&mut on, "").changed() {
+            let check = ui.checkbox(&mut on, "");
+            node::edit(&check, |n| n.set_label(label.as_str()));
+            if check.changed() {
                 field.texts = vec![on.to_string()];
                 typed.changed = true;
             }
+            typed.fields.push(check);
             ui.end_row();
         }
         ty => {
@@ -84,14 +110,15 @@ fn rows(ui: &mut Ui, cx_width: f32, field: &mut Field, units: mf_doc::Units, typ
             } else {
                 narrow * 2.0
             };
-            if let Some(text) = field.texts.first_mut() {
-                input(ui, text, &label, width, typed);
-            }
-            ui.label(if ty == ValueType::Profile {
+            let unit = if ty == ValueType::Profile {
                 length
             } else {
                 symbol(units, field.spec.unit)
-            });
+            };
+            if let Some(text) = field.texts.first_mut() {
+                input(ui, text, &named(&label, unit), width, typed);
+            }
+            ui.label(unit);
             ui.end_row();
         }
     }
@@ -127,14 +154,28 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                 ),
         )
         .show(ctx, |ui| {
-            Grid::new("fields").num_columns(3).show(ui, |ui| {
-                for field in &mut panel.fields {
-                    rows(ui, look.s.panel_width, field, units, &mut typed);
-                }
+            // Scrolls when the window is short or the interface scale large.
+            let room = ctx.content_rect().height() - look.s.topbar - look.s.tabbar;
+            let height = (room - 4.0 * look.s.button - 2.0 * look.s.margin).max(look.s.button);
+            let list = ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                Grid::new("fields").num_columns(3).show(ui, |ui| {
+                    for field in &mut panel.fields {
+                        rows(ui, look.s.panel_width, field, units, &mut typed);
+                    }
+                });
             });
+            crate::a11y::name_scroll_bars(ui, list.id);
+            if let Some(first) = typed.fields.first() {
+                cx.state.focus.initial(Overlay::Panel, first);
+                cx.state.focus.entry(Region::Panel, first.id);
+            }
+            for field in &typed.fields {
+                cx.state.focus.region(Region::Panel, field.id);
+            }
             if let Some(error) = &panel.error {
                 ui.set_max_width(look.s.panel_width);
-                ui.add(egui::Label::new(egui::RichText::new(error).color(look.c.error)).wrap());
+                let text = egui::RichText::new(error).color(look.c.error);
+                node::announce(&ui.add(egui::Label::new(text).wrap()));
             }
             ui.separator();
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -143,7 +184,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                     ("ui.cancel", "panel.cancel"),
                     ("ui.ok", "panel.ok"),
                 ] {
-                    if ui.button(tr(key)).clicked() {
+                    let button = ui.button(tr(key));
+                    cx.state.focus.region(Region::Panel, button.id);
+                    if button.clicked() {
                         command = Some(id);
                     }
                 }
@@ -152,6 +195,8 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
     if !open {
         command = Some("panel.cancel");
     }
+    let id = egui::Id::unique("feature_panel");
+    node::title_bar(ctx, &mut cx.state.focus, id, &panel.title, look.s.button);
     schedule(ctx, panel, &typed, debounce, &mut command);
     if let Some(command) = command {
         cx.invoke(command);

@@ -2,6 +2,7 @@
 //! only when the camera, the scene, the size or a setting has changed.
 
 pub mod gpu;
+mod keys;
 pub mod nav;
 pub mod options;
 mod overlay;
@@ -274,7 +275,8 @@ impl View3d {
         let reach = look.s.triad + look.s.triad_pick;
         let area = Rect::from_center_size(origin, Vec2::splat(2.0 * reach)).intersect(viewport);
         let camera = cx.state.view.camera;
-        let response = ui.interact(area, ui.scope_id().with("triad"), Sense::click());
+        let response = ui.interact(area, ui.scope_id().with("triad"), Sense::CLICK);
+        keys::axes(ui, cx, &camera, viewport);
         let axis = response
             .hover_pos()
             .and_then(|p| triad::hit(&camera, origin, look.s.triad, look.s.triad_pick, p));
@@ -298,8 +300,7 @@ impl ViewportHost for View3d {
             ui.scope_id().with("viewport"),
             Sense::click_and_drag(),
         );
-        let name = tr("ui.viewport.name");
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, name.clone()));
+        keys::view(ui, cx, &response);
         let settings = &cx.state.config.settings;
         let navigation = options::navigation(settings);
         let mut params = options::view_params(settings);

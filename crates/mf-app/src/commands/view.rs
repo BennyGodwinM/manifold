@@ -55,6 +55,71 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             Ok(())
         })?;
     }
+    for (row, yaw, pitch) in [
+        (
+            (
+                "view.rotate_left",
+                "Rotate Left",
+                "Turn the model left",
+                "view_iso",
+            ),
+            1.0,
+            0.0,
+        ),
+        (
+            (
+                "view.rotate_right",
+                "Rotate Right",
+                "Turn the model right",
+                "view_iso",
+            ),
+            -1.0,
+            0.0,
+        ),
+        (
+            (
+                "view.rotate_up",
+                "Rotate Up",
+                "Turn the model up",
+                "view_iso",
+            ),
+            0.0,
+            1.0,
+        ),
+        (
+            (
+                "view.rotate_down",
+                "Rotate Down",
+                "Turn the model down",
+                "view_iso",
+            ),
+            0.0,
+            -1.0,
+        ),
+    ] {
+        add(r, row, move |s, _| {
+            let degrees = s.config.settings.get_float("view.key_rotate_deg");
+            let step = degrees.unwrap_or_default().to_radians();
+            s.view.request(Request::Orbit {
+                yaw: yaw * step,
+                pitch: pitch * step,
+            });
+            Ok(())
+        })?;
+    }
+    for (row, inwards) in [
+        (("view.zoom_in", "Zoom In", "Move closer", "fit_all"), true),
+        (("view.zoom_out", "Zoom Out", "Move away", "fit_all"), false),
+    ] {
+        add(r, row, move |s, _| {
+            let step = s.config.settings.get_float("view.key_zoom_step");
+            let step = step.unwrap_or(1.0);
+            // The factor multiplies the viewing distance.
+            let factor = if inwards { step.recip() } else { step };
+            s.view.request(Request::Zoom(factor));
+            Ok(())
+        })?;
+    }
     add(
         r,
         (

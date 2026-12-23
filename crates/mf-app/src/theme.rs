@@ -20,6 +20,7 @@ pub struct Colors {
     pub icon: Color32,
     pub error: Color32,
     pub shadow: Color32,
+    pub focus: Color32,
     pub axis: [Color32; 3],
     pub compass: [Color32; 2],
     pub viewport_bottom: Color32,
@@ -62,6 +63,7 @@ pub struct Sizes {
     pub panel_width: f32,
     pub prefs_width: f32,
     pub prefs_height: f32,
+    pub focus_ring: f32,
 }
 
 /// The resolved appearance for one frame.
@@ -81,7 +83,7 @@ impl Look {
             Color32::from_rgba_unmultiplied(r, g, b, a)
         };
         let size = |key: &str| settings.get_float(key).unwrap_or_default() as f32;
-        Self {
+        let mut look = Self {
             dark: theme != "light",
             c: Colors {
                 background: color("background"),
@@ -97,6 +99,7 @@ impl Look {
                 icon: color("icon"),
                 error: color("error"),
                 shadow: color("shadow"),
+                focus: color("focus"),
                 axis: [color("axis_x"), color("axis_y"), color("axis_z")],
                 compass: [color("compass_a"), color("compass_b")],
                 viewport_bottom: color("viewport_bottom"),
@@ -137,8 +140,16 @@ impl Look {
                 panel_width: size("size.panel_width"),
                 prefs_width: size("size.prefs_width"),
                 prefs_height: size("size.prefs_height"),
+                focus_ring: size("size.focus_ring"),
             },
+        };
+        if settings.get_bool("ui.high_contrast").unwrap_or_default() {
+            look.c.border = color("contrast_border");
+            look.c.text_dim = look.c.text;
+            look.s.line = size("size.contrast_line");
+            look.s.focus_ring = size("size.contrast_focus_ring");
         }
+        look
     }
 
     pub fn font(&self, size: f32) -> FontId {

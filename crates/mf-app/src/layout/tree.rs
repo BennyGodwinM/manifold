@@ -8,10 +8,12 @@ use mf_session::TreeState;
 use serde_json::{Value, json};
 
 use super::Ctx;
+use super::tree_access::describe;
 use super::tree_keys;
+use crate::a11y::{Region, node};
 use crate::doc::tree::{Row, TreeView, failed, scroll_to};
 use crate::icons;
-use crate::strings::tr;
+use crate::strings::{tr, tr_args};
 use crate::theme::Look;
 
 /// What the pointer did to the rows.
@@ -61,12 +63,20 @@ pub fn show(ui: &mut Ui, cx: &mut Ctx, viewport: Rect, action_bar: Option<Rect>)
         if let Some(offset) = to {
             scroll = scroll.vertical_scroll_offset(offset);
         }
+        let container = ui.unique_id();
+        ui.ctx().accesskit_node_builder(container, |n| {
+            n.set_role(egui::Role::Tree);
+            n.set_label(tr("ui.a11y.tree"));
+        });
         let shown = scroll.show_rows(ui, look.s.tree_row, tree.row_count(), |ui, range| {
+            let stop = tab_stop(ui, &tree, range.clone(), reveal, &selection);
             for row in range.filter_map(|i| tree.row(i)) {
-                draw_row(ui, cx, &tree, &row, &selection, &mut events);
+                let stops = Some(row.node.id) == stop;
+                draw_row(ui, cx, &tree, &row, &selection, stops, &mut events);
             }
         });
         tree.scroll = shown.state.clamped_offset().y;
+        crate::a11y::name_scroll_bars(ui, shown.id);
     });
     cx.state.tree = tree;
     apply(cx, events);
@@ -102,6 +112,25 @@ fn apply(cx: &mut Ctx, events: Events) {
     }
 }
 
+/// The one row that Tab reaches: the focused one, else the one just revealed or
+/// selected, else the first in view.
+fn tab_stop(
+    ui: &Ui,
+    tree: &TreeView,
+    range: std::ops::Range<usize>,
+    reveal: Option<NodeId>,
+    selection: &[NodeId],
+) -> Option<NodeId> {
+    let shown = || range.clone().filter_map(|i| tree.row(i)).map(|r| r.node.id);
+    let focused = ui.memory(|m| m.focused());
+    let has = |node: NodeId| shown().any(|n| n == node);
+    shown()
+        .find(|&n| focused == Some(tree_keys::row_id(n)))
+        .or_else(|| reveal.filter(|&n| has(n)))
+        .or_else(|| selection.last().copied().filter(|&n| has(n)))
+        .or_else(|| shown().next())
+}
+
 /// Vertical and horizontal strokes joining a row to its ancestors.
 fn connectors(ui: &Ui, look: &Look, row: &Row, rect: Rect) {
     let line = Stroke::new(look.s.line, look.c.text_dim.gamma_multiply(0.5));
@@ -127,6 +156,7 @@ fn draw_row(
     tree: &TreeView,
     row: &Row,
     selection: &[NodeId],
+    stops: bool,
     events: &mut Events,
 ) {
     let look = *cx.look;
@@ -170,11 +200,14 @@ fn draw_row(
     connectors(ui, &look, row, rect);
 
     if row.has_children {
-        let response = ui.interact(
-            toggle,
-            Id::unique(("tree_toggle", data.id.0)),
-            Sense::click(),
-        );
+        // By keyboard the left and right arrows do this.
+        let response = ui.interact(toggle, Id::unique(("tree_toggle", data.id.0)), Sense::CLICK);
+        let key = if row.open {
+            "ui.a11y.collapse"
+        } else {
+            "ui.a11y.expand"
+        };
+        node::button(&response, &tr_args(key, &[("name", &data.label)]));
         let name = if row.open {
             "chevron_down"
         } else {
@@ -198,11 +231,22 @@ fn draw_row(
         }
     }
 
-    let response = ui.interact(label, tree_keys::row_id(data.id), Sense::click());
+    let sense = if stops { Sense::click() } else { Sense::CLICK };
+    let response = ui.interact(label, tree_keys::row_id(data.id), sense);
+    cx.state.focus.region(Region::Tree, response.id);
+    if stops {
+        cx.state.focus.entry(Region::Tree, response.id);
+    }
     let selected = selection.contains(&data.id);
     if selected {
-        ui.painter()
-            .rect_filled(label, look.radius(), look.c.selection);
+        // Outlined as well as filled, so that colour is not the only cue.
+        ui.painter().rect(
+            label,
+            look.radius(),
+            look.c.selection,
+            Stroke::new(s.line, look.c.text),
+            egui::StrokeKind::Inside,
+        );
     } else if response.hovered() || cx.state.view_hover == Some(data.id) {
         ui.painter().rect_filled(label, look.radius(), look.c.hover);
     }
@@ -222,6 +266,13 @@ fn draw_row(
         look.c.accent,
         s.icon_stroke,
     );
+    if !data.visible {
+        // A slash through the icon: hidden, without relying on the dim colour.
+        ui.painter().line_segment(
+            [icon.left_bottom(), icon.right_top()],
+            Stroke::new(s.icon_stroke, look.c.text),
+        );
+    }
     if failed(data) {
         let at = icon.right_bottom();
         ui.painter().circle_filled(at, s.gap * 0.8, look.c.error);
@@ -240,6 +291,8 @@ fn draw_row(
             Vec2::new(text_width, s.tree_row),
         );
         let edit = ui.put(field, TextEdit::singleline(&mut text));
+        let name = tr_args("ui.a11y.rename_field", &[("name", &data.label)]);
+        node::edit(&edit, |n| n.set_label(name.as_str()));
         if !tree.rename_focused {
             edit.request_focus();
             events.typed = Some((text, false));
@@ -248,15 +301,26 @@ fn draw_row(
             if cancelled {
                 text = data.label.clone();
             }
+            // Enter and Escape leave the keyboard on the row.
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter) || cancelled) {
+                cx.state.focus.want(response.id);
+            }
             events.typed = Some((text, edit.lost_focus()));
         }
     } else {
         let at = Pos2::new(text_left, y - galley.size().y / 2.0);
+        if suppressed {
+            let mid = at.y + galley.size().y / 2.0;
+            ui.painter().hline(
+                at.x..=at.x + galley.size().x,
+                mid,
+                Stroke::new(s.line, look.c.text),
+            );
+        }
         ui.painter().galley(at, galley, ink);
         pointer(ui, cx, row, &response, selection, events);
     }
-    let name = data.label.clone();
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, name.clone()));
+    describe(tree, row, &response, selected);
     if let Some(message) = &data.message {
         response.on_hover_text(message);
     }
@@ -264,7 +328,7 @@ fn draw_row(
 
 fn pointer(
     ui: &Ui,
-    cx: &Ctx,
+    cx: &mut Ctx,
     row: &Row,
     response: &egui::Response,
     selection: &[NodeId],
@@ -283,6 +347,12 @@ fn pointer(
         } else {
             events.rename = Some(data.id);
         }
+    } else if response.has_focus()
+        && editable
+        && selection.contains(&data.id)
+        && ui.input(|i| i.key_pressed(Key::Enter))
+    {
+        events.commands.push(("feature.edit", node_args(data.id)));
     } else if response.clicked() {
         let additive = ui.input(|i| i.modifiers.command || i.modifiers.shift);
         let mut nodes = if additive {
@@ -301,20 +371,27 @@ fn pointer(
             .push(("select.set", select_args(&[data.id])));
     }
     let root = row.depth == 0;
-    response.context_menu(|ui| {
-        let mut entry = |ui: &mut Ui, key: &str, command: &'static str, args: Args| {
-            if ui.button(tr(key)).clicked() {
-                events.commands.push((command, args));
+    node::context_menu(ui, &mut cx.state.focus, response, |ui, focus| {
+        let mut choose = |ui: &mut Ui, key: &str| {
+            let button = ui.button(tr(key));
+            focus.menu_entry(&button);
+            let chosen = button.clicked();
+            if chosen {
                 ui.close();
             }
+            chosen
         };
-        if editable {
-            entry(ui, "ui.menu.edit", "feature.edit", node_args(data.id));
+        if editable && choose(ui, "ui.menu.edit") {
+            events.commands.push(("feature.edit", node_args(data.id)));
         }
-        if ui.button(tr("ui.menu.rename")).clicked() {
+        if choose(ui, "ui.menu.rename") {
             events.rename = Some(data.id);
-            ui.close();
         }
+        let mut entry = |ui: &mut Ui, key: &str, command: &'static str, args: Args| {
+            if choose(ui, key) {
+                events.commands.push((command, args));
+            }
+        };
         let visibility = if data.visible {
             "ui.menu.hide"
         } else {

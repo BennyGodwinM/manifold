@@ -75,9 +75,11 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                         ui.vertical(|ui| {
                             ui.set_width(width);
                             let text = egui::RichText::new(&notice.text).color(color);
-                            ui.add(egui::Label::new(text).wrap());
+                            let line = ui.add(egui::Label::new(text).wrap());
+                            crate::a11y::node::announce(&line);
                         });
-                        if icons::button(ui, &look, "close", &tr("ui.dismiss")).clicked() {
+                        let label = tr("ui.dismiss");
+                        if icons::button(ui, &look, "close", &label, &label).clicked() {
                             dismissed = Some(index);
                         }
                     });

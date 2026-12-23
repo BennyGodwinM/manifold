@@ -7,9 +7,11 @@ use egui::{
 use mf_cmd::{Section, SettingValue, Workbench};
 
 use super::{Ctx, available};
+use crate::a11y::{Group, Region, node};
 use crate::commands::parts::PLANNED;
 use crate::icons;
 use crate::strings::tr;
+use crate::theme::Look;
 
 /// Draw the bar docked at the bottom centre; returns the space it covers.
 pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
@@ -31,6 +33,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
         add_planned(&mut bench);
     }
     let look = *cx.look;
+    let viewport = beside_panel(ctx, &look, viewport);
     let area = Area::new(Id::unique("action_bar"))
         .order(Order::Middle)
         .pivot(Align2::CENTER_BOTTOM)
@@ -38,10 +41,32 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
         .show(ctx, |ui| {
             look.floating_frame().show(ui, |ui| {
                 let available = viewport.width() - 2.0 * (look.s.margin + look.s.gap);
+                let toolbar = ui.unique_id();
+                ui.ctx().accesskit_node_builder(toolbar, |n| {
+                    n.set_role(Role::Toolbar);
+                    n.set_label(tr("ui.a11y.action_bar"));
+                });
                 body(ui, cx, &bench, available);
             });
         });
     Some(area.response.rect)
+}
+
+/// The part of the viewport the bar may centre itself in: left of the feature
+/// panel if the two would otherwise overlap, as happens at large scales.
+fn beside_panel(ctx: &egui::Context, look: &Look, mut viewport: Rect) -> Rect {
+    let area = |name: &str| ctx.memory(|m| m.area_rect(Id::unique(name)));
+    if let (Some(panel), Some(bar)) = (area("feature_panel"), area("action_bar"))
+        && ctx.memory(|m| {
+            let layer = egui::LayerId::new(Order::Middle, Id::unique("feature_panel"));
+            m.areas().visible_last_frame(&layer)
+        })
+        && panel.bottom() > bar.top()
+        && panel.left() < viewport.center().x + bar.width() / 2.0 + look.s.margin
+    {
+        viewport.max.x = panel.left();
+    }
+    viewport
 }
 
 /// Puts the commands that do not exist yet after the working ones.
@@ -79,10 +104,22 @@ fn body(ui: &mut Ui, cx: &mut Ctx, bench: &Workbench, available: f32) {
         ui.spacing_mut().item_spacing.x = look.s.gap / 2.0;
         for tab in &bench.sections {
             let active = !collapsed && section.is_some_and(|s| s.id == tab.id);
-            if ui
-                .selectable_label(active, tr(&format!("section.{}.{}", bench.id, tab.id)))
-                .clicked()
-            {
+            let response =
+                ui.selectable_label(active, tr(&format!("section.{}.{}", bench.id, tab.id)));
+            node::tab(&response, active);
+            let focus = &mut cx.state.focus;
+            focus.region(Region::ActionBar, response.id);
+            focus.member(Group::Sections, response.id);
+            if section.is_some_and(|s| s.id == tab.id) {
+                focus.current(Group::Sections, response.id);
+            }
+            if active {
+                // A cue besides the fill.
+                let under = response.rect.x_range();
+                let stroke = egui::Stroke::new(look.s.line * 2.0, look.c.accent);
+                ui.painter().hline(under, response.rect.bottom(), stroke);
+            }
+            if response.clicked() {
                 cx.state.sections.insert(bench.id.clone(), tab.id.clone());
                 set_collapsed(cx, false);
             }
@@ -92,7 +129,11 @@ fn body(ui: &mut Ui, cx: &mut Ctx, bench: &Workbench, available: f32) {
         } else {
             ("chevron_down", tr("ui.action_bar.collapse"))
         };
-        if icons::button(ui, &look, icon, &hint).clicked() {
+        let toggle = icons::button(ui, &look, icon, &hint, &hint);
+        node::edit(&toggle, |n| n.set_expanded(!collapsed));
+        cx.state.focus.region(Region::ActionBar, toggle.id);
+        cx.state.focus.member(Group::Sections, toggle.id);
+        if toggle.clicked() {
             set_collapsed(cx, !collapsed);
         }
     });
@@ -102,6 +143,7 @@ fn body(ui: &mut Ui, cx: &mut Ctx, bench: &Workbench, available: f32) {
     ui.separator();
     // Wrap into several rows when the window is narrow.
     let fit = (available / look.s.action_width).floor().max(1.0) as usize;
+    cx.state.focus.per_row(fit);
     for row in section.commands.chunks(fit) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -154,8 +196,13 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     let active = command == format!("workbench.{}", cx.state.workbench)
         || (command == "tools.record_macro" && cx.state.recording.is_some());
     if active {
-        ui.painter()
-            .rect_filled(rect, look.radius(), look.c.selection);
+        ui.painter().rect(
+            rect,
+            look.radius(),
+            look.c.selection,
+            egui::Stroke::new(look.s.line, look.c.accent),
+            egui::StrokeKind::Inside,
+        );
     } else if enabled && response.hovered() {
         ui.painter().rect_filled(rect, look.radius(), look.c.hover);
     }
@@ -173,8 +220,21 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     );
     let label = meta.label.clone();
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label.clone()));
+    let tooltip = cx.tooltip(command);
+    node::edit(&response, |n| {
+        n.set_description(tooltip.as_str());
+        if active {
+            n.set_selected(true);
+        }
+    });
+    if enabled {
+        let focus = &mut cx.state.focus;
+        focus.region(Region::ActionBar, response.id);
+        focus.entry(Region::ActionBar, response.id);
+        focus.member(Group::Actions, response.id);
+    }
     if response.clicked() {
         cx.invoke(command);
     }
-    response.on_hover_text(cx.tooltip(command));
+    response.on_hover_text(tooltip);
 }

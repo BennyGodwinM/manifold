@@ -21,11 +21,12 @@ impl App {
             install_font(ctx, &font);
             self.font = Some(font);
         }
-        if self.shot.is_none() {
-            let scale = settings.get_float("ui.scale").unwrap_or(1.0) as f32;
-            if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
-                ctx.set_zoom_factor(scale);
-            }
+        // A picture has one pixel per point at scale 1.
+        let native = ctx.native_pixels_per_point().filter(|n| *n > 0.0);
+        let base = self.shot.as_ref().and(native).map_or(1.0, f32::recip);
+        let scale = base * settings.get_float("ui.scale").unwrap_or(1.0) as f32;
+        if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(scale);
         }
         let look = Look::from_settings(settings, self.state.theme());
         if self.look != Some(look) {

@@ -11,6 +11,7 @@ use mf_cmd::Args;
 use serde_json::Value;
 
 use super::Ctx;
+use crate::a11y::{Group, Region, node};
 use crate::branding::PRODUCT;
 use crate::doc::{self, recent};
 use crate::icons;
@@ -53,7 +54,11 @@ pub fn top(ui: &mut Ui, cx: &mut Ctx, search: &mut Search) {
         .layout(Layout::right_to_left(Align::Center));
     ui.scope_builder(builder, |ui| {
         for (command, icon) in [("app.help", "help"), ("app.preferences", "settings")] {
-            if icons::button(ui, &look, icon, &cx.tooltip(command)).clicked() {
+            let label = cx.registry.meta(command).map(|m| m.label.clone());
+            let label = label.unwrap_or_default();
+            let response = icons::button(ui, &look, icon, &label, &cx.tooltip(command));
+            cx.state.focus.region(Region::TopBar, response.id);
+            if response.clicked() {
                 cx.invoke(command);
             }
         }
@@ -76,14 +81,17 @@ fn compass(ui: &mut Ui, cx: &mut Ctx) {
     let look = *cx.look;
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(look.s.compass), Sense::click());
     paint_compass(ui, &look, rect, &response);
+    node::button(&response, &tr("ui.compass"));
+    node::menu_button(&mut cx.state.focus, &response);
+    cx.state.focus.region(Region::TopBar, response.id);
     Popup::menu(&response).show(|ui| {
         ui.label(egui::RichText::new(tr("ui.workbenches")).color(look.c.text_dim));
         for bench in &cx.state.config.layout.workbenches {
             let active = bench.id == cx.state.workbench;
-            if ui
-                .selectable_label(active, tr(&format!("bench.{}", bench.id)))
-                .clicked()
-            {
+            let entry = ui.selectable_label(active, tr(&format!("bench.{}", bench.id)));
+            node::edit(&entry, |n| n.set_selected(active));
+            cx.state.focus.menu_entry(&entry);
+            if entry.clicked() {
                 cx.queue
                     .push((format!("workbench.{}", bench.id), Default::default()));
                 ui.close();
@@ -98,11 +106,13 @@ fn compass(ui: &mut Ui, cx: &mut Ctx) {
 /// New, open and the recent files.
 fn document_entries(ui: &mut Ui, cx: &mut Ctx) {
     for id in ["doc.new_part", "doc.new_product", "doc.open"] {
-        if let Some(meta) = cx.registry.meta(id)
-            && ui.button(&meta.label).clicked()
-        {
-            cx.invoke(id);
-            ui.close();
+        if let Some(meta) = cx.registry.meta(id) {
+            let entry = ui.button(&meta.label);
+            cx.state.focus.menu_entry(&entry);
+            if entry.clicked() {
+                cx.invoke(id);
+                ui.close();
+            }
         }
     }
     let recent = recent::list(&cx.state.config.settings);
@@ -161,6 +171,9 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
             bottom: 0,
         });
     let response = ui.put(rect, edit);
+    node::edit(&response, |n| n.set_label(tr("ui.search.hint")));
+    cx.state.focus.region(Region::TopBar, response.id);
+    cx.state.focus.entry(Region::TopBar, response.id);
     let icon = Rect::from_center_size(
         Pos2::new(rect.left() + pad + look.s.icon / 2.0, rect.center().y),
         Vec2::splat(look.s.icon * 0.8),
@@ -239,7 +252,13 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
                         let button = egui::Button::selectable(index == search.highlighted, label)
                             .right_text(shortcut.map(ToString::to_string).unwrap_or_default())
                             .min_size(Vec2::new(ui.available_width(), look.s.button));
-                        if ui.add(button).clicked() {
+                        let hit = ui.add(button);
+                        let selected = index == search.highlighted;
+                        node::edit(&hit, |n| {
+                            n.set_label(label.as_str());
+                            n.set_selected(selected);
+                        });
+                        if hit.clicked() {
                             chosen = Some(id.clone());
                         }
                     }
@@ -249,6 +268,7 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
             search.open = false;
         }
     }
+    cx.state.focus.search_open = search.open && !hits.is_empty() && response.has_focus();
     if let Some(id) = chosen {
         cx.invoke(&id);
         *search = Search::default();
@@ -271,6 +291,10 @@ pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
     ui.horizontal_centered(|ui| {
         for (id, active, name) in tabs {
             let response = ui.selectable_label(active, name);
+            node::tab(&response, active);
+            let focus = &mut cx.state.focus;
+            focus.region(Region::TopBar, response.id);
+            focus.member(Group::DocumentTabs, response.id);
             if active {
                 let under = response.rect.x_range();
                 let stroke = Stroke::new(look.s.line * 2.0, look.c.accent);
@@ -281,8 +305,10 @@ pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
                 cx.queue.push(("doc.activate".to_owned(), document(id)));
             }
             let mut close = response.middle_clicked();
-            response.context_menu(|ui| {
-                if ui.button(tr("ui.tab.close")).clicked() {
+            node::context_menu(ui, &mut cx.state.focus, &response, |ui, focus| {
+                let entry = ui.button(tr("ui.tab.close"));
+                focus.menu_entry(&entry);
+                if entry.clicked() {
                     close = true;
                     ui.close();
                 }
@@ -291,14 +317,20 @@ pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
                 cx.queue.push(("doc.close".to_owned(), document(id)));
             }
         }
-        let plus = icons::button(ui, &look, "plus", &tr("ui.tab.new"));
+        let label = tr("ui.tab.new");
+        let plus = icons::button(ui, &look, "plus", &label, &label);
+        node::menu_button(&mut cx.state.focus, &plus);
+        cx.state.focus.region(Region::TopBar, plus.id);
+        cx.state.focus.member(Group::DocumentTabs, plus.id);
         Popup::menu(&plus).show(|ui| {
             for id in ["doc.new_part", "doc.new_product"] {
-                if let Some(meta) = cx.registry.meta(id)
-                    && ui.button(&meta.label).clicked()
-                {
-                    cx.invoke(id);
-                    ui.close();
+                if let Some(meta) = cx.registry.meta(id) {
+                    let entry = ui.button(&meta.label);
+                    cx.state.focus.menu_entry(&entry);
+                    if entry.clicked() {
+                        cx.invoke(id);
+                        ui.close();
+                    }
                 }
             }
         });

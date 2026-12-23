@@ -2,6 +2,7 @@
 
 use egui::{Align, Event, Key, Layout, Ui};
 
+use crate::a11y::node;
 use crate::input::shortcut_of;
 use crate::layout::Ctx;
 use crate::strings::{tr, tr_args};
@@ -42,6 +43,8 @@ impl Editor {
         let Some((key, modifiers)) = press else {
             return;
         };
+        // The key is the answer; it does nothing else.
+        ui.input_mut(|i| i.consume_key(modifiers, key));
         if key != Key::Escape {
             let text = shortcut_of(key, modifiers).to_string();
             if let Err(e) = cx.state.config.keys.bind(command, &text) {
@@ -72,10 +75,18 @@ impl Editor {
                 ui.label(&meta.label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(look.s.margin);
-                    if ui.button(tr("ui.prefs.reset")).clicked() {
+                    let named = |response: &egui::Response, key: &str| {
+                        let name = tr_args(key, &[("name", &meta.label)]);
+                        node::edit(response, |n| n.set_label(name));
+                    };
+                    let reset = ui.button(tr("ui.prefs.reset"));
+                    named(&reset, "ui.a11y.reset_key");
+                    if reset.clicked() {
                         cx.state.config.keys.reset(&meta.id);
                     }
-                    if ui.button(tr("ui.prefs.clear")).clicked() {
+                    let clear = ui.button(tr("ui.prefs.clear"));
+                    named(&clear, "ui.a11y.clear_key");
+                    if clear.clicked() {
                         cx.state.config.keys.unbind(&meta.id);
                     }
                     let waiting = self.waiting.as_deref() == Some(meta.id.as_str());
@@ -84,6 +95,10 @@ impl Editor {
                     } else {
                         text.clone()
                     };
+                    let spoken = tr_args(
+                        "ui.a11y.key_for",
+                        &[("name", &meta.label), ("key", &caption)],
+                    );
                     let mut button = egui::RichText::new(caption);
                     if clash.is_some() {
                         button = button.color(look.c.error);
@@ -93,6 +108,7 @@ impl Editor {
                             .selected(waiting)
                             .min_size(egui::vec2(look.s.panel_width / 2.0, 0.0)),
                     );
+                    node::edit(&response, |n| n.set_label(spoken));
                     if response.clicked() {
                         self.waiting = Some(meta.id.clone());
                     }

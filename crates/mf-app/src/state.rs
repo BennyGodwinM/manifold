@@ -26,6 +26,8 @@ use crate::viewport::view::{Request, ViewState};
 pub type Invocation = (String, Args);
 
 pub struct AppState {
+    /// Where the keyboard is and goes.
+    pub focus: crate::a11y::Focus,
     pub config: UserConfig,
     pub session: Session,
     /// The viewport's copy of the scene.
@@ -98,6 +100,7 @@ impl AppState {
     pub fn new(config: UserConfig, config_dir: Option<PathBuf>) -> Self {
         let session = Session::new(session_options(&config, config_dir.as_deref()));
         Self {
+            focus: Default::default(),
             config,
             session,
             scene: SceneView::default(),

@@ -67,7 +67,7 @@ impl Properties {
 }
 
 pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
-    let Some(props) = &cx.state.properties else {
+    let Some(props) = cx.state.properties else {
         return;
     };
     let look = *cx.look;
@@ -79,6 +79,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
     }
     let name = node_name(&cx.state.session, node);
     let mut open = true;
+    let mut open_wanted = true;
     Window::new(tr_args("ui.props.title", &[("name", &name)]))
         .id(egui::Id::unique("properties"))
         .collapsible(false)
@@ -104,8 +105,17 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                     }
                 });
             ui.label(egui::RichText::new(tr("ui.props.note")).color(look.c.text_dim));
+            let button = ui.button(tr("ui.close"));
+            cx.state
+                .focus
+                .initial(crate::a11y::Overlay::Properties, &button);
+            cx.state.focus.region(crate::a11y::Region::Panel, button.id);
+            open_wanted = !button.clicked();
         });
-    if !open {
+    let id = egui::Id::unique("properties");
+    let title = tr_args("ui.props.title", &[("name", &name)]);
+    crate::a11y::node::title_bar(ctx, &mut cx.state.focus, id, &title, look.s.button);
+    if !open || !open_wanted {
         cx.invoke("app.close_properties");
     }
 }

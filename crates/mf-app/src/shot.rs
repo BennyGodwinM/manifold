@@ -46,7 +46,12 @@ impl Shot {
     /// says the viewport shows the current scene.
     pub fn frame(&mut self, ctx: &egui::Context, size: Option<egui::Vec2>, ready: bool) {
         self.frames += 1;
-        fit_window(ctx, self.frames, size);
+        // The interface scale sets the pixels per point; see `apply_appearance`.
+        if self.frames == 3
+            && let Some(size) = size
+        {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size / ctx.pixels_per_point()));
+        }
         ctx.request_repaint();
         let image = lock(&self.image).take();
         if let Some(image) = image {
