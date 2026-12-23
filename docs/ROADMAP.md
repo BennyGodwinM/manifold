@@ -115,6 +115,29 @@ volumes, to 1e-8 relative.
   checked mass properties against hand calculation. Guide site is live at
   https://bennygodwinm.github.io/manifold/ (Pages from `main` `/docs`; viewed in a browser). Private
   vulnerability reporting is enabled on the repository. Nothing has been released or tagged.
+- 2026-12-23, later: **v0.1.0 released** (tag `v0.1.0` on commit `1750abf`; zip + SHA-256 on the
+  GitHub releases page; published by `.github/workflows/release.yml` after a green rehearsal and green CI).
+  The accessibility audit ("Reach" row) was done first: `crates/mf-app/ACCESSIBILITY.md`. The hand-over
+  to a fresh session was refused by the app (a session can only be started on a turn the user begins
+  while they are on Remote Control), so session 1 carried on into stage 2. The "FIRST JOBS" list below
+  is therefore done (items 1 to 3) or under way (item 4).
+- Stage 2 progress (all verified by the lead: tests re-run, critical code read, independent review
+  tests with hand-derived answers added as `tests/*review*.rs`):
+  - 2A1 curve-curve and curve-surface intersection: `mf_geom::intersect` (done).
+  - 2A2 surface-surface intersection: in progress.
+  - 2B sketch solver + 2B2 sketch operations and crossing checks: `mf-sketch` (done). Diagnosis has
+    three classes: redundant, conflicting, degenerate (constraint ineffective only at this arrangement).
+  - 2C ordered solid features (body = ordered list, in-work object, schema 3): in progress.
+  - 2D persistent names: `mf_topo::name` (done). Piece 0 = sole member, groups number from 1;
+    `resolve` gives Exact / Moved / Lost. Known limit: a new piece sorting ahead of others shifts later
+    numbers undetected, so feature references must also store a position hint and use it when the
+    answer is Moved (to do in the sub-shape reference package).
+  - 2E extrude and revolve: `mf_ops::sweep` (done). Draft only for lines and arcs.
+  - 2I formula language: `mf-expr` (done; not yet wired into `mf-doc`).
+  - Next: 2F booleans (after 2A2), then sub-shape reference values + formulas in `mf-doc`, sketch and
+    Pad/Pocket/Shaft/Groove feature kinds in `mf-feat`, 2G dress-up, 2H patterns, 2J/2K workbench UI, 2L guide.
+  - After stage 2 code is committed: bump the workspace version to 0.2.0 and add a `0.2.0 - Unreleased`
+    changelog section (the release workflow requires tag = workspace version).
 - FIRST JOBS FOR SESSION 2, in order:
   1. Read the result of the release rehearsal (`gh run list --workflow release.yml`; the run started
      2026-12-23 by `workflow_dispatch`, which publishes nothing) and of CI on the last commit; fix what failed.
