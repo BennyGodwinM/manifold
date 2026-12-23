@@ -141,8 +141,11 @@ volumes, to 1e-8 relative.
     answer is Moved (to do in the sub-shape reference package).
   - 2E extrude and revolve: `mf_ops::sweep` (done). Draft only for lines and arcs.
   - 2I formula language: `mf-expr` (done; not yet wired into `mf-doc`).
-  - Next: 2F booleans (after 2A2), then sub-shape reference values + formulas in `mf-doc`, sketch and
-    Pad/Pocket/Shaft/Groove feature kinds in `mf-feat`, 2G dress-up, 2H patterns, 2J/2K workbench UI, 2L guide.
+  - Next: formulas and user parameters in `mf-doc` (wire in `mf-expr`), 2G dress-up (Hole, Fillet,
+    Chamfer, Draft, Shell), 2H patterns and mirror, 2J Sketcher UI, 2K Part Design UI, 2L guide.
+  - Uncommitted stage 2 work is large (about 35,000 lines). A local safety copy is kept under the git
+    ref `refs/backup/stage2-snapshot-1` (not pushed). Commit to `main` only when no worker is mid-edit
+    and the whole-workspace gate passes.
   - After stage 2 code is committed: bump the workspace version to 0.2.0 and add a `0.2.0 - Unreleased`
     changelog section (the release workflow requires tag = workspace version).
 - FIRST JOBS FOR SESSION 2, in order:
