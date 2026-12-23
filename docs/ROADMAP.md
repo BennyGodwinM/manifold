@@ -132,9 +132,8 @@ volumes, to 1e-8 relative.
     mf-feat merges disjoint lumps for Add and errors for Remove/Intersect until booleans are wired in.
     Clean-up owed: edit.rs, document.rs, container.rs exceed the 400-line guideline.
   - Sketch node kind, sketch.edit commands, sub-shape reference values with position hints, and
-    Pad / Pocket / Shaft / Groove kinds (headless): in progress.
-  - 2F booleans (mf_ops::boolean): in progress. When accepted, switch mf-feat::combine to them and
-    flip the Pocket/Groove test that expects the "requires boolean operations" error.
+    Pad / Pocket / Shaft / Groove kinds (headless): done.
+  - (superseded: see STATE below)
   - 2D persistent names: `mf_topo::name` (done). Piece 0 = sole member, groups number from 1;
     `resolve` gives Exact / Moved / Lost. Known limit: a new piece sorting ahead of others shifts later
     numbers undetected, so feature references must also store a position hint and use it when the
@@ -145,18 +144,39 @@ volumes, to 1e-8 relative.
     Pad / Pocket / Shaft / Groove: done and checked by the lead (pad on a pad's top face follows a
     dimension change; volumes match to 13 digits after a solver refinement pass was added in
     `mf-sketch/src/solver/lm.rs`). Open: the ambiguous-reference error has no test.
-  - In progress (three workers): 2F booleans; formulas and user parameters (`param.*`,
-    `feature.set_formula`, `relations.list`); Sketcher interface part 1 (enter/exit, drawing tools,
-    snapping, selection, drag).
-  - Next: Sketcher interface part 2 (interactive constraints and dimensions, trim / corner / offset
-    tools), switch `combine` to booleans, 2G dress-up (Hole, Fillet, Chamfer, Draft, Shell), 2H
-    patterns and mirror, 2K Part Design UI (panels for Pad etc., face and edge picking, parameters
-    and relations in the tree), 2L guide, tidy modules over 400 lines.
-  - Uncommitted stage 2 work is large (about 35,000 lines). A local safety copy is kept under the git
-    ref `refs/backup/stage2-snapshot-1` (not pushed). Commit to `main` only when no worker is mid-edit
-    and the whole-workspace gate passes.
-  - After stage 2 code is committed: bump the workspace version to 0.2.0 and add a `0.2.0 - Unreleased`
-    changelog section (the release workflow requires tag = workspace version).
+  - STATE 2026-12-23 (later): everything below is COMMITTED on `main` (commit faa4566, 400 files,
+    whole-workspace gate green: fmt, clippy -D warnings, 1,277 tests) with workspace version
+    `0.2.0-dev` and a `0.2.0 - Unreleased` changelog section. At release: set the version to `0.2.0`
+    and date the changelog heading (the release workflow needs tag = workspace version).
+    Done and checked by the lead against hand values or in the real app:
+    - 2F booleans `mf_ops::boolean` (union, subtract, intersect; touching contacts; 1996/2000 random
+      pairs, zero wrong). Declined: crossing tangencies, zero-thickness walls, Steinmetz subtract.
+      Lead review tests: `crates/mf-ops/tests/boolean_review.rs`.
+    - `mf-feat::combine` uses booleans. Hidden per-feature flag `assemble`: absent (old files,
+      upgraded nodes) = keep as separate lump, so 0.1.0 files open unchanged; commands write `false`.
+    - Formulas and user parameters (`param.*`, `feature.set_formula`, `sketch.set_formula`,
+      `relations.list`), incremental (10,000-parameter chain: 133 ms build, 44 ms change).
+    - Sketcher interface parts 1 and 2 (`crates/mf-app/src/sketcher/`).
+    - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
+      `crates/mf-ops/tests/blend_review.rs`).
+    - Nine guide theory pages ("Coming in 0.2.0" tag).
+  - IN PROGRESS (three workers, started after the commit; their work is uncommitted):
+    (a) Hole, Fillet, Chamfer features, Pad/Pocket "up to" limits, `model.boolean_merge_faces`,
+        `param.set` refusal on formula-driven parameters (mf-feat, mf-session, mf-doc);
+    (b) Shell, Thickness, Draft kernel `mf_ops::offset`;
+    (c) Part Design interface: sub-element picking, feature panels, formulas in fields, Parameters
+        and Relations in the tree (mf-app, mf-render).
+  - STILL TO DO for stage 2: Shell / Thickness / Draft features; patterns (rectangular, circular) and
+    Mirror; panels for the dress-up features if the generic path does not cover them; interface guide
+    pages with screenshots (2L); stage acceptance = benchmark parts built by script and by hand in
+    the app; tidy modules over 400 lines; then release 0.2.0.
+  - KNOWN DEFECT TO FIX: CI on Linux failed once (run 51334124471, a docs-only commit) with SIGSEGV
+    in the `mf-app` test binary. Our code forbids `unsafe`, so the crash is in a dependency, most
+    likely tests creating GPU devices in parallel on the runner's software Vulkan. Find the tests
+    that create a device, serialise or skip them when no hardware adapter exists, and prove it with
+    repeated CI runs. Do this when no worker is editing `mf-app`.
+  - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
+    (not pushed; can be deleted now that the work is on `main`).
 - FIRST JOBS FOR SESSION 2, in order:
   1. Read the result of the release rehearsal (`gh run list --workflow release.yml`; the run started
      2026-12-23 by `workflow_dispatch`, which publishes nothing) and of CI on the last commit; fix what failed.
