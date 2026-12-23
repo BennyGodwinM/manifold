@@ -64,3 +64,17 @@ workbench placed right after Assembly.
 ## State log
 
 - 2026-12-22: project created, architecture and roadmap written, stage 1 started.
+- 2026-12-23 (session 1): packages A (mf-math), B (mf-doc), C (mf-render), D (mf-cmd + mf-app shell),
+  E (logo, README, licence, CI), F (mf-geom), G (mf-topo + mf-ops primitives and mass properties) and
+  K (mf-diag, deny.toml) verified by the lead session (tests re-run, critical code read, pictures
+  viewed) and pushed. In progress: H (mf-tess) and L (kernel polish: checker additions, Interval
+  serde, public quadrature rules, Linux CI GPU-test opt-out). Not started: I (integration), J (guide).
+- Known gaps to close in package I: clipboard paste is off in mf-app (windows-gnullvm lacks the
+  gdi32/shell32/advapi32 import libraries); crash hook, log file and string table from mf-diag are
+  not wired into the app yet; action-bar customisation has no editing UI; macro recording cannot be
+  exported; exe icon not embedded; `rust-version` in the root manifest is unverified.
+- CI state: `deny` job passes; `check (windows-latest)` passes; `check (ubuntu-latest)` fails only in
+  mf-render GPU tests (SIGSEGV in the runner's software Vulkan driver), fix assigned to package L.
+- Toolchain facts for this PC: default toolchain `stable-x86_64-pc-windows-gnullvm`; linking needs
+  `.cargo/config.toml` (rust-lld); wgpu's OpenGL backend cannot link here (handled in root
+  `Cargo.toml`); `cargo install cargo-deny` fails here, so supply-chain checks run in CI only.

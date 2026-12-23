@@ -1615,6 +1615,16 @@ dependencies = [
 [[package]]
 name = "mf-tess"
 version = "0.1.0"
+dependencies = [
+ "mf-geom",
+ "mf-math",
+ "mf-ops",
+ "mf-topo",
+ "proptest",
+ "rayon",
+ "serde",
+ "thiserror 2.0.22",
+]
 
 [[package]]
 name = "mf-topo"

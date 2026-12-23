@@ -38,7 +38,9 @@ This file is the contract every crate is built against. Read it before changing 
 | `mf-tess` | Body to display mesh: trimmed-face triangulation and edge polylines to a chord/angle tolerance, several levels of detail, parallel per face. |
 | `mf-doc` | Document model, independent of the kernel: node graph (specification tree), typed parameters with units, dependency tracking and incremental rebuild, transactions with undo/redo, product structure (instances), file container, autosave and crash recovery. |
 | `mf-cmd` | Command registry, settings registry, key bindings. Independent of UI toolkit. |
-| `mf-feat` | Feature kinds: binds mf-doc nodes to mf-ops operations (evaluators). |
+| `mf-diag` | Rotating log file, crash reports, translation-ready string table, error context. No other mf-* dependency. |
+| `mf-feat` | Feature kinds: schemas and evaluators binding mf-doc nodes to mf-ops operations; shape cache (body to level-of-detail meshes, shared by content); display-cache section encoding. |
+| `mf-session` | Headless application core: open documents, every document command (new, open, save, insert, edit, delete, undo, instances), rebuild, selection, autosave and recovery, and a scene snapshot for the renderer. No egui, no wgpu: scripts, batch mode and tests drive it directly. |
 | `mf-render` | wgpu renderer drawing into an offscreen texture: instanced shaded meshes, edges, grid, ID-buffer picking, camera, culling, level-of-detail choice. Knows nothing about B-rep. |
 | `mf-app` | The `manifold` executable: egui shell, workbenches, viewport, tree, action bar. |
 
