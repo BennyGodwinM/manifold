@@ -160,35 +160,54 @@ volumes, to 1e-8 relative.
     - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
       `crates/mf-ops/tests/blend_review.rs`).
     - Nine guide theory pages ("Coming in 0.2.0" tag).
-  - IN PROGRESS, updated 2026-12-23 evening (all of this is UNCOMMITTED in the working folder):
-    ACCEPTED by the lead since commit faa4566:
-    (a) Hole, Fillet, Chamfer features, Pad/Pocket limits (`limit`: dimension, up_to_next,
-        up_to_last, up_to_plane), `hole.create`, `model.boolean_merge_faces` (default on),
-        `param.set` refusal + `param.clear_formula`, `Value::SubShapes` (schema still 3), golden
-        `v3_part_design.mfd`. Lead check: filleted plate + through hole + blind hole + length change
-        match hand volumes to 13 digits (`target\tmp\lead-plate.jsonl`). Limits: up_to_* refuses
-        draft / mirrored / second length; up-to-next judged by vertices.
-    (b) Shell, Thickness, Draft kernel `mf_ops::offset` (`shell`, `offset_faces`, `draft_faces`).
-        Lead review tests: `crates/mf-ops/tests/offset_review.rs`. Limits: tangent faces must move
-        together; drafted cylinders need axis parallel to pull; cones cannot be drafted.
+  - IN PROGRESS, updated 2026-12-23 night. Everything since commit faa4566 is UNCOMMITTED in the
+    working folder (local safety copy: `refs/backup/stage2-snapshot-3`, taken mid-way).
+    ACCEPTED by the lead (own scripts in the release app match hand volumes; pictures viewed):
+    (a) Hole, Edge Fillet, Chamfer features; Pad/Pocket limits; `hole.create`;
+        `model.boolean_merge_faces`; `param.set` refusal + `param.clear_formula`.
+    (b) Shell, Thickness, Draft: kernel `mf_ops::offset` and features (`part.shell`,
+        `part.thickness`, `part.draft`).
+    (c) Rectangular / Circular Pattern, Mirror (`part.rect_pattern`, `part.circ_pattern`,
+        `part.mirror`); `Origin.instance` in names; `Body::mirrored`.
+    (d) Part Design interface: sub-element picking (ray cast on cached tessellation), schema-driven
+        panels with `shown_when`, formulas in fields, Parameters and Relations in the tree.
+    (e) Kernel hardening: seams healed across mirror / pattern instances
+        (`BooleanOptions::merge_instances`), instance markers kept by blends and shells, unique
+        shell wall names, Steinmetz intersect and union. Still declined (ignored tests say why):
+        Steinmetz subtract by default, union / intersect of equal crossed holes.
+    (f) Acceptance suite `crates/mf-session/tests/acceptance_*.rs` (six parts, scripts in
+        `tests/acceptance/`), all volumes equal hand values; six findings in
+        `tests/acceptance_findings.rs` (ignored tests state the correct behaviour).
+    (g) Guide: six how-to pages + 45 program-made pictures (`docs/guide/sketcher.html`,
+        `part-design-first-part.html`, `part-design-features.html`, `selection.html`,
+        `parameters-and-formulas.html`, `history.html`); picture tests in
+        `crates/mf-app/src/app/tests/sketch/design/pictures.rs` (ignored by default).
+    (h) Linux CI crash: cause = five mf-app tests each creating a wgpu device in parallel on the
+        software renderer, ignoring `MF_GPU_TESTS`. Fix = one shared locked device per test
+        process, never torn down; ubuntu job now `MF_GPU_TESTS=require`; new manual workflow
+        `stress.yml`. UNPROVEN until run on Linux: after the push run
+        `gh workflow run stress.yml -f iterations=30`. Fallback if it still crashes: GPU tests off
+        on ubuntu for both crates (honoured by mf-app), recorded as a limitation.
     STILL RUNNING (three workers):
-    (c) Part Design interface: sub-element picking, feature panels, formulas in fields, Parameters
-        and Relations in the tree (mf-app, mf-render);
-    (d) Shell, Thickness, Draft features (mf-feat, mf-session, mf-doc);
-    (e) Rectangular and Circular Pattern, Mirror, with kernel body copies (mf-topo, mf-geom,
-        mf-ops new files, mf-feat, mf-session).
-    When all three are in: whole-workspace gate, lead scripts through the release app, commit, push,
-    check CI. Then: CI SIGSEGV fix (below), interface guide pages with screenshots (2L), panels for
-    any feature the generic panel path does not cover, stage acceptance, release 0.2.0.
-  - STILL TO DO for stage 2: Shell / Thickness / Draft features; patterns (rectangular, circular) and
-    Mirror; panels for the dress-up features if the generic path does not cover them; interface guide
-    pages with screenshots (2L); stage acceptance = benchmark parts built by script and by hand in
-    the app; tidy modules over 400 lines; then release 0.2.0.
-  - KNOWN DEFECT TO FIX: CI on Linux failed once (run 51334124471, a docs-only commit) with SIGSEGV
-    in the `mf-app` test binary. Our code forbids `unsafe`, so the crash is in a dependency, most
-    likely tests creating GPU devices in parallel on the runner's software Vulkan. Find the tests
-    that create a device, serialise or skip them when no hardware adapter exists, and prove it with
-    repeated CI runs. Do this when no worker is editing `mf-app`.
+    - kernel: acceptance findings 1, 2, 5 (rounded-corner pocket, pocket flush with a corner,
+      chamfers consuming a face) and stray edge-splitting vertices after booleans;
+    - features: findings 3 (hole point + construction line), 4 (offset plane drivable by formula),
+      6 (references resolve by generating feature in the consumer's incoming solid, so
+      suppressing an intermediate feature does not break later references; old stored
+      references must keep working);
+    - interface: twelve findings from guide writing (edge picking priority, duplicate commands in
+      search, keyboard focus rules, Enter = OK, sketch keyboard selection, origin snapping
+      constraint, stale selection pre-filling panels, toasts over panels, readable reference
+      messages, label wrapping, Mass Properties with a plane selected) + Circular Pattern panel test.
+    NEXT, in order: (1) when the three are in: un-ignore fixed finding tests, whole-workspace gate
+    (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
+    `cargo test --workspace --no-fail-fast`), re-run lead scripts `target\tmp\lead-*.jsonl` (they
+    can be recreated from the acceptance scripts if `target` was cleaned), commit, push, check CI,
+    run the stress workflow. (2) Re-measure the acceptance timings on a quiet machine (one
+    enclosure edit took 2.17 s under load, 0.84 s alone; budget 2 s). (3) Tidy: modules over 400
+    lines (`edit.rs`, `document.rs`, `container.rs`, `schema.rs` and any newer), ambiguous-reference
+    test. (4) Enterprise-bar table row by row for stage 2, a hand-driven session in the real
+    window, then version `0.2.0`, dated changelog, tag `v0.2.0`, check the published release.
   - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
     (not pushed; can be deleted now that the work is on `main`).
 - FIRST JOBS FOR SESSION 2, in order:
