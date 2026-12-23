@@ -1,9 +1,28 @@
 //! Drives the whole shell headlessly: synthetic input in, widgets found
 //! through the accessibility tree.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, accesskit};
+mod viewport;
 
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, accesskit};
+use mf_cmd::SettingValue;
+
+use super::setup::load_config;
 use super::*;
+use crate::commands;
+use crate::viewport::View3d;
+use crate::viewport::gpu::{Gpu, TextureHost};
+
+/// Stands in for egui-wgpu when the renderer runs without a window.
+#[derive(Default)]
+struct Textures;
+
+impl TextureHost for Textures {
+    fn register(&mut self, _: &wgpu::Device, _: &wgpu::TextureView) -> TextureId {
+        TextureId::User(1)
+    }
+    fn update(&mut self, _: &wgpu::Device, _: &wgpu::TextureView, _: TextureId) {}
+    fn free(&mut self, _: TextureId) {}
+}
 
 struct Harness {
     app: App,
@@ -14,23 +33,24 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let (config, _) = load_config(None).unwrap();
+        Self::with(None)
+    }
+
+    /// With a real renderer on a headless device.
+    fn rendering() -> Self {
+        let (device, queue) = mf_render::headless_device().unwrap();
+        Self::with(Some(Gpu::new(device, queue, Box::new(Textures))))
+    }
+
+    fn with(gpu: Option<Gpu>) -> Self {
+        let (mut config, _) = load_config(None).unwrap();
+        config
+            .settings
+            .set("files.native_dialogs", SettingValue::Bool(false))
+            .unwrap();
         let registry = commands::registry(&config.layout).unwrap();
-        let saved = config.revision();
-        let app = App {
-            state: AppState::new(config),
-            registry,
-            viewport: Box::new(Placeholder::default()),
-            widgets: Widgets::default(),
-            prefs: prefs::Preferences::default(),
-            look: None,
-            font: None,
-            config_dir: None,
-            saved,
-            startup: Vec::new(),
-            shot: None,
-            size: None,
-        };
+        let viewport = Box::new(View3d::new(gpu, false));
+        let app = App::new(AppState::new(config), registry, viewport, None);
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut harness = Self {
@@ -52,7 +72,7 @@ impl Harness {
             ..Default::default()
         };
         let app = &mut self.app;
-        let mut output = self.ctx.run_ui(input, |ui| app.draw(ui));
+        let mut output = self.ctx.run_ui(input, |ui| app.draw(ui, None));
         output.textures_delta.clear();
         if let Some(update) = output.platform_output.accesskit_update {
             self.nodes = update.nodes.iter().filter_map(|(_, n)| named(n)).collect();

@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 
 use mf_doc::{DocKind, Document, NodeId, NodeSpec, NodeState, Tolerance, Value};
 use mf_feat::{
-    FeatError, FeatureOutput, FeatureRegistry, Produces, ValueType, kinds, new_part_template,
-    new_product_template, node_fingerprint, profile_points,
+    FeatError, FeatureOutput, FeatureRegistry, Produces, ShapeKey, ValueType, kinds,
+    new_part_template, new_product_template, node_fingerprint, profile_points,
 };
 use mf_math::Tol;
 use mf_ops::mass_properties;
@@ -27,7 +27,7 @@ fn build(kind: &str, set: &[(&str, serde_json::Value)]) -> (FeatureRegistry, Doc
     let mut doc = Document::new(DocKind::Part, "t");
     let root = doc.root();
     let id = doc.transact("add", |tx| tx.add(root, spec)).unwrap();
-    doc.rebuild(&registry.evaluators(Tolerance::default()));
+    doc.rebuild(&registry.evaluators());
     (registry, doc, id)
 }
 
@@ -244,7 +244,7 @@ fn body_collects_members_and_counts_evaluations() {
         tx.set_param(body, kinds::MEMBERS, Value::RefList(vec![a, b]))
     })
     .unwrap();
-    doc.rebuild(&registry.evaluators(doc.tolerance()));
+    doc.rebuild(&registry.evaluators());
     let out = doc.output_as::<FeatureOutput>(body).unwrap();
     assert_eq!(out.solids().len(), 2);
     // three planes, two primitives, one body
@@ -280,4 +280,56 @@ fn fingerprints_follow_parameters_and_tolerance() {
         node_fingerprint(doc.node(id).unwrap(), coarse).unwrap(),
         node_fingerprint(doc.node(id).unwrap(), t).unwrap()
     );
+}
+
+#[test]
+fn the_document_tolerance_reaches_the_kernel_call() {
+    let (registry, mut doc, id) = build(kinds::BLOCK, &[("dx", json!(0.5))]);
+    assert_eq!(doc.node(id).unwrap().state, NodeState::UpToDate);
+    // An edge of 0.5 mm is degenerate when the tolerance is 1 mm.
+    let coarse = Tolerance {
+        linear: 1.0,
+        ..Tolerance::default()
+    };
+    doc.transact("tol", |tx| tx.set_tolerance(coarse)).unwrap();
+    doc.rebuild(&registry.evaluators());
+    let NodeState::Error(message) = &doc.node(id).unwrap().state else {
+        panic!("the kernel accepted it");
+    };
+    assert!(message.starts_with("F.1:"), "{message}");
+    doc.undo();
+    doc.rebuild(&registry.evaluators());
+    assert_eq!(doc.node(id).unwrap().state, NodeState::UpToDate);
+}
+
+#[test]
+fn legacy_profile_text_gives_the_same_body_and_is_upgraded() {
+    let square = json!([[0, 0], [2, 0], [2, 2], [0, 2]]);
+    let (registry, mut doc, id) = build(kinds::PRISM, &[("profile", square)]);
+    let new = doc
+        .node(id)
+        .unwrap()
+        .params
+        .value("profile")
+        .unwrap()
+        .clone();
+    assert!(matches!(new, Value::Points2(_)));
+    let body = |doc: &Document| {
+        ShapeKey::of(&doc.output_as::<FeatureOutput>(id).unwrap().solids()[0]).unwrap()
+    };
+    let expected = body(&doc);
+    let text = Value::Text("[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0]]".into());
+    doc.transact("old", |tx| tx.set_param(id, "profile", text))
+        .unwrap();
+    doc.rebuild(&registry.evaluators());
+    assert_eq!(body(&doc), expected);
+    assert_eq!(registry.upgrade_legacy(&mut doc).unwrap(), [id]);
+    assert_eq!(doc.node(id).unwrap().params.value("profile"), Some(&new));
+    assert!(registry.upgrade_legacy(&mut doc).unwrap().is_empty());
+    // Text that cannot be read is left for the evaluator to report.
+    let junk = Value::Text("[".into());
+    doc.transact("junk", |tx| tx.set_param(id, "profile", junk.clone()))
+        .unwrap();
+    assert!(registry.upgrade_legacy(&mut doc).unwrap().is_empty());
+    assert_eq!(doc.node(id).unwrap().params.value("profile"), Some(&junk));
 }

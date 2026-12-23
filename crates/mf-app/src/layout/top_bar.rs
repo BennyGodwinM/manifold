@@ -10,6 +10,7 @@ use egui::{
 use super::Ctx;
 use crate::branding::PRODUCT;
 use crate::icons;
+use crate::strings::tr;
 use crate::theme::Look;
 
 #[derive(Default)]
@@ -17,6 +18,13 @@ pub struct Search {
     text: String,
     highlighted: usize,
     open: bool,
+}
+
+impl Search {
+    /// The id of the search field, so that a command can focus it.
+    pub fn id() -> Id {
+        Id::unique("command_search")
+    }
 }
 
 pub fn top(ui: &mut Ui, cx: &mut Ctx, search: &mut Search) {
@@ -57,17 +65,20 @@ fn compass(ui: &mut Ui, cx: &mut Ctx) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(look.s.compass), Sense::click());
     paint_compass(ui, &look, rect, &response);
     Popup::menu(&response).show(|ui| {
-        ui.label(egui::RichText::new("Workbenches").color(look.c.text_dim));
+        ui.label(egui::RichText::new(tr("ui.workbenches")).color(look.c.text_dim));
         for bench in &cx.state.config.layout.workbenches {
             let active = bench.id == cx.state.workbench;
-            if ui.selectable_label(active, &bench.label).clicked() {
+            if ui
+                .selectable_label(active, tr(&format!("bench.{}", bench.id)))
+                .clicked()
+            {
                 cx.queue
                     .push((format!("workbench.{}", bench.id), Default::default()));
                 ui.close();
             }
         }
     });
-    response.on_hover_text("Compass: switch workbench");
+    response.on_hover_text(tr("ui.compass"));
 }
 
 fn paint_compass(ui: &Ui, look: &Look, rect: Rect, response: &Response) {
@@ -96,7 +107,8 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
     let look = *cx.look;
     let pad = look.s.gap;
     let edit = TextEdit::singleline(&mut search.text)
-        .hint_text("Search commands")
+        .hint_text(tr("ui.search.hint"))
+        .id(Search::id())
         .align(Align2::LEFT_CENTER)
         .margin(egui::Margin {
             left: (look.s.icon + pad).round() as i8,
@@ -216,7 +228,7 @@ pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
                 close = Some(index);
             }
             response.context_menu(|ui| {
-                if ui.button("Close").clicked() {
+                if ui.button(tr("ui.tab.close")).clicked() {
                     close = Some(index);
                     ui.close();
                 }

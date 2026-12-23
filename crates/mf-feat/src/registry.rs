@@ -4,13 +4,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mf_doc::{Evaluator, EvaluatorRegistry, Inputs, Node, Output, Tolerance};
+use mf_doc::{
+    Document, Evaluator, EvaluatorRegistry, Inputs, Node, NodeId, Output, Tolerance, Value,
+};
 use mf_math::{Frame, Tol};
 use mf_topo::Body;
 
 use crate::error::FeatError;
 use crate::hash::hash_json;
-use crate::schema::FeatureSchema;
+use crate::schema::{FeatureSchema, ValueType, profile_points};
 
 /// Result of evaluating a feature.
 #[derive(Debug, Clone)]
@@ -72,14 +74,18 @@ impl Default for FeatureRegistry {
 
 struct Adapter {
     eval: Arc<dyn FeatureEval>,
-    tol: Tol,
     calls: Arc<AtomicUsize>,
 }
 
 impl Evaluator for Adapter {
     fn evaluate(&self, node: &Node, inputs: &Inputs) -> Result<Output, String> {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        match self.eval.evaluate(node, inputs, &self.tol) {
+        let tolerance = inputs.tolerance();
+        let tol = Tol {
+            linear: tolerance.linear,
+            angular: tolerance.angular,
+        };
+        match self.eval.evaluate(node, inputs, &tol) {
             Ok(output) => Ok(Arc::new(output)),
             Err(reason) => Err(format!("{}: {reason}", node.name)),
         }
@@ -124,24 +130,56 @@ impl FeatureRegistry {
         self.schemas.values()
     }
 
-    /// The evaluator table for a document with this tolerance.
-    pub fn evaluators(&self, tolerance: Tolerance) -> EvaluatorRegistry {
-        let tol = Tol {
-            linear: tolerance.linear,
-            angular: tolerance.angular,
-        };
+    /// The evaluator table. Each evaluation uses the tolerance of the
+    /// document being rebuilt.
+    pub fn evaluators(&self) -> EvaluatorRegistry {
         let mut out = EvaluatorRegistry::new();
         for (kind, eval) in &self.evals {
             out.register(
                 kind.clone(),
                 Arc::new(Adapter {
                     eval: eval.clone(),
-                    tol,
                     calls: self.calls.clone(),
                 }),
             );
         }
         out
+    }
+
+    /// Rewrites values that older files stored in a superseded form (point
+    /// lists held as JSON text) into the current one, as one transaction, and
+    /// returns the nodes changed. Values that cannot be read are left for the
+    /// evaluator to report. Saving the document then writes the new form.
+    ///
+    /// # Errors
+    /// The document model rejected a change.
+    pub fn upgrade_legacy(&self, doc: &mut Document) -> Result<Vec<NodeId>, FeatError> {
+        let mut changes = Vec::new();
+        for node in doc.nodes() {
+            let Some(schema) = self.schema(&node.kind) else {
+                continue;
+            };
+            for spec in schema.params.iter().filter(|p| p.ty == ValueType::Profile) {
+                if let Some(param) = node.params.get(&spec.name)
+                    && matches!(param.value, Value::Text(_))
+                    && let Ok(points) = profile_points(&param.value)
+                {
+                    let mut param = param.clone();
+                    param.value = Value::Points2(points);
+                    changes.push((node.id, spec.name.clone(), param));
+                }
+            }
+        }
+        let mut nodes: Vec<NodeId> = changes.iter().map(|c| c.0).collect();
+        nodes.dedup();
+        if !changes.is_empty() {
+            doc.transact("upgrade", |tx| {
+                changes
+                    .into_iter()
+                    .try_for_each(|(id, name, param)| tx.set_param(id, name, param))
+            })?;
+        }
+        Ok(nodes)
     }
 
     /// How many evaluator calls were made through this registry.

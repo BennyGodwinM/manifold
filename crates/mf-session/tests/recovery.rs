@@ -6,6 +6,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::*;
+use mf_session::{Session, SessionOptions};
 use serde_json::json;
 
 const INTERVAL: Duration = Duration::from_secs(60);
@@ -162,4 +163,76 @@ fn a_failed_save_leaves_the_old_file() {
         s.active().unwrap().path(),
         Some(std::path::absolute(&path).unwrap().as_path())
     );
+}
+
+#[test]
+fn kept_journals_are_listed_recoverable_and_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.mfd");
+    let p = path.to_str().unwrap();
+    let options = SessionOptions {
+        recovery_dir: dir.path().join("recovery"),
+        kept_recoveries: 2,
+        ..SessionOptions::default()
+    };
+    let mut s = Session::new(options.clone());
+    run(&mut s, "doc.new_part", json!({}));
+    run(&mut s, "doc.save_as", json!({"path": p}));
+    drop(s);
+    // Four sessions crash, and each following one saves over the journal.
+    for kind in ["prim.block", "prim.sphere", "prim.cone", "prim.torus"] {
+        let mut s = Session::new(options.clone());
+        run(&mut s, "doc.open", json!({"path": p}));
+        insert(&mut s, kind, json!({}));
+        s.autosave_tick(Instant::now(), INTERVAL);
+        drop(s);
+        let mut s = Session::new(options.clone());
+        run(&mut s, "doc.open", json!({"path": p}));
+        run(&mut s, "doc.save", json!({}));
+    }
+    let mut s = Session::new(options.clone());
+    let report = run(&mut s, "doc.open", json!({"path": p}));
+    assert_eq!(report.data["kept_journals"].as_array().unwrap().len(), 2);
+    let kept = s.recoveries(&path).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept[0].modified >= kept[1].modified);
+    run(&mut s, "doc.close", json!({}));
+
+    // A live journal must survive recovering and saving a kept one.
+    run(&mut s, "doc.open", json!({"path": p}));
+    insert(&mut s, "prim.cylinder", json!({}));
+    s.autosave_tick(Instant::now(), INTERVAL);
+    drop(s);
+    let mut s = Session::new(options);
+    let old = kept[1].journal.to_str().unwrap();
+    run(&mut s, "doc.recover", json!({"path": p, "journal": old}));
+    let doc = s.active().unwrap().document();
+    assert!(doc.nodes().any(|n| n.name == "Cone.1"));
+    assert!(s.active().unwrap().is_dirty());
+    run(&mut s, "doc.save", json!({}));
+    let newest = &s.recoveries(&path).unwrap()[0];
+    let doc = mf_doc::load_document(&newest.journal).unwrap().document;
+    assert!(doc.nodes().any(|n| n.name == "Cylinder.1"));
+    assert!(
+        fail(
+            &mut s,
+            "doc.recover",
+            json!({"path": "x.mfd", "journal": p})
+        )
+        .contains("not a")
+    );
+}
+
+#[test]
+fn the_retention_count_is_a_setting() {
+    let mut settings = mf_cmd::Settings::new();
+    SessionOptions::define_settings(&mut settings).unwrap();
+    assert_eq!(
+        SessionOptions::from_settings(&settings).kept_recoveries,
+        mf_doc::DEFAULT_KEPT_RECOVERIES
+    );
+    settings
+        .set("files.kept_recoveries", mf_cmd::SettingValue::Int(9))
+        .unwrap();
+    assert_eq!(SessionOptions::from_settings(&settings).kept_recoveries, 9);
 }

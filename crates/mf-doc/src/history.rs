@@ -3,7 +3,7 @@
 use crate::document::{Change, Document, NewEdges, Tolerance};
 use crate::error::{DocError, Result};
 use crate::node::{Node, NodeId, NodeSpec, NodeState};
-use crate::product::check_instance_path;
+use crate::product::{SOURCE, SOURCE_NODE, StructuralEdit, check_instance_path};
 use crate::units::Units;
 use crate::value::Param;
 use std::collections::{HashSet, VecDeque};
@@ -50,6 +50,18 @@ impl History {
     }
 }
 
+/// What a change may add to the product structure.
+fn structural_edit(change: &Change) -> Option<StructuralEdit> {
+    match change {
+        Change::Insert { node, .. } => Some(StructuralEdit::Instance(node.id)),
+        Change::SetParam { id, name, .. } if name == SOURCE || name == SOURCE_NODE => {
+            Some(StructuralEdit::Instance(*id))
+        }
+        Change::Move { id, .. } => Some(StructuralEdit::Moved(*id)),
+        _ => None,
+    }
+}
+
 /// An open transaction. All edits of a [`Document`] are made through it.
 ///
 /// An edit that returns an error has no effect. If the closure given to
@@ -65,8 +77,10 @@ impl Transaction<'_> {
         self.doc
     }
 
-    /// Applies one change, rejecting it if it closes a dependency cycle.
+    /// Applies one change, rejecting it if it closes a dependency cycle or
+    /// puts a definition inside itself.
     fn run(&mut self, change: Change) -> Result<()> {
+        let structural = structural_edit(&change);
         let mark = self.doc.cache_log.as_ref().map_or(0, Vec::len);
         let mut edges = NewEdges::new();
         let inverse = self.doc.apply(change, &mut edges);
@@ -76,6 +90,16 @@ impl Transaction<'_> {
                 self.doc.restore_cache(mark);
                 return Err(DocError::Cycle { from: *from, to });
             }
+        }
+        if let Some(edit) = structural
+            && let Some((instance, definition)) = self.doc.self_instantiation(edit)
+        {
+            self.doc.apply(inverse, &mut NewEdges::new());
+            self.doc.restore_cache(mark);
+            return Err(DocError::InstanceCycle {
+                instance,
+                definition,
+            });
         }
         if !matches!(inverse, Change::Nothing) {
             self.inverses.push(inverse);

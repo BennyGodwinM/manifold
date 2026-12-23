@@ -1,7 +1,8 @@
 //! Incremental rebuild of dirty nodes.
 
-use crate::document::Document;
+use crate::document::{Document, Tolerance};
 use crate::node::{Node, NodeId, NodeState};
+use crate::units::Units;
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
@@ -10,11 +11,14 @@ use std::sync::Arc;
 /// Immutable result of evaluating a node.
 pub type Output = Arc<dyn Any + Send + Sync>;
 
-/// Results of the nodes a node depends on.
+/// What an evaluator sees besides its node: the results of the nodes it
+/// depends on and the document's tolerance and units.
 #[derive(Clone, Default)]
 pub struct Inputs {
     entries: Vec<(NodeId, Option<Output>)>,
     previous: Option<NodeId>,
+    tolerance: Tolerance,
+    units: Units,
 }
 
 impl fmt::Debug for Inputs {
@@ -27,6 +31,17 @@ impl fmt::Debug for Inputs {
 }
 
 impl Inputs {
+    /// Modelling tolerance of the document being rebuilt.
+    pub fn tolerance(&self) -> Tolerance {
+        self.tolerance
+    }
+
+    /// Display units of the document being rebuilt. Stored values are always
+    /// millimetres and radians; these are for messages.
+    pub fn units(&self) -> Units {
+        self.units
+    }
+
     /// Input node ids: order predecessor first, then references.
     pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.entries.iter().map(|(id, _)| *id)
@@ -113,6 +128,8 @@ impl Document {
             let mut inputs = Inputs {
                 entries: Vec::new(),
                 previous: self.graph.deps(id).and_then(|d| d.previous),
+                tolerance: self.tolerance,
+                units: self.units,
             };
             let mut blocked = None;
             for &input in self.graph.inputs(id) {

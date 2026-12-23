@@ -8,6 +8,7 @@ use mf_cmd::{SettingValue, Workbench};
 
 use super::Ctx;
 use crate::icons;
+use crate::strings::tr;
 
 /// Draw the bar docked at the bottom centre; returns the space it covers.
 pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
@@ -53,17 +54,20 @@ fn body(ui: &mut Ui, cx: &mut Ctx, bench: &Workbench, available: f32) {
         ui.spacing_mut().item_spacing.x = look.s.gap / 2.0;
         for tab in &bench.sections {
             let active = !collapsed && section.is_some_and(|s| s.id == tab.id);
-            if ui.selectable_label(active, &tab.label).clicked() {
+            if ui
+                .selectable_label(active, tr(&format!("section.{}.{}", bench.id, tab.id)))
+                .clicked()
+            {
                 cx.state.sections.insert(bench.id.clone(), tab.id.clone());
                 set_collapsed(cx, false);
             }
         }
         let (icon, hint) = if collapsed {
-            ("chevron_up", "Expand the action bar")
+            ("chevron_up", tr("ui.action_bar.expand"))
         } else {
-            ("chevron_down", "Collapse the action bar")
+            ("chevron_down", tr("ui.action_bar.collapse"))
         };
-        if icons::button(ui, &look, icon, hint).clicked() {
+        if icons::button(ui, &look, icon, &hint).clicked() {
             set_collapsed(cx, !collapsed);
         }
     });

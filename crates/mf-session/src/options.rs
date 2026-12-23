@@ -27,6 +27,8 @@ pub struct SessionOptions {
     pub mass_accuracy: f64,
     /// Where never-saved documents are journaled.
     pub recovery_dir: PathBuf,
+    /// Set-aside recovery journals retained per document (at least 1).
+    pub kept_recoveries: usize,
 }
 
 impl Default for SessionOptions {
@@ -41,6 +43,7 @@ impl Default for SessionOptions {
             max_link_depth: 16,
             mass_accuracy: 1e-9,
             recovery_dir: std::env::temp_dir().join("manifold-recovery"),
+            kept_recoveries: mf_doc::DEFAULT_KEPT_RECOVERIES,
         }
     }
 }
@@ -119,6 +122,14 @@ impl SessionOptions {
             "Recovery folder for unsaved documents (empty = default)",
             "",
         ))?;
+        settings.define(SettingDef::int(
+            "files.kept_recoveries",
+            "Files",
+            "Set-aside recovery journals kept per document",
+            i64::try_from(d.kept_recoveries).unwrap_or(1),
+            1,
+            1000,
+        ))?;
         Ok(())
     }
 
@@ -156,6 +167,7 @@ impl SessionOptions {
         out.undo_depth = count("edit.undo_depth").unwrap_or(out.undo_depth);
         out.spare_shapes = count("display.spare_shapes").unwrap_or(out.spare_shapes);
         out.max_instances = count("product.max_instances").unwrap_or(out.max_instances);
+        out.kept_recoveries = count("files.kept_recoveries").unwrap_or(out.kept_recoveries);
         if let Some(dir) = settings
             .get_str("files.recovery_dir")
             .filter(|d| !d.is_empty())

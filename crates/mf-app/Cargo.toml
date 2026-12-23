@@ -14,13 +14,22 @@ workspace = true
 
 [dependencies]
 mf-cmd = { path = "../mf-cmd" }
-# "clipboard" is off for the same reason (it needs gdi32, shell32, advapi32).
-eframe.workspace = true
-wgpu.workspace = true
+mf-diag = { path = "../mf-diag" }
+mf-math = { path = "../mf-math" }
+mf-ops = { path = "../mf-ops" }
+mf-render = { path = "../mf-render" }
+mf-tess = { path = "../mf-tess" }
+# "clipboard" needs gdi32, shell32 and advapi32: on windows-gnullvm, build.rs finds the
+# import libraries made by tools/make-import-libs.ps1.
+eframe = { workspace = true, features = ["clipboard"] }
 egui.workspace = true
+wgpu.workspace = true
+glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 image.workspace = true
 dirs = "6"
+rfd = "0.18"
+

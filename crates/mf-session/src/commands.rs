@@ -63,7 +63,8 @@ fn recover(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     match (a.text("path")?, a.text("journal")?) {
         (Some(path), None) => s.recover(Path::new(path)),
         (None, Some(journal)) => s.recover_unsaved(Path::new(journal)),
-        _ => Err(a.bad("path", "give either path or journal")),
+        (Some(path), Some(journal)) => s.recover_journal(Path::new(path), Path::new(journal)),
+        _ => Err(a.bad("path", "give a path, a journal, or both")),
     }
 }
 

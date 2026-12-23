@@ -321,7 +321,7 @@ impl Loader<'_> {
                 cache.nodes
             }
             None => {
-                doc.rebuild(&self.features.evaluators(doc.tolerance()));
+                doc.rebuild(&self.features.evaluators());
                 let mut shown = BTreeMap::new();
                 for node in doc.nodes() {
                     let solid = self

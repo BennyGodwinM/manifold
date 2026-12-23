@@ -58,8 +58,11 @@ workbench placed right after Assembly.
 | Measure | Budget | Measured |
 |---|---|---|
 | Frame time, 10,000 instances of 100 distinct shapes, 5M triangles in view | under 16 ms | - |
-| Open a 10,000-instance product from display cache | under 2 s | - |
-| Tessellate a 500-face body at default quality | under 50 ms | - |
+| Open a 10,000-instance product from display cache | under 2 s | 73 ms (mf-session stress example, release, 2026-12-23) |
+| First scene snapshot of that product | under 200 ms | 0.9 ms |
+| Scene delta after a one-instance edit | under 5 ms | 0.02 ms |
+| Tessellate a 500-face body at default quality | under 50 ms | 3.5 ms (mf-tess bench, release) |
+| `Body::check` on a 500-face prism | under 5 ms | 2.6 ms |
 
 ## State log
 

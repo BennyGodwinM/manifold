@@ -9,10 +9,18 @@ use serde_json::Value as Json;
 use std::collections::BTreeMap;
 
 /// Schema version written by this build.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+///
+/// Version 2 added the point-list values `Points2` and `Points3`.
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 /// Upgrades stored data by exactly one schema version.
 pub type Migration = fn(Json) -> Result<Json>;
+
+/// Version 2 only adds value types, so version 1 data is already valid. Kinds
+/// that stored points as text convert them themselves.
+fn v1_to_v2(data: Json) -> Result<Json> {
+    Ok(data)
+}
 
 /// A chain of migration steps ending at a target version.
 #[derive(Debug, Clone)]
@@ -22,10 +30,9 @@ pub struct Migrations {
 }
 
 impl Default for Migrations {
-    /// The chain shipped with this build. Version 1 is the first released
-    /// schema, so there are no steps yet.
+    /// The chain shipped with this build.
     fn default() -> Self {
-        Self::new(CURRENT_SCHEMA_VERSION)
+        Self::new(CURRENT_SCHEMA_VERSION).with_step(1, v1_to_v2)
     }
 }
 

@@ -2,7 +2,52 @@
 
 use crate::error::{DocError, Result};
 use crate::node::NodeId;
+use serde::de::{Deserializer, Error as _, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::marker::PhantomData;
+
+/// Most points a [`Value::Points2`] or [`Value::Points3`] may hold. Reading a
+/// file stops at this count; the list can also never be longer than the file
+/// section it is read from, since every point is spelled out in it.
+pub const MAX_POINTS: usize = 1_000_000;
+
+/// Reads a point list, refusing more than [`MAX_POINTS`] entries without
+/// collecting them.
+fn points<'de, D, const N: usize>(deserializer: D) -> std::result::Result<Vec<[f64; N]>, D::Error>
+where
+    D: Deserializer<'de>,
+    [f64; N]: Deserialize<'de>,
+{
+    struct Points<const N: usize>(PhantomData<[f64; N]>);
+
+    impl<'de, const N: usize> Visitor<'de> for Points<N>
+    where
+        [f64; N]: Deserialize<'de>,
+    {
+        type Value = Vec<[f64; N]>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "a list of at most {MAX_POINTS} points")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(point) = seq.next_element::<[f64; N]>()? {
+                if out.len() == MAX_POINTS {
+                    return Err(A::Error::custom("point list is too long"));
+                }
+                if point.iter().any(|v| !v.is_finite()) {
+                    return Err(A::Error::custom("point is not finite"));
+                }
+                out.push(point);
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_seq(Points::<N>(PhantomData))
+}
 
 /// The identity transform, column-major.
 pub const IDENTITY: [f64; 16] = [
@@ -34,6 +79,11 @@ pub enum Value {
     Vector([f64; 3]),
     /// 4x4 transform, column-major (the layout of `glam::DMat4::to_cols_array`).
     Transform([f64; 16]),
+    /// Planar points in millimetres, such as a sketch profile; at most
+    /// [`MAX_POINTS`].
+    Points2(#[serde(deserialize_with = "points")] Vec<[f64; 2]>),
+    /// Positions in millimetres, such as a path; at most [`MAX_POINTS`].
+    Points3(#[serde(deserialize_with = "points")] Vec<[f64; 3]>),
     /// Reference to another node; creates a dependency.
     Ref(NodeId),
     /// References to several nodes; each creates a dependency.
@@ -65,7 +115,24 @@ impl Value {
             Value::Length(v) | Value::Angle(v) | Value::Real(v) => v.is_finite(),
             Value::Point(p) | Value::Vector(p) => p.iter().all(|v| v.is_finite()),
             Value::Transform(m) => m.iter().all(|v| v.is_finite()),
+            Value::Points2(p) => p.iter().flatten().all(|v| v.is_finite()),
+            Value::Points3(p) => p.iter().flatten().all(|v| v.is_finite()),
             _ => true,
+        }
+    }
+
+    /// Applies `f` to every length in the value (`Length`, `Point`, `Points2`
+    /// and `Points3`, which are stored in millimetres); other values are
+    /// returned unchanged. Use it to convert to or from display units, e.g.
+    /// `value.map_lengths(|v| units.length.from_mm(v))`.
+    #[must_use]
+    pub fn map_lengths(&self, f: impl Fn(f64) -> f64) -> Value {
+        match self {
+            Value::Length(v) => Value::Length(f(*v)),
+            Value::Point(p) => Value::Point(p.map(&f)),
+            Value::Points2(p) => Value::Points2(p.iter().map(|p| p.map(&f)).collect()),
+            Value::Points3(p) => Value::Points3(p.iter().map(|p| p.map(&f)).collect()),
+            other => other.clone(),
         }
     }
 }
@@ -119,6 +186,16 @@ impl Param {
     pub fn validate(&self) -> Result<()> {
         if !self.value.is_finite() {
             return Err(DocError::InvalidValue("number is not finite".into()));
+        }
+        let count = match &self.value {
+            Value::Points2(p) => p.len(),
+            Value::Points3(p) => p.len(),
+            _ => 0,
+        };
+        if count > MAX_POINTS {
+            return Err(DocError::InvalidValue(format!(
+                "a point list holds at most {MAX_POINTS} points"
+            )));
         }
         let limits = [self.min, self.max];
         if limits.iter().flatten().any(|v| !v.is_finite()) {

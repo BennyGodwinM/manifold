@@ -47,5 +47,5 @@ pub use session::{NodeError, Report, Session};
 pub use tree::{TreeNode, TreeState};
 
 pub use mf_cmd::Args;
-pub use mf_doc::NodeId;
+pub use mf_doc::{NodeId, Recovery};
 pub use mf_feat::{ShapeKey, ShapeMeshes};

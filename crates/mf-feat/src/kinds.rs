@@ -329,7 +329,7 @@ fn builtins() -> Vec<Kind> {
             "primitive",
             one,
             vec![
-                profile(PRISM, "profile", "[[0.0,0.0],[10.0,0.0],[5.0,8.0]]"),
+                profile(PRISM, "profile", &[[0.0, 0.0], [10.0, 0.0], [5.0, 8.0]]),
                 length(PRISM, "height", 10.0),
                 placement(PRISM),
             ],

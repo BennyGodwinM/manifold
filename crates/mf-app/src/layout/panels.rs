@@ -5,6 +5,7 @@ use mf_cmd::Args;
 use serde_json::Value;
 
 use super::Ctx;
+use crate::strings::tr;
 
 #[derive(Debug, Clone)]
 pub enum Kind {
@@ -120,7 +121,12 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                                 ui,
                                 index,
                                 options.len(),
-                                |i| options.get(i).cloned().unwrap_or_default(),
+                                |i| {
+                                    options
+                                        .get(i)
+                                        .map(|o| tr(&format!("choice.{o}")))
+                                        .unwrap_or_default()
+                                },
                             );
                         }
                         Kind::Toggle(on) => {
@@ -132,13 +138,13 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
             });
             ui.separator();
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if ui.button("Preview").clicked() {
+                if ui.button(tr("ui.preview")).clicked() {
                     action = Some(Action::Preview);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr("ui.cancel")).clicked() {
                     action = Some(Action::Cancel);
                 }
-                if ui.button("OK").clicked() {
+                if ui.button(tr("ui.ok")).clicked() {
                     action = Some(Action::Ok);
                 }
             });
@@ -166,14 +172,15 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
 
 pub fn help(ctx: &egui::Context, cx: &mut Ctx) {
     let mut open = cx.state.help_open;
-    Window::new("Help")
+    Window::new(tr("ui.help.title"))
+        .id(egui::Id::unique("help"))
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(&mut open)
         .show(ctx, |ui| {
-            ui.label("Compass (top left): switch workbench. Search: run any command.");
-            ui.label("Tree: click selects, Ctrl+click adds, double-click renames.");
+            ui.label(tr("ui.help.intro"));
+            ui.label(tr("ui.help.tree"));
             ui.separator();
             Grid::new("shortcuts")
                 .num_columns(2)

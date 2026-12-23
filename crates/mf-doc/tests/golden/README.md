@@ -13,3 +13,4 @@ old files and their tests stay and must keep passing.
 | `v1_product.mfd` | 1 | Product with embedded sub-assemblies nested two deep and external parts |
 
 The root `.gitattributes` marks `*.mfd` as binary.
+| `v2_part_points.mfd` | 2 | Part with `Points2` and `Points3` parameters |

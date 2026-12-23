@@ -6,6 +6,7 @@ use super::Prim::{self, Arc, Circle, Dot, Fill, Line, Loop, Mark};
 #[cfg(test)]
 pub const NAMES: &[&str] = &[
     "new",
+    "log",
     "open",
     "save",
     "save_as",

@@ -6,6 +6,7 @@ use egui::{Align, Align2, ComboBox, DragValue, Layout, ScrollArea, TextEdit, Ui,
 use mf_cmd::{SettingDef, SettingKind, SettingValue, Settings};
 
 use crate::layout::Ctx;
+use crate::strings::tr;
 
 const KEY_PAGE: &str = "Key bindings";
 
@@ -18,6 +19,17 @@ pub struct Preferences {
 }
 
 impl Preferences {
+    #[cfg(test)]
+    pub fn open_page(&mut self, page: &str) {
+        self.page = page.to_owned();
+        self.filter.clear();
+    }
+
+    #[cfg(test)]
+    pub fn search(&mut self, text: &str) {
+        self.filter = text.to_owned();
+    }
+
     /// True while a key press is being recorded for a binding.
     pub fn capturing(&self) -> bool {
         self.keys.capturing()
@@ -33,7 +45,8 @@ impl Preferences {
         let size = egui::vec2(look.s.prefs_width, look.s.prefs_height)
             .min(screen.size() - egui::Vec2::splat(4.0 * look.s.margin));
         let mut open = true;
-        Window::new("Preferences")
+        Window::new(tr("ui.prefs.title"))
+            .id(egui::Id::unique("preferences"))
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -54,13 +67,13 @@ impl Preferences {
         }
         ui.horizontal(|ui| {
             let search = TextEdit::singleline(&mut self.filter)
-                .hint_text("Search settings and commands")
+                .hint_text(tr("ui.prefs.search"))
                 .align(Align2::LEFT_CENTER)
                 .min_size(egui::vec2(0.0, look.s.button))
                 .desired_width(look.s.panel_width);
             ui.add(search);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Reset all").clicked() {
+                if ui.button(tr("ui.prefs.reset_all")).clicked() {
                     cx.state.config.settings.reset_all();
                     cx.state.config.keys.reset_all();
                     self.error = None;
@@ -79,7 +92,12 @@ impl Preferences {
                 let pages = categories.iter().map(String::as_str).chain([KEY_PAGE]);
                 for page in pages {
                     let active = self.filter.is_empty() && self.page == page;
-                    if ui.selectable_label(active, page).clicked() {
+                    let title = if page == KEY_PAGE {
+                        tr("ui.prefs.keys")
+                    } else {
+                        tr(&format!("category.{page}"))
+                    };
+                    if ui.selectable_label(active, title).clicked() {
                         self.page = page.to_owned();
                         self.filter.clear();
                     }
@@ -112,7 +130,7 @@ impl Preferences {
                 if filter.is_empty() {
                     d.category == self.page
                 } else {
-                    format!("{} {} {} {}", d.id, d.label, d.category, d.description)
+                    format!("{} {} {}", d.id, translated(d), note(d, true))
                         .to_lowercase()
                         .contains(&filter)
                 }
@@ -135,22 +153,17 @@ impl Preferences {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width() / 2.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(&def.label);
-                let mut note = def.description.clone();
-                if show_category {
-                    note = format!("{} · {note}", def.category);
-                }
+                ui.label(translated(def));
+                let note = note(def, show_category);
                 if !note.is_empty() {
-                    let text = egui::RichText::new(note.trim_end_matches(" · "))
-                        .small()
-                        .color(look.c.text_dim);
+                    let text = egui::RichText::new(note).small().color(look.c.text_dim);
                     ui.add(egui::Label::new(text).wrap());
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(look.s.margin);
                 let modified = settings.is_modified(&def.id);
-                let reset = ui.add_enabled(modified, egui::Button::new("Reset"));
+                let reset = ui.add_enabled(modified, egui::Button::new(tr("ui.prefs.reset")));
                 if reset.clicked() {
                     self.error = settings.reset(&def.id).err().map(|e| e.to_string());
                 }
@@ -164,6 +177,22 @@ impl Preferences {
         });
         ui.separator();
     }
+}
+
+fn translated(def: &SettingDef) -> String {
+    tr(&format!("setting.{}.label", def.id))
+}
+
+/// The description under a row, led by the category in search results.
+fn note(def: &SettingDef, with_category: bool) -> String {
+    let mut parts = Vec::new();
+    if with_category {
+        parts.push(tr(&format!("category.{}", def.category)));
+    }
+    if !def.description.is_empty() {
+        parts.push(tr(&format!("setting.{}.desc", def.id)));
+    }
+    parts.join(" · ")
 }
 
 fn categories(settings: &Settings) -> Vec<String> {
@@ -201,10 +230,11 @@ fn editor(ui: &mut Ui, settings: &Settings, def: &SettingDef) -> Option<SettingV
         }
         (SettingValue::Choice(v), SettingKind::Choice { choices }) => {
             ComboBox::from_id_salt(&def.id)
-                .selected_text(v.clone())
+                .selected_text(tr(&format!("choice.{v}")))
                 .show_ui(ui, |ui| {
                     for choice in choices {
-                        ui.selectable_value(v, choice.clone(), choice);
+                        let text = tr(&format!("choice.{choice}"));
+                        ui.selectable_value(v, choice.clone(), text);
                     }
                 });
         }

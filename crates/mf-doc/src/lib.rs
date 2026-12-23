@@ -36,8 +36,8 @@ pub mod units;
 pub mod value;
 
 pub use autosave::{
-    Recovery, RecoveryTarget, discard_recovery, find_recovery, find_unsaved_recoveries,
-    recovery_path, write_recovery,
+    DEFAULT_KEPT_RECOVERIES, Recovery, RecoveryTarget, discard_recovery, find_recoveries,
+    find_recovery, find_unsaved_recoveries, keep_recovery, recovery_path, write_recovery,
 };
 pub use container::{
     Codec, Container, ContainerFile, LoadedDocument, Manifest, Section, atomic_write,
@@ -53,4 +53,4 @@ pub use product::{
 };
 pub use rebuild::{Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
 pub use units::{AngleUnit, LengthUnit, Units};
-pub use value::{IDENTITY, Param, Value};
+pub use value::{IDENTITY, MAX_POINTS, Param, Value};

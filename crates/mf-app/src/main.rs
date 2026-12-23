@@ -6,6 +6,8 @@ mod branding;
 mod cli;
 mod commands;
 mod defaults;
+mod diag;
+mod files;
 mod icons;
 mod input;
 mod layout;
@@ -13,6 +15,9 @@ mod platform;
 mod prefs;
 mod shot;
 mod state;
+mod strings;
+#[cfg(test)]
+mod test_dir;
 mod theme;
 mod tree_model;
 mod viewport;
@@ -28,7 +33,8 @@ fn main() -> ExitCode {
         }
     };
     if options.help {
-        println!("{}", cli::HELP);
+        strings::register_all();
+        println!("{}", strings::tr("cli.help"));
         return ExitCode::SUCCESS;
     }
     match app::run(options) {

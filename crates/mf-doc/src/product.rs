@@ -207,6 +207,72 @@ fn embedded(node: &Node) -> Option<NodeId> {
     }
 }
 
+/// The edge of the product structure an edit may have added.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StructuralEdit {
+    /// A node was added, or what an instance shows changed.
+    Instance(NodeId),
+    /// A node has a new parent or position.
+    Moved(NodeId),
+}
+
+impl Document {
+    /// Whether the edge added by `edit` makes something contain itself,
+    /// through the tree and embedded instances, whether or not anything
+    /// instantiates it. Returns `(instance, definition)`. Suppressed nodes
+    /// count, so that reactivating one can never create a loop.
+    pub(crate) fn self_instantiation(&self, edit: StructuralEdit) -> Option<(NodeId, NodeId)> {
+        // The new edge leads from `holder` to `held`; it closes a loop if
+        // `held` already shows something that contains `holder`.
+        let (instance, holder, held) = match edit {
+            StructuralEdit::Instance(id) => (id, id, embedded(self.node(id)?)?),
+            StructuralEdit::Moved(id) => {
+                let node = self.node(id)?;
+                if node.kind == DEFINITIONS_KIND {
+                    return None;
+                }
+                (id, node.parent?, id)
+            }
+        };
+        // Everything that contains `holder`. A definitions container is not
+        // part of what its parent shows, so the walk up stops there.
+        let mut containers = HashSet::new();
+        let mut up = self.node(holder);
+        while let Some(node) = up {
+            containers.insert(node.id);
+            if node.kind == DEFINITIONS_KIND {
+                break;
+            }
+            up = node.parent.and_then(|p| self.node(p));
+        }
+        // Cheap answer for the usual case: a container can only be reached
+        // from outside through an instance that shows it.
+        if !containers.contains(&held) && !containers.iter().any(|&c| self.graph.has_dependents(c))
+        {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        let mut stack = vec![held];
+        while let Some(id) = stack.pop() {
+            if containers.contains(&id) {
+                return Some((instance, id));
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            let Some(node) = self.node(id) else { continue };
+            stack.extend(
+                node.children
+                    .iter()
+                    .copied()
+                    .filter(|&c| self.node(c).is_some_and(|c| c.kind != DEFINITIONS_KIND)),
+            );
+            stack.extend(embedded(node));
+        }
+        None
+    }
+}
+
 /// The children of one node still to be visited.
 #[derive(Debug, Clone, Copy)]
 struct Level {

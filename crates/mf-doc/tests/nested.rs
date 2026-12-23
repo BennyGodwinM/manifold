@@ -116,53 +116,131 @@ fn ten_thousand_leaves_from_four_definitions() {
     assert!(d.len() < 60);
 }
 
-#[test]
-fn self_containing_definitions_are_errors() {
-    let (mut d, defs) = product();
-    let (a, b) = d
-        .transact("defs", |tx| {
-            let a = tx.add(defs, NodeSpec::new("assembly", "a"))?;
-            let b = tx.add(defs, NodeSpec::new("assembly", "b"))?;
-            Ok((a, b))
-        })
-        .unwrap();
-    let root = d.root();
-    d.transact("use", |tx| use_of(tx, root, a, 0.0)).unwrap();
-    d.transact("direct", |tx| use_of(tx, a, a, 0.0)).unwrap();
-    assert!(matches!(
-        d.instance_count(),
-        Err(DocError::InstanceCycle { definition, .. }) if definition == a
-    ));
-    d.undo();
-    assert_eq!(d.instance_count().unwrap(), 1);
-    d.transact("indirect", |tx| {
-        use_of(tx, a, b, 0.0)?;
-        use_of(tx, b, a, 0.0)
+/// The edit must fail with `InstanceCycle` and change nothing at all.
+fn refused(d: &mut Document, edit: impl FnOnce(&mut Transaction<'_>) -> Result<()>) {
+    let before = d.clone();
+    let count = d.instance_count().unwrap();
+    let r = d.transact("cycle", edit);
+    assert!(matches!(r, Err(DocError::InstanceCycle { .. })), "{r:?}");
+    assert_eq!(*d, before);
+    assert_eq!(d.revision(), before.revision());
+    assert_eq!(d.undo_stack_names(), before.undo_stack_names());
+    assert_eq!(d.instance_count().unwrap(), count);
+}
+
+fn assemblies(d: &mut Document, defs: NodeId, n: usize) -> Vec<NodeId> {
+    d.transact("defs", |tx| {
+        (0..n)
+            .map(|i| tx.add(defs, NodeSpec::new("assembly", format!("a{i}"))))
+            .collect()
     })
-    .unwrap();
-    assert!(matches!(
-        d.instance_count(),
-        Err(DocError::InstanceCycle { .. })
-    ));
-    // The iterator stops after the error.
-    let results: Vec<_> = d.instances().collect();
-    assert_eq!(results.iter().filter(|r| r.is_err()).count(), 1);
-    assert!(results.last().unwrap().is_err());
+    .unwrap()
 }
 
 #[test]
-fn instance_of_its_own_ancestor_is_an_error() {
-    let (mut d, _) = product();
+fn unused_definitions_cannot_contain_themselves() {
+    for length in [1, 2, 5] {
+        let (mut d, defs) = product();
+        let a = assemblies(&mut d, defs, length);
+        for pair in a.windows(2) {
+            d.transact("link", |tx| use_of(tx, pair[0], pair[1], 0.0))
+                .unwrap();
+        }
+        // Nothing instantiates any of them.
+        assert_eq!(d.instance_count().unwrap(), 0);
+        let (last, first) = (a[length - 1], a[0]);
+        refused(&mut d, |tx| use_of(tx, last, first, 0.0).map(drop));
+    }
+}
+
+#[test]
+fn a_cycle_closed_by_one_transaction_is_refused_whole() {
+    let (mut d, defs) = product();
+    let a = assemblies(&mut d, defs, 2);
     let root = d.root();
-    d.transact("ancestor", |tx| {
-        let g = tx.add(root, NodeSpec::new("assembly", "g"))?;
-        use_of(tx, g, g, 0.0)
+    d.transact("use", |tx| use_of(tx, root, a[0], 0.0)).unwrap();
+    refused(&mut d, |tx| {
+        use_of(tx, a[0], a[1], 0.0)?;
+        use_of(tx, a[1], a[0], 0.0).map(drop)
+    });
+}
+
+#[test]
+fn retargeting_and_moving_cannot_close_a_cycle() {
+    let (mut d, defs) = product();
+    let a = assemblies(&mut d, defs, 3);
+    let (inner, stray) = d
+        .transact("links", |tx| {
+            use_of(tx, a[0], a[1], 0.0)?;
+            let inner = use_of(tx, a[1], a[2], 0.0)?;
+            let stray = use_of(tx, defs, a[0], 0.0)?;
+            Ok((inner, stray))
+        })
+        .unwrap();
+    // Point an existing instance back up the chain.
+    refused(&mut d, |tx| {
+        tx.set_param(inner, "source_node", Value::Ref(a[0]))
+    });
+    // Move an instance of the top definition into the chain.
+    refused(&mut d, |tx| tx.reparent(stray, a[1], None));
+    // Move a definition below something it shows.
+    refused(&mut d, |tx| tx.reparent(a[0], a[2], None));
+    // An external reference is no edge until its path is cleared.
+    d.transact("external", |tx| {
+        tx.set_param(inner, "source", Value::Text("p.mfd".into()))?;
+        tx.set_param(inner, "source_node", Value::Ref(a[0]))
     })
     .unwrap();
+    refused(&mut d, |tx| {
+        tx.set_param(inner, "source", Value::Text(String::new()))
+    });
+}
+
+#[test]
+fn instance_of_its_own_ancestor_is_refused() {
+    let (mut d, _) = product();
+    let root = d.root();
+    let g = d
+        .transact("g", |tx| tx.add(root, NodeSpec::new("assembly", "g")))
+        .unwrap();
+    refused(&mut d, |tx| use_of(tx, g, g, 0.0).map(drop));
+    refused(&mut d, |tx| use_of(tx, g, root, 0.0).map(drop));
+}
+
+/// Files written before the edit-time check may hold a cycle; they still
+/// open, and expanding them reports it.
+#[test]
+fn cycles_in_old_files_are_errors_when_expanded() {
+    let (mut d, defs) = product();
+    let a = assemblies(&mut d, defs, 3);
+    let root = d.root();
+    d.transact("links", |tx| {
+        use_of(tx, root, a[0], 0.0)?;
+        use_of(tx, a[0], a[1], 0.0)?;
+        use_of(tx, a[1], a[2], 0.0)
+    })
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("c.mfd");
+    save_document(&path, &d, &[]).unwrap();
+    let mut c = Container::open(&path).unwrap();
+    let tree = String::from_utf8(c.sections[1].data().unwrap()).unwrap();
+    let tree = tree.replace(
+        &format!("\"Ref\",\"v\":{}}}", a[2].0),
+        &format!("\"Ref\",\"v\":{}}}", a[0].0),
+    );
+    c.sections[1] = Section::new(*b"TREE", Codec::Lz4, tree.as_bytes());
+    c.save(&path).unwrap();
+    let mut d = load_document(&path).unwrap().document;
+    // The iterator stops after the error.
+    let results: Vec<_> = d.instances().collect();
+    assert_eq!(results.iter().filter(|r| r.is_err()).count(), 1);
     assert!(matches!(
-        d.instance_count(),
-        Err(DocError::InstanceCycle { .. })
+        results.last(),
+        Some(Err(DocError::InstanceCycle { .. }))
     ));
+    // Unrelated edits still work.
+    d.transact("x", |tx| tx.rename(a[2], "renamed")).unwrap();
 }
 
 #[test]

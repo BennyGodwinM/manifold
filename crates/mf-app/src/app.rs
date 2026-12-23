@@ -1,19 +1,26 @@
 //! The application: start-up, the frame loop and saving the configuration.
 
+mod appearance;
+mod setup;
+
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use egui::{CentralPanel, FontData, FontDefinitions, FontFamily, Panel, ViewportCommand};
-use mf_cmd::{Args, UserConfig};
+use egui::{CentralPanel, Panel, ViewportCommand};
+use mf_cmd::Args;
+use serde_json::Value;
 
-use crate::cli::Options;
-use crate::commands::{self, Registry};
+use crate::commands::Registry;
+use crate::files::recent::Recent;
+use crate::files::{BrowserDialogs, FileDialogs, NativeDialogs};
 use crate::layout::{self, Ctx, Widgets};
-use crate::shot::{Outcome, Shot};
+use crate::shot::Shot;
 use crate::state::{AppState, Invocation};
+use crate::strings::tr_args;
 use crate::theme::Look;
-use crate::viewport::{Placeholder, ViewportHost};
-use crate::{branding, defaults, input, platform, prefs};
+use crate::viewport::ViewportHost;
+use crate::{input, prefs};
+
+pub use setup::run;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -31,6 +38,9 @@ struct App {
     viewport: Box<dyn ViewportHost>,
     widgets: Widgets,
     prefs: prefs::Preferences,
+    log_viewer: layout::log_viewer::LogViewer,
+    native: NativeDialogs,
+    browser: BrowserDialogs,
     look: Option<Look>,
     font: Option<String>,
     config_dir: Option<PathBuf>,
@@ -40,114 +50,39 @@ struct App {
     size: Option<egui::Vec2>,
 }
 
-fn load_config(dir: Option<&PathBuf>) -> Result<(UserConfig, Option<String>), AppError> {
-    let setup = |e: &dyn std::fmt::Display| AppError::Setup(e.to_string());
-    let settings = defaults::settings().map_err(|e| setup(&e))?;
-    let mut keys = mf_cmd::KeyBindings::new();
-    for (command, shortcut) in defaults::SHORTCUTS {
-        keys.set_default(command, shortcut).map_err(|e| setup(&e))?;
-    }
-    let mut config = UserConfig::new(settings, keys, defaults::action_bar());
-    let Some(dir) = dir else {
-        return Ok((config, None));
-    };
-    let notice = match config.load(dir) {
-        Ok(warnings) => {
-            warnings.iter().for_each(|w| log::warn!("{w}"));
-            warnings.first().cloned()
-        }
-        Err(err) => {
-            // Keep the unreadable file so that saving does not destroy it.
-            let file = dir.join(mf_cmd::config::FILE_NAME);
-            let backup = file.with_extension("json.bad");
-            let kept = std::fs::copy(&file, &backup);
-            let text = match kept {
-                Ok(_) => format!("Settings unreadable, copied to {}", backup.display()),
-                Err(_) => format!("Settings unreadable: {err}"),
-            };
-            eprintln!("manifold: {text} ({err})");
-            Some(text)
-        }
-    };
-    Ok((config, notice))
-}
-
-pub fn run(options: Options) -> Result<(), AppError> {
-    let dir = options.config.clone().or_else(platform::config_dir);
-    let (config, notice) = load_config(dir.as_ref())?;
-    let registry =
-        commands::registry(&config.layout).map_err(|e| AppError::Setup(e.to_string()))?;
-    let saved = config.revision();
-    let mut state = AppState::new(config);
-    state.theme_override = options.theme.clone();
-    state.open_file = options.open.clone();
-    if let Some(notice) = notice {
-        state.prompt = notice;
-    }
-
-    let size = options.size.map(|(w, h)| egui::vec2(w, h));
-    let mut window = egui::ViewportBuilder::default()
-        .with_title(branding::PRODUCT)
-        .with_inner_size(size.unwrap_or_else(|| {
-            let get = |key: &str| state.config.settings.get_float(key).unwrap_or_default() as f32;
-            egui::vec2(get("window.width"), get("window.height"))
-        }));
-    if let Some(png) = branding::ICON_PNG {
-        match image::load_from_memory(png) {
-            Ok(icon) => {
-                let icon = icon.into_rgba8();
-                let (width, height) = icon.dimensions();
-                window = window.with_icon(egui::IconData {
-                    rgba: icon.into_raw(),
-                    width,
-                    height,
-                });
-            }
-            Err(e) => log::warn!("window icon: {e}"),
-        }
-    }
-
-    let outcome = Outcome::default();
-    let shot = options
-        .shot
-        .map(|path| Shot::new(path, Arc::clone(&outcome)));
-    let app = App {
-        state,
-        registry,
-        viewport: Box::new(Placeholder::default()),
-        widgets: Widgets::default(),
-        prefs: prefs::Preferences::default(),
-        look: None,
-        font: None,
-        config_dir: dir,
-        saved,
-        startup: options.run,
-        shot,
-        size,
-    };
-    let shooting = app.shot.is_some();
-    eframe::run_native(
-        branding::PRODUCT,
-        eframe::NativeOptions {
-            viewport: window,
-            ..Default::default()
-        },
-        Box::new(move |_| Ok(Box::new(app))),
-    )?;
-    if shooting {
-        let result = outcome.lock().ok().and_then(|mut o| o.take());
-        return result
-            .unwrap_or_else(|| Err("the window closed before the picture".to_owned()))
-            .map_err(AppError::Shot);
-    }
-    Ok(())
-}
-
 impl App {
+    fn new(
+        state: AppState,
+        registry: Registry,
+        viewport: Box<dyn ViewportHost>,
+        config_dir: Option<PathBuf>,
+    ) -> Self {
+        let limit = state.config.settings.get_int("files.recent_max");
+        let limit = usize::try_from(limit.unwrap_or_default()).unwrap_or_default();
+        Self {
+            saved: state.config.revision(),
+            browser: BrowserDialogs::new(Recent::load(config_dir.as_deref(), limit)),
+            native: NativeDialogs::default(),
+            state,
+            registry,
+            viewport,
+            widgets: Widgets::default(),
+            prefs: prefs::Preferences::default(),
+            log_viewer: Default::default(),
+            look: None,
+            font: None,
+            config_dir,
+            startup: Vec::new(),
+            shot: None,
+            size: None,
+        }
+    }
+
     fn execute(&mut self, id: &str, args: &Args) {
+        log::info!("command {id}");
         if let Err(err) = self.registry.execute(id, &mut self.state, args) {
             log::warn!("{id}: {err}");
-            self.state.prompt = err.to_string();
+            self.state.prompt = tr_args("ui.error.command", &[("error", &err.to_string())]);
         }
         let mut recorder = self.registry.recorder();
         if self.state.recording && !recorder.is_on() {
@@ -155,32 +90,6 @@ impl App {
             recorder.start();
         } else if !self.state.recording && recorder.is_on() {
             recorder.stop();
-        }
-    }
-
-    fn apply_appearance(&mut self, ctx: &egui::Context) {
-        let settings = &self.state.config.settings;
-        let chosen = settings.get_str("ui.font_path").unwrap_or_default();
-        let font = if chosen.is_empty() {
-            platform::system_font().map_or_else(String::new, |p| p.display().to_string())
-        } else {
-            chosen.to_owned()
-        };
-        if self.font.as_ref() != Some(&font) {
-            install_font(ctx, &font);
-            self.font = Some(font);
-        }
-        if self.shot.is_none() {
-            let scale = settings.get_float("ui.scale").unwrap_or(1.0) as f32;
-            if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
-                ctx.set_zoom_factor(scale);
-            }
-        }
-        let look = Look::from_settings(settings, self.state.theme());
-        if self.look != Some(look) {
-            look.apply(ctx, self.shot.is_none());
-            self.viewport.set_look(&look);
-            self.look = Some(look);
         }
     }
 
@@ -193,38 +102,37 @@ impl App {
         if let Some(dir) = &self.config_dir
             && let Err(err) = self.state.config.save(dir)
         {
-            self.state.prompt = format!("Settings not saved: {err}");
+            log::error!("{err}");
+            self.state.prompt = tr_args("ui.error.settings_save", &[("error", &err.to_string())]);
         }
         self.saved = revision;
     }
-}
 
-fn install_font(ctx: &egui::Context, path: &str) {
-    let mut fonts = FontDefinitions::default();
-    if !path.is_empty() {
-        match std::fs::read(path) {
-            // A damaged file would make egui fail later, so check the header.
-            Ok(data) if is_font(&data) => {
-                let name = "interface".to_owned();
-                fonts
-                    .font_data
-                    .insert(name.clone(), Arc::new(FontData::from_owned(data)));
-                if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
-                    family.insert(0, name);
-                }
+    /// Start a file dialog a command asked for, and pass on its answer.
+    fn dialogs(&mut self, ctx: &egui::Context, parent: Option<&eframe::Frame>) {
+        let look = self.look.unwrap_or_default();
+        if let Some(kind) = self.state.dialog.take() {
+            let native = self.state.flag("files.native_dialogs") && self.shot.is_none();
+            let start = self.state.open_file.as_deref().and_then(|p| p.parent());
+            if native {
+                self.native.request(kind, start);
+            } else {
+                self.browser.request(kind, start);
             }
-            Ok(_) => log::warn!("{path} is not a TrueType or OpenType font"),
-            Err(e) => log::warn!("{path}: {e}"),
+        }
+        let result = self
+            .native
+            .poll(ctx, &look, parent)
+            .or_else(|| self.browser.poll(ctx, &look, parent));
+        if let Some(result) = result
+            && let Some(path) = result.path
+        {
+            let value = Value::from(path.display().to_string());
+            let args = Args::from([("path".to_owned(), value)]);
+            self.execute(result.kind.command(), &args);
+            ctx.request_repaint();
         }
     }
-    ctx.set_fonts(fonts);
-}
-
-fn is_font(data: &[u8]) -> bool {
-    matches!(
-        data.get(..4),
-        Some([0, 1, 0, 0] | b"OTTO" | b"true" | b"ttcf")
-    )
 }
 
 impl eframe::App for App {
@@ -234,17 +142,17 @@ impl eframe::App for App {
             .to_normalized_gamma_f32()
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.draw(ui);
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.draw(ui, Some(frame));
     }
 }
 
 impl App {
     /// One frame; separate from the eframe callback so tests can drive it.
-    fn draw(&mut self, ui: &mut egui::Ui) {
+    fn draw(&mut self, ui: &mut egui::Ui, parent: Option<&eframe::Frame>) {
         let ctx = ui.ctx().clone();
         if let Some(shot) = &mut self.shot {
-            shot.frame(&ctx, self.size);
+            shot.frame(&ctx, self.size, self.viewport.ready());
         }
         self.apply_appearance(&ctx);
         for id in std::mem::take(&mut self.startup) {
@@ -256,6 +164,9 @@ impl App {
             for id in input::pressed_commands(&ctx, &self.state.config.keys) {
                 queue.push((id, Args::new()));
             }
+        }
+        if std::mem::take(&mut self.state.focus_search) {
+            ctx.memory_mut(|m| m.request_focus(layout::top_bar::Search::id()));
         }
         let look = self.look.unwrap_or_default();
         let mut cx = Ctx {
@@ -286,20 +197,31 @@ impl App {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                self.viewport.ui(ui, rect);
-                layout::status::triad(ui, &look, rect);
+                self.viewport.ui(ui, rect, &mut cx);
                 let action_bar = layout::action_bar::show(ui.ctx(), &mut cx, rect);
+                let covered = action_bar.map_or(0.0, |bar| rect.bottom() - bar.top());
+                if covered != cx.state.view.covered {
+                    cx.state.view.covered = covered;
+                    ui.ctx().request_repaint();
+                }
                 if cx.state.flag("tree.visible") {
                     layout::tree::show(ui, &mut cx, &mut self.widgets.tree, rect, action_bar);
                 }
             });
         layout::panels::show(&ctx, &mut cx);
         layout::panels::help(&ctx, &mut cx);
+        self.log_viewer.show(&ctx, &mut cx);
+        layout::crash_dialog::show(&ctx, &mut cx, self.config_dir.as_deref());
         self.prefs.show(&ctx, &mut cx);
 
+        if !queue.is_empty() {
+            // The effects show in the next frame.
+            ctx.request_repaint();
+        }
         for (id, args) in queue {
             self.execute(&id, &args);
         }
+        self.dialogs(&ctx, parent);
         if self.state.quit {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }

@@ -42,8 +42,9 @@ impl Shot {
         }
     }
 
-    /// Call once per frame. `size` is the wanted picture size in pixels.
-    pub fn frame(&mut self, ctx: &egui::Context, size: Option<egui::Vec2>) {
+    /// Call once per frame. `size` is the wanted picture size in pixels; `ready`
+    /// says the viewport shows the current scene.
+    pub fn frame(&mut self, ctx: &egui::Context, size: Option<egui::Vec2>, ready: bool) {
         self.frames += 1;
         if self.frames == 1 {
             // One point per pixel, so the picture has the requested size.
@@ -63,6 +64,7 @@ impl Shot {
         } else if self.started.elapsed() > TIMEOUT {
             self.finish(ctx, Err("timed out waiting for the screenshot".to_owned()));
         } else if !self.requested
+            && ready
             && self.frames >= SETTLE_FRAMES
             && self.started.elapsed() >= SETTLE_TIME
         {

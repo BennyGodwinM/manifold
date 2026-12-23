@@ -1,7 +1,13 @@
 //! Every factory default of the shell, in one place: settings (colours, sizes,
 //! behaviour), key bindings and the action-bar arrangement.
 
-use mf_cmd::{ActionBarLayout, Section, SettingDef, SettingError, Settings, Workbench};
+use mf_cmd::{
+    ActionBarLayout, Section, SettingDef, SettingError, SettingKind, Settings, Workbench,
+};
+
+pub mod viewport;
+
+use crate::strings;
 
 /// Names of the themes; each has its own colour settings.
 pub const THEMES: [&str; 2] = ["oled", "light"];
@@ -13,7 +19,7 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
         "viewport_background",
         "Viewport background",
         0x000000ff,
-        0xe4e9f0ff,
+        0xf4f6faff,
     ),
     ("panel", "Panels and bars", 0x0a0b0dff, 0xffffffff),
     ("raised", "Buttons and fields", 0x14171cff, 0xedf0f4ff),
@@ -31,6 +37,17 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
     ("axis_z", "Z axis", 0x3b9cffff, 0x0a66c8ff),
     ("compass_a", "Compass quadrant A", 0x3b9cffff, 0x0a66c8ff),
     ("compass_b", "Compass quadrant B", 0x1c5f9fff, 0x6aa9e8ff),
+    (
+        "viewport_bottom",
+        "Viewport background, lower edge",
+        0x000000ff,
+        0xc6d0deff,
+    ),
+    ("edge", "Model edges", 0xaab4c4ff, 0x1c2430ff),
+    ("select3d", "Selected parts", 0xff8c0dff, 0xf07800ff),
+    ("hover3d", "Hovered part", 0x40a6ffff, 0x1c86f0ff),
+    ("grid", "Grid lines", 0x1f2126ff, 0xb6c0ceff),
+    ("grid_major", "Grid major lines", 0x383d47ff, 0x8f9bacff),
 ];
 
 /// `(id, label, default, min, max)` of every size, in points.
@@ -72,6 +89,24 @@ const SIZES: &[(&str, &str, f64, f64, f64)] = &[
     ("size.tree_indent", "Tree indent", 18.0, 8.0, 48.0),
     ("size.tree_width", "Tree maximum width", 320.0, 160.0, 900.0),
     ("size.triad", "Axis triad size", 46.0, 20.0, 120.0),
+    ("size.triad_pick", "Triad click radius", 12.0, 4.0, 40.0),
+    ("size.dialog_width", "Dialog width", 460.0, 240.0, 1200.0),
+    (
+        "size.browser_width",
+        "File browser width",
+        640.0,
+        360.0,
+        1600.0,
+    ),
+    (
+        "size.browser_height",
+        "File browser height",
+        440.0,
+        240.0,
+        1200.0,
+    ),
+    ("size.log_width", "Log viewer width", 820.0, 320.0, 2400.0),
+    ("size.log_height", "Log viewer height", 420.0, 160.0, 1600.0),
     ("size.radius", "Corner radius", 6.0, 0.0, 20.0),
     ("size.gap", "Spacing", 6.0, 0.0, 20.0),
     ("size.margin", "Overlay margin", 12.0, 0.0, 48.0),
@@ -118,6 +153,9 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("view.toggle_tree", "F3"),
     ("view.toggle_action_bar", "F4"),
     ("view.fit_all", "F"),
+    ("view.toggle_projection", "F5"),
+    ("app.focus_search", "Ctrl+F"),
+    ("app.show_log", "F12"),
 ];
 
 fn rgba(value: u32) -> [u8; 4] {
@@ -127,6 +165,11 @@ fn rgba(value: u32) -> [u8; 4] {
 /// The settings registry with every default.
 pub fn settings() -> Result<Settings, SettingError> {
     let mut s = Settings::new();
+    s.define(
+        SettingDef::text("ui.language", "Interface", "Language", "en").describe(
+            "Code of a file in the lang folder of the settings folder; used at the next start.",
+        ),
+    )?;
     s.define(SettingDef::choice(
         "ui.theme",
         "Interface",
@@ -197,7 +240,25 @@ pub fn settings() -> Result<Settings, SettingError> {
             s.define(SettingDef::color(&id, category, label, rgba(value)))?;
         }
     }
+    viewport::define(&mut s)?;
+    register_strings(&s);
     Ok(s)
+}
+
+/// English text of every setting, its category and its choices.
+fn register_strings(s: &Settings) {
+    for def in s.defs() {
+        strings::register(&format!("setting.{}.label", def.id), &def.label);
+        if !def.description.is_empty() {
+            strings::register(&format!("setting.{}.desc", def.id), &def.description);
+        }
+        strings::register(&format!("category.{}", def.category), &def.category);
+        if let SettingKind::Choice { choices } = &def.kind {
+            for choice in choices {
+                strings::register(&format!("choice.{choice}"), choice);
+            }
+        }
+    }
 }
 
 /// Setting id of a theme colour.
@@ -224,6 +285,7 @@ const VIEW: &[&str] = &[
     "view.top",
     "view.bottom",
     "view.iso",
+    "view.toggle_projection",
 ];
 const TOOLS: &[&str] = &[
     "app.preferences",
@@ -231,6 +293,7 @@ const TOOLS: &[&str] = &[
     "view.toggle_action_bar",
     "view.switch_theme",
     "tools.record_macro",
+    "app.show_log",
 ];
 
 /// The factory action-bar arrangement.

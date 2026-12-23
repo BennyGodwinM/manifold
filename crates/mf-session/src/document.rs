@@ -208,8 +208,7 @@ impl OpenDocument {
         if self.mode == Mode::Design {
             return;
         }
-        self.document
-            .rebuild(&features.evaluators(self.document.tolerance()));
+        self.document.rebuild(&features.evaluators());
         self.mode = Mode::Design;
         self.refresh_shapes(features, spare);
         self.scene.invalidate();

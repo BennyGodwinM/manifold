@@ -166,8 +166,7 @@ impl Session {
             return Ok(value);
         }
         if open.mode == Mode::Design {
-            open.document
-                .rebuild(&self.features.evaluators(open.document.tolerance()));
+            open.document.rebuild(&self.features.evaluators());
             open.refresh_shapes(&self.features, spare);
         }
         open.prune_selection();
@@ -462,8 +461,7 @@ impl Session {
             } else {
                 open.document.undo()
             };
-            open.document
-                .rebuild(&self.features.evaluators(open.document.tolerance()));
+            open.document.rebuild(&self.features.evaluators());
             open.refresh_shapes(&self.features, spare);
             open.prune_selection();
             open.scene.invalidate();

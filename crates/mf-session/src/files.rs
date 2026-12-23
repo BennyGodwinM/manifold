@@ -5,10 +5,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mf_doc::{
-    Codec, DocError, LoadedDocument, RecoveryTarget, Section, discard_recovery, find_recovery,
-    find_unsaved_recoveries, load_document, recovery_path, save_document, write_recovery,
+    Codec, DocError, LoadedDocument, Recovery, RecoveryTarget, Section, discard_recovery,
+    find_recoveries, find_recovery, find_unsaved_recoveries, keep_recovery, load_document,
+    recovery_path, save_document, write_recovery,
 };
-use mf_feat::{DISP_TAG, DisplayCache, lod_fingerprint, new_part_template, new_product_template};
+use mf_feat::{
+    DISP_TAG, DisplayCache, lod_fingerprint, new_part_template, new_product_template,
+    node_fingerprint,
+};
 use serde_json::json;
 
 use crate::document::{DocId, Mode, OpenDocument, Shown};
@@ -70,25 +74,6 @@ fn remove_file(path: &Path) {
     }
 }
 
-/// Moves a journal of an earlier session out of the way, keeping it.
-fn keep_recovery(document: &Path) -> std::io::Result<()> {
-    let journal = recovery_path(document);
-    if !journal.exists() {
-        return Ok(());
-    }
-    let kept = (1..)
-        .map(|n| {
-            let mut name = journal.clone().into_os_string();
-            name.push(format!(".kept{n}"));
-            PathBuf::from(name)
-        })
-        .find(|p| !p.exists());
-    match kept {
-        Some(kept) => std::fs::rename(&journal, kept),
-        None => Ok(()),
-    }
-}
-
 impl Session {
     /// A new part with reference planes and an empty body.
     ///
@@ -120,10 +105,21 @@ impl Session {
     /// building the geometry otherwise.
     fn adopt_loaded(&mut self, loaded: LoadedDocument) -> DocId {
         let LoadedDocument {
-            document,
+            mut document,
             extra_sections,
             ..
         } = loaded;
+        // Older value forms are brought up to date before the document is
+        // adopted; the display cache was keyed on the stored form.
+        let stored = document.clone();
+        let upgraded = match self.features.upgrade_legacy(&mut document) {
+            Ok(nodes) => nodes,
+            Err(e) => {
+                log::warn!("old values were not upgraded: {e}");
+                Vec::new()
+            }
+        };
+        document.clear_history();
         let id = self.adopt(document, Mode::Lightweight);
         let spare = self.options.spare_shapes;
         let features = &self.features;
@@ -143,7 +139,7 @@ impl Session {
         }
         let fresh = display
             .as_ref()
-            .is_some_and(|d| is_fresh(&open.document, features, &open.cache, d));
+            .is_some_and(|d| is_fresh(&stored, features, &open.cache, d));
         if let Some(display) = display {
             // Current meshes are reused even when some nodes are stale.
             if lod_fingerprint(open.cache.lods()).is_ok_and(|f| f == display.lod_fingerprint) {
@@ -152,7 +148,13 @@ impl Session {
                 }
             }
             if fresh {
-                for (node, entry) in display.nodes {
+                for (node, mut entry) in display.nodes {
+                    if upgraded.contains(&node)
+                        && let Some(n) = open.document.node(node)
+                        && let Ok(f) = node_fingerprint(n, open.document.tolerance())
+                    {
+                        entry.fingerprint = f;
+                    }
                     let shown = Shown {
                         entry,
                         ..Shown::default()
@@ -169,7 +171,8 @@ impl Session {
 
     /// Opens a file, or activates it if it is already open. `data.rebuilt`
     /// says whether geometry had to be built, `data.recovery_available`
-    /// whether a newer journal exists.
+    /// whether a newer journal exists, `data.kept_journals` lists set-aside
+    /// ones, newest first.
     ///
     /// # Errors
     /// The file cannot be read.
@@ -181,6 +184,16 @@ impl Session {
         }
         let loaded = load_document(&path)?;
         let recovery = find_recovery(&path)?.is_some();
+        // A folder that cannot be listed must not stop the file opening.
+        let kept: Vec<String> = find_recoveries(&path)
+            .unwrap_or_else(|e| {
+                log::warn!("could not list recovery journals: {e}");
+                Vec::new()
+            })
+            .into_iter()
+            .filter(|r| r.kept.is_some())
+            .map(|r| r.journal.display().to_string())
+            .collect();
         let id = self.adopt_loaded(loaded);
         let mut rebuilt = false;
         if let Some(open) = self.documents.get_mut(&id) {
@@ -190,7 +203,11 @@ impl Session {
         }
         self.update_scene()?;
         Ok(Report {
-            data: json!({ "rebuilt": rebuilt, "recovery_available": recovery }),
+            data: json!({
+                "rebuilt": rebuilt,
+                "recovery_available": recovery,
+                "kept_journals": kept,
+            }),
             ..self.report()
         })
     }
@@ -238,6 +255,7 @@ impl Session {
 
     fn write(&mut self, path: PathBuf, thumbnail: Option<&[u8]>) -> Result<Report, SessionError> {
         let id = self.active_id()?;
+        let retain = self.options.kept_recoveries;
         let open = self.open_mut()?;
         if let Some(png) = thumbnail {
             if !png.starts_with(PNG_MAGIC) {
@@ -252,7 +270,7 @@ impl Session {
         // silently delete someone's unsaved work.
         if open.journal.as_ref() != Some(&recovery_path(&path)) && (open.pending_recovery || moved)
         {
-            keep_recovery(&path)?;
+            keep_recovery(&path, retain)?;
         }
         save_document(&path, &open.document, &sections(open)?)?;
         if let Some(journal) = open.journal.take() {
@@ -312,6 +330,7 @@ impl Session {
     pub fn autosave_tick(&mut self, now: Instant, interval: Duration) -> AutosaveReport {
         let mut report = AutosaveReport::default();
         let dir = self.options.recovery_dir.clone();
+        let retain = self.options.kept_recoveries;
         for (&id, open) in &mut self.documents {
             let revision = open.document.revision();
             let due = open.is_dirty()
@@ -326,7 +345,7 @@ impl Session {
             let written = sections(open).and_then(|sections| {
                 if let Some(path) = &open.path {
                     if open.pending_recovery {
-                        keep_recovery(path)?;
+                        keep_recovery(path, retain)?;
                         open.pending_recovery = false;
                     }
                     Ok(write_recovery(
@@ -373,6 +392,43 @@ impl Session {
     pub fn recoverable_unsaved(&self) -> Result<Vec<PathBuf>, SessionError> {
         let found = find_unsaved_recoveries(&self.options.recovery_dir)?;
         Ok(found.into_iter().map(|r| r.journal).collect())
+    }
+
+    /// Every journal of the file at `path`, newest first, set-aside ones
+    /// included, with their timestamps.
+    ///
+    /// # Errors
+    /// File system errors.
+    pub fn recoveries(&self, path: &Path) -> Result<Vec<Recovery>, SessionError> {
+        Ok(find_recoveries(path)?)
+    }
+
+    /// Opens one of [`Session::recoveries`] as the document at `path`,
+    /// unsaved. A set-aside journal stays until retention removes it.
+    ///
+    /// # Errors
+    /// Not a journal of this file, it cannot be read, or the file is open.
+    pub fn recover_journal(&mut self, path: &Path, journal: &Path) -> Result<Report, SessionError> {
+        let path = std::path::absolute(path)?;
+        if self.document_at(&path).is_some() {
+            return Err(failed("close the document before recovering it"));
+        }
+        let journal = std::path::absolute(journal)?;
+        let found = self
+            .recoveries(&path)?
+            .into_iter()
+            .find(|r| r.journal == journal)
+            .ok_or_else(|| failed(format!("not a journal of '{}'", path.display())))?;
+        if found.kept.is_none() {
+            return self.recover_from(found.journal, Some(path));
+        }
+        // Saving must not delete a live journal that was not looked at.
+        let pending = find_recovery(&path)?.is_some();
+        let report = self.recover_from(found.journal, Some(path))?;
+        let open = self.open_mut()?;
+        open.journal = None;
+        open.pending_recovery = pending;
+        Ok(report)
     }
 
     /// Opens the journal of the file at `path` as that document, unsaved.

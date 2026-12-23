@@ -117,3 +117,27 @@ fn v1_product() {
     // 2 axles, each with 2 wheels of 3 bolts.
     assert_eq!(loaded.document.instance_count().unwrap(), 2 + 4 + 12);
 }
+
+fn expected_points() -> Document {
+    let mut d = Document::new(DocKind::Part, "golden points");
+    let root = d.root();
+    d.transact("build", |tx| {
+        tx.add(
+            root,
+            NodeSpec::new("prim.prism", "Prism.1")
+                .with_param(
+                    "profile",
+                    Value::Points2(vec![[0.0, 0.0], [0.1 + 0.2, 0.0], [1.0 / 3.0, 8.0]]),
+                )
+                .with_param("path", Value::Points3(vec![[1.0, -2.5, 3e-7], [0.0; 3]])),
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    d
+}
+
+#[test]
+fn v2_part_points() {
+    check("v2_part_points.mfd", &expected_points());
+}

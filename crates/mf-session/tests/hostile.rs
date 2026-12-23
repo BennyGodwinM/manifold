@@ -113,3 +113,43 @@ fn golden_version_1_part_loads() {
     let volume = s.mass_of(body).unwrap().volume;
     assert!((volume - expected).abs() < 1e-6 * expected, "{volume}");
 }
+
+#[test]
+fn golden_version_2_points_loads() {
+    let mut s = session();
+    s.open(&golden().with_file_name("v2_prism_points_with_display.mfd"))
+        .unwrap();
+    assert_eq!(s.active().unwrap().mode(), Mode::Lightweight);
+    assert_eq!(s.scene().unwrap().instances.len(), 1);
+    assert_eq!(s.features().evaluation_count(), 0);
+    let prism = node(&s, "Prism.1");
+    assert!((s.mass_of(prism).unwrap().volume - 80.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_legacy_profile_is_saved_in_the_new_form() {
+    let mut s = session();
+    s.open(&golden()).unwrap();
+    let prism = node(&s, "Prism.1");
+    let profile =
+        |doc: &mf_doc::Document| doc.node(prism).unwrap().params.value("profile").cloned();
+    let points = profile(s.active().unwrap().document()).unwrap();
+    assert!(matches!(points, mf_doc::Value::Points2(_)));
+    // Upgrading is not an edit and costs no rebuild.
+    assert!(!s.active().unwrap().is_dirty());
+    assert!(s.active().unwrap().document().undo_stack_names().is_empty());
+    assert_eq!(s.features().evaluation_count(), 0);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.mfd");
+    run(
+        &mut s,
+        "doc.save_as",
+        json!({"path": path.to_str().unwrap()}),
+    );
+    let loaded = mf_doc::load_document(&path).unwrap();
+    assert_eq!(profile(&loaded.document), Some(points));
+    let mut again = session();
+    again.open(&path).unwrap();
+    assert_eq!(again.scene().unwrap().instances.len(), 6);
+    assert_eq!(again.features().evaluation_count(), 0);
+}

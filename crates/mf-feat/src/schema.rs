@@ -33,8 +33,8 @@ pub enum ValueType {
     Vector,
     /// Column-major 4x4 matrix, 16 numbers.
     Transform,
-    /// Planar polygon `[[x, y], ...]`, stored as JSON text because `mf_doc`
-    /// has no point-list value.
+    /// Planar polygon `[[x, y], ...]`, stored as [`Value::Points2`]. Older
+    /// files hold it as JSON text, which is still read.
     Profile,
 }
 
@@ -118,19 +118,27 @@ fn numbers<const N: usize>(json: &Json) -> Result<[f64; N], String> {
     Ok(out)
 }
 
-/// The polygon of a [`ValueType::Profile`] value.
+/// The polygon of a [`ValueType::Profile`] value: [`Value::Points2`], or the
+/// JSON text older files used.
 ///
 /// # Errors
 /// The value is not a well-formed list of 3 to [`MAX_PROFILE_POINTS`] points.
 pub fn profile_points(value: &Value) -> Result<Vec<[f64; 2]>, String> {
-    let Value::Text(text) = value else {
-        return Err("expected a list of points".into());
+    let points: Vec<[f64; 2]> = match value {
+        Value::Points2(points) => {
+            if points.len() > MAX_PROFILE_POINTS {
+                return Err(format!("a profile needs 3 to {MAX_PROFILE_POINTS} points"));
+            }
+            points.clone()
+        }
+        Value::Text(text) if text.len() > MAX_PROFILE_TEXT => {
+            return Err("profile is too large".into());
+        }
+        Value::Text(text) => {
+            serde_json::from_str(text).map_err(|e| format!("bad point list: {e}"))?
+        }
+        _ => return Err("expected a list of points".into()),
     };
-    if text.len() > MAX_PROFILE_TEXT {
-        return Err("profile is too large".into());
-    }
-    let points: Vec<[f64; 2]> =
-        serde_json::from_str(text).map_err(|e| format!("bad point list: {e}"))?;
     if !(3..=MAX_PROFILE_POINTS).contains(&points.len()) {
         return Err(format!("a profile needs 3 to {MAX_PROFILE_POINTS} points"));
     }
@@ -171,7 +179,7 @@ impl ParamSpec {
                     .flatten()
                     .map(numbers::<2>)
                     .collect::<Result<Vec<_>, _>>()?;
-                Value::Text(serde_json::to_string(&points).map_err(|e| e.to_string())?)
+                Value::Points2(points)
             }
         };
         self.check(&value)?;
@@ -231,6 +239,8 @@ impl ParamSpec {
             Value::Text(t) => json!(t),
             Value::Point(p) | Value::Vector(p) => json!(p),
             Value::Transform(m) => json!(m),
+            Value::Points2(p) => json!(p),
+            Value::Points3(p) => json!(p),
             Value::Ref(id) => json!(id.0),
             Value::RefList(ids) => json!(ids.iter().map(|i| i.0).collect::<Vec<_>>()),
         }
@@ -280,11 +290,11 @@ pub(crate) fn placement(kind: &str) -> ParamSpec {
     )
 }
 
-pub(crate) fn profile(kind: &str, name: &str, default: &str) -> ParamSpec {
+pub(crate) fn profile(kind: &str, name: &str, default: &[[f64; 2]]) -> ParamSpec {
     spec(
         kind,
         name,
         ValueType::Profile,
-        Value::Text(default.to_owned()),
+        Value::Points2(default.to_vec()),
     )
 }

@@ -302,7 +302,7 @@ fn migration_v0_to_v1() {
     let m = Migrations::default().with_step(0, v0_to_v1);
     let l = load_document_with(&path, &m).unwrap();
     assert_eq!(l.document.name(), "old");
-    assert_eq!(l.manifest.schema_version, 1);
+    assert_eq!(l.manifest.schema_version, CURRENT_SCHEMA_VERSION);
 }
 
 #[test]

@@ -6,17 +6,30 @@ use std::path::PathBuf;
 use mf_cmd::{Args, UserConfig};
 
 use crate::defaults::{FIRST_SECTIONS, THEMES};
+use crate::diag::CrashNotice;
+use crate::files::DialogKind;
 use crate::layout::panels::CommandPanel;
+use crate::strings::{tr, tr_args};
 use crate::tree_model::{DemoTree, TreeModel};
+use crate::viewport::demo::DemoScene;
+use crate::viewport::source::SceneSource;
+use crate::viewport::view::ViewState;
 
 /// A command waiting to be executed after the frame is drawn.
 pub type Invocation = (String, Args);
 
-pub const IDLE_PROMPT: &str = "Select an object or a command";
-
 pub struct AppState {
     pub config: UserConfig,
     pub tree: Box<dyn TreeModel>,
+    /// What the viewport shows.
+    pub scene: Box<dyn SceneSource>,
+    pub view: ViewState,
+    pub log_open: bool,
+    pub focus_search: bool,
+    /// A file dialog a command has asked for.
+    pub dialog: Option<DialogKind>,
+    /// The report of an earlier crash, until dismissed.
+    pub crash: Option<CrashNotice>,
     pub documents: Vec<String>,
     pub active_document: usize,
     pub workbench: String,
@@ -38,8 +51,18 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config: UserConfig) -> Self {
+        let scene = DemoScene::new(&config.settings, None).unwrap_or_else(|e| {
+            log::error!("{e}");
+            DemoScene::default()
+        });
         let mut state = Self {
             config,
+            scene: Box::new(scene),
+            view: ViewState::default(),
+            log_open: false,
+            focus_search: false,
+            dialog: None,
+            crash: None,
             tree: Box::new(DemoTree::new()),
             documents: Vec::new(),
             active_document: 0,
@@ -48,7 +71,7 @@ impl AppState {
                 .iter()
                 .map(|(w, s)| ((*w).to_owned(), (*s).to_owned()))
                 .collect(),
-            prompt: IDLE_PROMPT.to_owned(),
+            prompt: tr("ui.prompt.idle"),
             panel: None,
             prefs_open: false,
             help_open: false,
@@ -65,7 +88,9 @@ impl AppState {
 
     pub fn new_document(&mut self) {
         self.documents_made += 1;
-        self.documents.push(format!("Part{}", self.documents_made));
+        let number = self.documents_made.to_string();
+        self.documents
+            .push(tr_args("doc.default_name", &[("number", &number)]));
         self.active_document = self.documents.len() - 1;
     }
 

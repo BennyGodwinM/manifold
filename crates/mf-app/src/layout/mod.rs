@@ -1,6 +1,8 @@
 //! The pieces of the 3DEXPERIENCE-style window.
 
 pub mod action_bar;
+pub mod crash_dialog;
+pub mod log_viewer;
 pub mod panels;
 pub mod status;
 pub mod top_bar;

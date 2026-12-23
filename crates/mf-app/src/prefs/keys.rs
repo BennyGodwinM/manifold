@@ -4,6 +4,7 @@ use egui::{Align, Event, Key, Layout, Ui};
 
 use crate::input::shortcut_of;
 use crate::layout::Ctx;
+use crate::strings::{tr, tr_args};
 
 #[derive(Default)]
 pub struct Editor {
@@ -44,7 +45,7 @@ impl Editor {
         if key != Key::Escape {
             let text = shortcut_of(key, modifiers).to_string();
             if let Err(e) = cx.state.config.keys.bind(command, &text) {
-                cx.state.prompt = e.to_string();
+                cx.state.prompt = tr_args("ui.error.binding", &[("error", &e.to_string())]);
             }
         }
         self.waiting = None;
@@ -61,24 +62,28 @@ impl Editor {
                 continue;
             }
             let shortcut = cx.state.config.keys.shortcut(&meta.id);
-            let text = shortcut.map_or_else(|| "none".to_owned(), ToString::to_string);
+            let text = shortcut.map_or_else(|| tr("ui.prefs.no_key"), ToString::to_string);
             let clash = conflicts
                 .iter()
                 .find(|(_, ids)| ids.contains(&meta.id))
-                .map(|(_, ids)| format!("Also used by {}", ids.join(", ")));
+                .map(|(_, ids)| tr_args("ui.prefs.clash", &[("commands", &ids.join(", "))]));
             ui.horizontal(|ui| {
                 ui.set_min_height(look.s.button);
                 ui.label(&meta.label);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(look.s.margin);
-                    if ui.button("Reset").clicked() {
+                    if ui.button(tr("ui.prefs.reset")).clicked() {
                         cx.state.config.keys.reset(&meta.id);
                     }
-                    if ui.button("Clear").clicked() {
+                    if ui.button(tr("ui.prefs.clear")).clicked() {
                         cx.state.config.keys.unbind(&meta.id);
                     }
                     let waiting = self.waiting.as_deref() == Some(meta.id.as_str());
-                    let caption = if waiting { "Press keys…" } else { &text };
+                    let caption = if waiting {
+                        tr("ui.prefs.press")
+                    } else {
+                        text.clone()
+                    };
                     let mut button = egui::RichText::new(caption);
                     if clash.is_some() {
                         button = button.color(look.c.error);

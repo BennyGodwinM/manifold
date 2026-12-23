@@ -5,8 +5,8 @@
 //! * [`FeatureRegistry`] holds one [`FeatureSchema`] per kind, so a UI builds
 //!   parameter panels from data and plug-ins add kinds with
 //!   [`FeatureRegistry::register`].
-//! * [`FeatureRegistry::evaluators`] produces the `mf-doc` evaluator table for
-//!   a document tolerance.
+//! * [`FeatureRegistry::evaluators`] produces the `mf-doc` evaluator table;
+//!   evaluators see the tolerance of the document being rebuilt.
 //! * [`ShapeCache`] turns bodies into shared level-of-detail meshes keyed by
 //!   their content, which is what makes instancing work.
 //! * [`DisplayCache`] is stored in files so that a product opens without
