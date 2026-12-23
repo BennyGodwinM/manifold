@@ -9,3 +9,12 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-math = { path = "../mf-math" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+approx.workspace = true
+proptest.workspace = true
+# Exact float parsing: without it JSON round trips can move values by one ulp.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
