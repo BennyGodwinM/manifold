@@ -160,12 +160,26 @@ volumes, to 1e-8 relative.
     - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
       `crates/mf-ops/tests/blend_review.rs`).
     - Nine guide theory pages ("Coming in 0.2.0" tag).
-  - IN PROGRESS (three workers, started after the commit; their work is uncommitted):
-    (a) Hole, Fillet, Chamfer features, Pad/Pocket "up to" limits, `model.boolean_merge_faces`,
-        `param.set` refusal on formula-driven parameters (mf-feat, mf-session, mf-doc);
-    (b) Shell, Thickness, Draft kernel `mf_ops::offset`;
+  - IN PROGRESS, updated 2026-12-23 evening (all of this is UNCOMMITTED in the working folder):
+    ACCEPTED by the lead since commit faa4566:
+    (a) Hole, Fillet, Chamfer features, Pad/Pocket limits (`limit`: dimension, up_to_next,
+        up_to_last, up_to_plane), `hole.create`, `model.boolean_merge_faces` (default on),
+        `param.set` refusal + `param.clear_formula`, `Value::SubShapes` (schema still 3), golden
+        `v3_part_design.mfd`. Lead check: filleted plate + through hole + blind hole + length change
+        match hand volumes to 13 digits (`target\tmp\lead-plate.jsonl`). Limits: up_to_* refuses
+        draft / mirrored / second length; up-to-next judged by vertices.
+    (b) Shell, Thickness, Draft kernel `mf_ops::offset` (`shell`, `offset_faces`, `draft_faces`).
+        Lead review tests: `crates/mf-ops/tests/offset_review.rs`. Limits: tangent faces must move
+        together; drafted cylinders need axis parallel to pull; cones cannot be drafted.
+    STILL RUNNING (three workers):
     (c) Part Design interface: sub-element picking, feature panels, formulas in fields, Parameters
-        and Relations in the tree (mf-app, mf-render).
+        and Relations in the tree (mf-app, mf-render);
+    (d) Shell, Thickness, Draft features (mf-feat, mf-session, mf-doc);
+    (e) Rectangular and Circular Pattern, Mirror, with kernel body copies (mf-topo, mf-geom,
+        mf-ops new files, mf-feat, mf-session).
+    When all three are in: whole-workspace gate, lead scripts through the release app, commit, push,
+    check CI. Then: CI SIGSEGV fix (below), interface guide pages with screenshots (2L), panels for
+    any feature the generic panel path does not cover, stage acceptance, release 0.2.0.
   - STILL TO DO for stage 2: Shell / Thickness / Draft features; patterns (rectangular, circular) and
     Mirror; panels for the dress-up features if the generic path does not cover them; interface guide
     pages with screenshots (2L); stage acceptance = benchmark parts built by script and by hand in
