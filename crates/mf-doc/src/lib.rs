@@ -1,2 +1,56 @@
-//! mf-doc - see docs/ARCHITECTURE.md
+//! Manifold document model, independent of the geometry kernel.
+//!
+//! A [`Document`] is a specification tree of [`Node`]s carrying typed
+//! [`Param`]s. References between nodes form a dependency graph that drives
+//! incremental [rebuild](Document::rebuild). Every mutation goes through
+//! [`Document::transact`], which makes it undoable.
+//!
+//! ```
+//! use mf_doc::{DocKind, Document, NodeSpec, Value};
+//!
+//! # fn main() -> mf_doc::Result<()> {
+//! let mut doc = Document::new(DocKind::Part, "bracket");
+//! let root = doc.root();
+//! let pad = doc.transact("Pad", |tx| {
+//!     tx.add(root, NodeSpec::new("pad", "Pad.1").with_param("height", Value::Length(10.0)))
+//! })?;
+//! assert!(doc.node(pad).is_some());
+//! doc.undo();
+//! assert!(doc.node(pad).is_none());
+//! # Ok(())
+//! # }
+//! ```
+#![warn(missing_docs)]
 
+pub mod autosave;
+pub mod container;
+pub mod document;
+pub mod error;
+mod graph;
+pub mod history;
+pub mod migrations;
+pub mod node;
+pub mod product;
+pub mod rebuild;
+pub mod units;
+pub mod value;
+
+pub use autosave::{
+    Recovery, RecoveryTarget, discard_recovery, find_recovery, find_unsaved_recoveries,
+    recovery_path, write_recovery,
+};
+pub use container::{
+    Codec, Container, ContainerFile, LoadedDocument, Manifest, Section, atomic_write,
+    load_document, load_document_with, save_document,
+};
+pub use document::{DocKind, Document, Tolerance};
+pub use error::{DocError, Result};
+pub use history::{DEFAULT_UNDO_DEPTH, Transaction};
+pub use migrations::{CURRENT_SCHEMA_VERSION, Migration, Migrations};
+pub use node::{Node, NodeId, NodeSpec, NodeState, ParamMap};
+pub use product::{
+    Instance, InstanceIter, InstanceSource, SourceNode, resolve_source_path, validate_source_path,
+};
+pub use rebuild::{Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
+pub use units::{AngleUnit, LengthUnit, Units};
+pub use value::{IDENTITY, Param, Value};
