@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::sync::LazyLock;
 
 use thiserror::Error;
 
@@ -60,6 +61,33 @@ fn panel(f: &mut impl FnMut(f64) -> f64, a: f64, b: f64, order: usize) -> f64 {
         })
         .sum();
     sum * h
+}
+
+/// Full rules, mirrored from the half tables, nodes ascending.
+static RULES: LazyLock<Vec<(Vec<f64>, Vec<f64>)>> = LazyLock::new(|| {
+    TABLES
+        .iter()
+        .map(|half| {
+            let negative = half
+                .iter()
+                .rev()
+                .filter(|&&(x, _)| x != 0.0)
+                .map(|&(x, w)| (-x, w));
+            negative.chain(half.iter().copied()).unzip()
+        })
+        .collect()
+});
+
+/// Nodes (ascending) and matching weights of the `order`-point Gauss-Legendre
+/// rule on `[-1, 1]`, for callers that run a fixed-order rule themselves. On
+/// `[a, b]` use `(a + b) / 2 + (b - a) / 2 * x` and scale the weights by
+/// `(b - a) / 2`.
+pub fn gauss_legendre_rule(order: usize) -> Result<(&'static [f64], &'static [f64]), QuadError> {
+    let (nodes, weights) = order
+        .checked_sub(1)
+        .and_then(|i| RULES.get(i))
+        .ok_or(QuadError::Order(order))?;
+    Ok((nodes, weights))
 }
 
 /// `order`-point Gauss-Legendre estimate of the integral of `f` over `[a, b]`,
@@ -349,6 +377,31 @@ mod tests {
                 let v = gauss_legendre(|x| x.powi(d as i32), 0.0, 1.0, n).unwrap();
                 assert_abs_diff_eq!(v, 1.0 / (d as f64 + 1.0), epsilon = 1e-14);
             }
+        }
+    }
+
+    #[test]
+    fn public_rules_sum_and_exactness() {
+        for n in 1..=MAX_ORDER {
+            let (x, w) = gauss_legendre_rule(n).unwrap();
+            assert_eq!((x.len(), w.len()), (n, n));
+            assert!(x.windows(2).all(|p| p[0] < p[1]));
+            assert_abs_diff_eq!(w.iter().sum::<f64>(), 2.0, epsilon = 1e-14);
+            for i in 0..n {
+                assert_eq!((x[i], w[i]), (-x[n - 1 - i], w[n - 1 - i]));
+            }
+            for d in 0..2 * n {
+                let v: f64 = x.iter().zip(w).map(|(x, w)| w * x.powi(d as i32)).sum();
+                let exact = if d % 2 == 0 {
+                    2.0 / (d as f64 + 1.0)
+                } else {
+                    0.0
+                };
+                assert_abs_diff_eq!(v, exact, epsilon = 1e-14);
+            }
+        }
+        for bad in [0, MAX_ORDER + 1, usize::MAX] {
+            assert_eq!(gauss_legendre_rule(bad), Err(QuadError::Order(bad)));
         }
     }
 

@@ -40,6 +40,7 @@
 mod body;
 mod builder;
 mod check;
+mod check_loops;
 mod entity;
 mod error;
 mod ids;

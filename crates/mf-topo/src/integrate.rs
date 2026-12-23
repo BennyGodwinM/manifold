@@ -9,7 +9,7 @@
 use std::sync::OnceLock;
 
 use mf_geom::{ParamCurve, ParamSurface, Surface, SurfaceDerivs};
-use mf_math::quad::gauss_legendre;
+use mf_math::quad::gauss_legendre_rule;
 use mf_math::{DVec2, Interval};
 
 use crate::body::{Body, periods};
@@ -28,33 +28,20 @@ const CROSS_SAMPLES: usize = 16;
 /// Widest parameter rectangle accepted, in periods.
 const MAX_PERIODS: f64 = 3.0;
 /// Relative accuracy used to find the sign and size of shell volumes.
-const SHELL_ACCURACY: f64 = 1e-8;
+pub(crate) const SHELL_ACCURACY: f64 = 1e-8;
 
-/// Gauss-Legendre nodes and weights on `[-1, 1]`, recovered from `mf_math`.
+/// Gauss-Legendre nodes and weights on `[-1, 1]`, innermost pair first (the
+/// summation order of [`mf_math::quad::gauss_legendre`]).
 struct Rule(Vec<(f64, f64)>);
 
 impl Rule {
     fn new(order: usize) -> Rule {
-        let mut nodes = Vec::new();
-        // The orders used here are tabulated, so neither call can fail.
-        let _ = gauss_legendre(
-            |x| {
-                nodes.push(x);
-                0.0
-            },
-            -1.0,
-            1.0,
-            order,
-        );
-        Rule(
-            nodes
-                .iter()
-                .map(|&n| {
-                    let w = gauss_legendre(|x| f64::from(u8::from(x == n)), -1.0, 1.0, order);
-                    (n, w.unwrap_or(0.0))
-                })
-                .collect(),
-        )
+        // The orders used here are tabulated, so the call cannot fail.
+        let mut pairs: Vec<(f64, f64)> = gauss_legendre_rule(order)
+            .map(|(x, w)| x.iter().copied().zip(w.iter().copied()).collect())
+            .unwrap_or_default();
+        pairs.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()).then(a.0.total_cmp(&b.0)));
+        Rule(pairs)
     }
 
     fn apply<const N: usize>(
@@ -283,7 +270,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recovered_rules_integrate_polynomials_exactly() {
+    fn rules_integrate_polynomials_exactly() {
         for rule in [inner_rule(), outer_rule()] {
             let [a, b] = rule.apply(0.0, 2.0, &mut |x| [1.0, x.powi(7)]);
             assert!((a - 2.0).abs() < 1e-14 && (b - 32.0).abs() < 1e-12);

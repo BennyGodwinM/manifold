@@ -1,6 +1,7 @@
 use crate::error::RenderError;
 
-/// A device without any window, on whatever adapter exists, software included.
+/// A device without any window. A hardware adapter is preferred; a software one
+/// is used only when there is no other.
 pub fn headless_device() -> Result<(wgpu::Device, wgpu::Queue), RenderError> {
     headless_device_with_info().map(|(device, queue, _)| (device, queue))
 }
@@ -15,9 +16,21 @@ pub fn headless_device_with_info()
             power_preference: wgpu::PowerPreference::HighPerformance,
             ..Default::default()
         };
-        let adapter = match instance.request_adapter(&options).await {
-            Ok(adapter) => adapter,
-            Err(_) => {
+        let preferred = instance.request_adapter(&options).await.ok();
+        // The driver's own choice can be a software one while another backend
+        // offers hardware, so look through all of them before settling.
+        let hardware = match preferred {
+            Some(adapter) if is_hardware(&adapter) => Some(adapter),
+            other => instance
+                .enumerate_adapters(wgpu::Backends::all())
+                .await
+                .into_iter()
+                .find(is_hardware)
+                .or(other),
+        };
+        let adapter = match hardware {
+            Some(adapter) => adapter,
+            None => {
                 options.force_fallback_adapter = true;
                 instance
                     .request_adapter(&options)
@@ -34,4 +47,8 @@ pub fn headless_device_with_info()
             .await?;
         Ok((device, queue, adapter.get_info()))
     })
+}
+
+fn is_hardware(adapter: &wgpu::Adapter) -> bool {
+    adapter.get_info().device_type != wgpu::DeviceType::Cpu
 }

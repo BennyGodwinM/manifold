@@ -1,5 +1,9 @@
 //! Closed real intervals.
 
+use serde::de::Error as _;
+use serde::ser::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::tol::Tol;
 
 /// Closed interval `[lo, hi]`. It is empty when `lo > hi`.
@@ -112,6 +116,31 @@ impl Interval {
     }
 }
 
+/// Serialised as `null` when empty, otherwise as `[lo, hi]`, so that the empty
+/// interval survives formats without infinities (JSON). A non-empty interval
+/// with a bound that is not finite is an error both ways.
+impl Serialize for Interval {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.is_empty() {
+            None::<[f64; 2]>.serialize(serializer)
+        } else if self.lo.is_finite() && self.hi.is_finite() {
+            Some([self.lo, self.hi]).serialize(serializer)
+        } else {
+            Err(S::Error::custom("interval bounds are not finite"))
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Interval {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Option::<[f64; 2]>::deserialize(deserializer)? {
+            None => Ok(Self::EMPTY),
+            Some([lo, hi]) if lo.is_finite() && hi.is_finite() && lo <= hi => Ok(Self { lo, hi }),
+            Some([lo, hi]) => Err(D::Error::custom(format!("invalid interval [{lo}, {hi}]"))),
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -151,6 +180,47 @@ mod tests {
         assert_eq!(a.intersect(&b), Interval::new(1.0, 2.0));
         assert_eq!(a.union(&b), Interval::new(0.0, 3.0));
         assert!(a.intersect(&Interval::new(5.0, 6.0)).is_empty());
+    }
+
+    #[test]
+    fn serde_round_trip() {
+        for i in [
+            Interval::EMPTY,
+            Interval::new(-1.5, 2.0),
+            Interval::new(0.0, 0.0),
+            Interval::new(f64::MIN, f64::MAX),
+        ] {
+            let text = serde_json::to_string(&i).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Interval>(&text).unwrap(),
+                i,
+                "{text}"
+            );
+        }
+        assert_eq!(serde_json::to_string(&Interval::EMPTY).unwrap(), "null");
+    }
+
+    #[test]
+    fn serde_refuses_hostile_values() {
+        for text in [
+            "[2,1]",
+            "[1]",
+            "[1,2,3]",
+            "[null,1]",
+            "[1e999,2]",
+            "[NaN,1]",
+            "[-Infinity,Infinity]",
+            "{}",
+            "7",
+            "\"x\"",
+            "[",
+        ] {
+            assert!(serde_json::from_str::<Interval>(text).is_err(), "{text}");
+        }
+        for (lo, hi) in [(0.0, f64::INFINITY), (f64::NAN, 1.0)] {
+            let i = Interval { lo, hi };
+            assert!(serde_json::to_string(&i).is_err(), "{i:?}");
+        }
     }
 
     #[test]

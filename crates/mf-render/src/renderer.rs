@@ -17,6 +17,7 @@ use crate::scene::{Instance, Scene, ShapeId};
 use crate::settings::{Background, RenderSettings};
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+const GAMMA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const PICK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
 
@@ -93,6 +94,7 @@ struct Targets {
     size: [u32; 2],
     color: wgpu::Texture,
     color_view: wgpu::TextureView,
+    gamma_view: wgpu::TextureView,
     msaa_view: Option<wgpu::TextureView>,
     depth_view: wgpu::TextureView,
     pick: wgpu::Texture,
@@ -209,6 +211,13 @@ impl Renderer {
     /// The colour target.
     pub fn color_view(&self) -> &wgpu::TextureView {
         &self.targets.color_view
+    }
+
+    /// The colour target read without sRGB decoding (`Rgba8Unorm`), for
+    /// compositors such as egui that blend in gamma space. Stale after
+    /// [`Renderer::resize`], like [`Renderer::color_view`].
+    pub fn gamma_view(&self) -> &wgpu::TextureView {
+        &self.targets.gamma_view
     }
 
     /// Statistics of the last frame.
@@ -791,7 +800,7 @@ fn begin_pass<'a>(
 fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> Targets {
     let max = device.limits().max_texture_dimension_2d;
     let size = [size[0].clamp(1, max), size[1].clamp(1, max)];
-    let texture = |label, format, samples, usage| {
+    let texture = |label, format, samples, usage, view_formats: &[wgpu::TextureFormat]| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
@@ -804,7 +813,7 @@ fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> T
             dimension: wgpu::TextureDimension::D2,
             format,
             usage,
-            view_formats: &[],
+            view_formats,
         })
     };
     let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
@@ -814,12 +823,14 @@ fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> T
         COLOR_FORMAT,
         1,
         attachment | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+        &[GAMMA_FORMAT],
     );
     let pick = texture(
         "mf-render pick",
         PICK_FORMAT,
         1,
         attachment | wgpu::TextureUsages::COPY_SRC,
+        &[],
     );
     let msaa_view = (sample_count > 1).then(|| {
         view(&texture(
@@ -827,6 +838,7 @@ fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> T
             COLOR_FORMAT,
             sample_count,
             attachment,
+            &[],
         ))
     });
     Targets {
@@ -838,6 +850,7 @@ fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> T
             DEPTH_FORMAT,
             sample_count,
             attachment,
+            &[],
         )),
         pick_view: view(&pick),
         pick_depth_view: view(&texture(
@@ -845,7 +858,12 @@ fn create_targets(device: &wgpu::Device, size: [u32; 2], sample_count: u32) -> T
             DEPTH_FORMAT,
             1,
             attachment,
+            &[],
         )),
+        gamma_view: color.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(GAMMA_FORMAT),
+            ..Default::default()
+        }),
         color,
         pick,
     }

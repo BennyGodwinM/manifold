@@ -1,4 +1,6 @@
-//! Headless GPU tests. They skip only when the machine has no adapter at all.
+//! Headless GPU tests. They skip when the machine has no adapter at all, or
+//! when the environment variable `MF_GPU_TESTS` is `off` (for machines whose
+//! driver crashes the process, which no test can catch).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[path = "../examples/shared/boxes.rs"]
@@ -14,6 +16,10 @@ const W: u32 = 200;
 const H: u32 = 160;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    if std::env::var_os("MF_GPU_TESTS").is_some_and(|v| v.eq_ignore_ascii_case("off")) {
+        println!("SKIPPED GPU test: MF_GPU_TESTS=off");
+        return None;
+    }
     match mf_render::headless_device_with_info() {
         Ok((device, queue, info)) => {
             println!(

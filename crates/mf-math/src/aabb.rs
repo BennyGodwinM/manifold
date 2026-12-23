@@ -4,6 +4,9 @@
 //! are ignored when growing a box.
 
 use glam::{DMat4, DVec2, DVec3};
+use serde::de::Error as _;
+use serde::ser::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 macro_rules! aabb {
     ($(#[$doc:meta])* $name:ident, $vec:ident) => {
@@ -109,6 +112,34 @@ macro_rules! aabb {
                 if r.is_empty() { Self::EMPTY } else { r }
             }
         }
+
+        /// Serialised as `null` when empty, otherwise as `[min, max]`. A
+        /// non-empty box with a corner that is not finite is an error both ways.
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                if self.is_empty() && !self.min.is_nan() && !self.max.is_nan() {
+                    None::<[$vec; 2]>.serialize(serializer)
+                } else if self.min.is_finite() && self.max.is_finite() {
+                    Some([self.min, self.max]).serialize(serializer)
+                } else {
+                    Err(S::Error::custom("box corners are not finite"))
+                }
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                match Option::<[$vec; 2]>::deserialize(deserializer)? {
+                    None => Ok(Self::EMPTY),
+                    Some([min, max])
+                        if min.is_finite() && max.is_finite() && min.cmple(max).all() =>
+                    {
+                        Ok(Self { min, max })
+                    }
+                    Some(_) => Err(D::Error::custom("invalid bounding box")),
+                }
+            }
+        }
     };
 }
 
@@ -180,6 +211,31 @@ mod tests {
         assert!(!a.intersects(&b.inflate(-0.1)));
         assert_eq!(a.union(&b).max, DVec2::splat(2.0));
         assert!(a.inflate(-1.0).is_empty());
+    }
+
+    #[test]
+    fn serde_round_trip_and_refusals() {
+        let b = Aabb3::from_points([DVec3::ZERO, DVec3::ONE]);
+        for b in [b, Aabb3::EMPTY] {
+            let text = serde_json::to_string(&b).unwrap();
+            assert_eq!(serde_json::from_str::<Aabb3>(&text).unwrap(), b);
+        }
+        let flat = Aabb2::from_points([DVec2::ONE]);
+        let text = serde_json::to_string(&flat).unwrap();
+        assert_eq!(serde_json::from_str::<Aabb2>(&text).unwrap(), flat);
+        for text in [
+            "[[1,0],[0,1]]",
+            "[[0,0]]",
+            "[[0,0],[1e999,1]]",
+            "[[0,0],[null,1]]",
+        ] {
+            assert!(serde_json::from_str::<Aabb2>(text).is_err(), "{text}");
+        }
+        let open = Aabb2 {
+            min: DVec2::ZERO,
+            max: DVec2::INFINITY,
+        };
+        assert!(serde_json::to_string(&open).is_err());
     }
 
     #[test]

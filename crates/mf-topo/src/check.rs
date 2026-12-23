@@ -2,13 +2,15 @@
 
 use std::fmt;
 
-use mf_geom::{ParamCurve, ParamSurface, Surface};
-use mf_math::{Aabb3, DVec2, Interval, Tol};
+use mf_geom::{Curve2, ParamCurve, ParamSurface, Surface};
+use mf_math::{Aabb3, DVec2, DVec3, Interval, Tol};
 
 use crate::body::Body;
+use crate::check_loops::{LoopFault, face_loops, split_vertices};
 use crate::entity::{BodyKind, Coedge, Face};
+use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
-use crate::integrate::{bounded, shell_volume};
+use crate::integrate::{SHELL_ACCURACY, bounded, integrate_face};
 
 /// Samples per pcurve when comparing it with its edge.
 const SAMPLES: usize = 8;
@@ -48,6 +50,14 @@ pub enum DefectKind {
     Empty,
     /// Geometry could not be integrated.
     Integration,
+    /// An inner loop does not lie inside its face's outer loop.
+    InnerLoopOutside,
+    /// Two loops of one face cross or touch away from a shared vertex.
+    LoopCrossing,
+    /// A loop crosses or touches itself away from a shared vertex.
+    LoopSelfIntersection,
+    /// The faces round a vertex of a solid do not form a single fan.
+    NonManifoldVertex,
 }
 
 /// One broken rule.
@@ -206,6 +216,41 @@ impl Checker<'_> {
         }
         for (rank, &l) in face.loops.iter().enumerate() {
             self.loop_(face, l, rank);
+        }
+        self.placement(face, (u, v));
+    }
+
+    /// How the loops of a face lie in parameter space.
+    fn placement(&mut self, face: &Face, bounds: (Interval, Interval)) {
+        for fault in face_loops(self.body, face, bounds, self.tol.linear) {
+            let (id, kind, reason) = match fault {
+                LoopFault::SelfIntersection(l, x) => (
+                    l,
+                    DefectKind::LoopSelfIntersection,
+                    format!("loop meets itself at ({}, {})", x.x, x.y),
+                ),
+                LoopFault::Crossing(l, other, x) => (
+                    l,
+                    DefectKind::LoopCrossing,
+                    format!("loop meets loop {other} at ({}, {})", x.x, x.y),
+                ),
+                LoopFault::Outside(l) => (
+                    l,
+                    DefectKind::InnerLoopOutside,
+                    "inner loop is not inside the outer loop".to_owned(),
+                ),
+            };
+            self.add(Entity::Loop(id), kind, reason);
+        }
+    }
+
+    fn vertices(&mut self) {
+        for (v, fans) in split_vertices(self.body) {
+            self.add(
+                Entity::Vertex(v),
+                DefectKind::NonManifoldVertex,
+                format!("faces form {fans} separate fans round the vertex"),
+            );
         }
     }
 
@@ -379,7 +424,7 @@ impl Checker<'_> {
         for &(s, b) in &boxes {
             let at = Entity::Shell(s);
             let void = body.data.shells[s.index()].void;
-            match shell_volume(body, s) {
+            match signed_volume(body, s) {
                 Err(e) => self.add(at, DefectKind::Integration, e.to_string()),
                 Ok(v) if (void && v < 0.0) || (!void && v > 0.0) => {}
                 Ok(v) => self.add(
@@ -402,6 +447,63 @@ impl Checker<'_> {
             }
         }
     }
+}
+
+/// [`shell_volume`], with flat straight-sided faces done in closed form: only
+/// the sign matters here, and quadrature would dominate the whole check.
+fn signed_volume(body: &Body, shell: ShellId) -> Result<f64, TopoError> {
+    let b = body.bounding_box();
+    let centre = b.center();
+    let size = b.diagonal().length().max(f64::MIN_POSITIVE);
+    let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+    let mut volume = 0.0;
+    for &f in body.faces_of_shell(shell) {
+        let flux = match flat_flux(body, f, centre) {
+            Some(flux) => flux,
+            None => {
+                let [flux] = integrate_face(
+                    body,
+                    f,
+                    SHELL_ACCURACY.max(noise),
+                    [size * size * size],
+                    &|d| [(d.p - centre).dot(d.du.cross(d.dv)) / 3.0],
+                )?;
+                flux
+            }
+        };
+        let reversed = body.face(f).is_some_and(|f| f.reversed);
+        volume += if reversed { -flux } else { flux };
+    }
+    Ok(volume)
+}
+
+/// The same flux for a plane bounded by straight pcurves, where the integrand
+/// is constant and the area is a polygon's. `None` for any other face.
+fn flat_flux(body: &Body, id: FaceId, centre: DVec3) -> Option<f64> {
+    let face = body.face(id)?;
+    let Surface::Plane(_) = face.surface else {
+        return None;
+    };
+    let origin = face.surface.derivs(0.0, 0.0);
+    let height = (origin.p - centre).dot(origin.du.cross(origin.dv));
+    // Twice the signed area, about the first point to stay well conditioned.
+    let mut twice = 0.0;
+    let mut base = None;
+    for &l in &face.loops {
+        for c in body.coedges_of_loop(l) {
+            let c = body.coedge(c)?;
+            if !matches!(c.pcurve, Curve2::Line(_)) {
+                return None;
+            }
+            let a = c.pcurve.eval(c.pcurve_range.lo);
+            let z = c.pcurve.eval(c.pcurve_range.hi);
+            let base = *base.get_or_insert(a);
+            twice += (a - base).perp_dot(z - base);
+        }
+    }
+    // Loops of a reversed face run clockwise in parameter space.
+    let sense = if face.reversed { -1.0 } else { 1.0 };
+    Some(sense * height * twice / 6.0)
 }
 
 fn shell_box(body: &Body, s: ShellId) -> Aabb3 {
@@ -462,6 +564,7 @@ impl Body {
         }
         c.shells();
         if self.kind() == BodyKind::Solid {
+            c.vertices();
             // Volumes mean nothing unless the boundary itself is sound.
             if c.out.is_empty() {
                 c.orientation();

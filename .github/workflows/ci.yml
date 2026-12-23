@@ -40,6 +40,11 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+        env:
+          # The ubuntu runner's software Vulkan driver segfaults in the mf-render
+          # GPU tests, which no test can catch, so they are skipped there only.
+          # They still run on windows-latest.
+          MF_GPU_TESTS: ${{ matrix.os == 'ubuntu-latest' && 'off' || 'on' }}
 
   deny:
     name: deny (licences, advisories, bans, sources)
