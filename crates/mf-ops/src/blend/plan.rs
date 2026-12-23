@@ -24,6 +24,8 @@ pub(crate) struct EndCurve {
 #[derive(Clone, Copy)]
 pub(crate) struct End {
     pub curve: usize,
+    /// The second part of the end curve, where a face divides it.
+    pub more: Option<usize>,
     /// Points where the two trim lines stop.
     pub points: [usize; 2],
 }

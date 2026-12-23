@@ -228,7 +228,11 @@ fn a_missing_generating_feature_is_named_and_comes_back_clean() {
     volume(&mut p.s, whole(4.0), "pad restored");
 
     // Deleting it leaves the consumers, which say so; the file still loads.
-    let r = run(&mut p.s, "feature.delete", json!({ "node": p.pad }));
+    let r = run(
+        &mut p.s,
+        "feature.delete",
+        json!({ "node": p.pad, "dependents": "keep" }),
+    );
     let gone = format!("feature #{} was deleted", p.pad);
     assert!(
         r.errors.iter().any(|e| e.message.contains(&gone)),

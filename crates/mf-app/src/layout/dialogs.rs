@@ -21,8 +21,13 @@ const LISTED: usize = 12;
 pub enum Confirm {
     /// Close a document with unsaved changes.
     Close(DocId),
-    /// Delete nodes together with what depends on them.
+    /// Delete nodes together with everything below them.
     Delete(Vec<NodeId>),
+    /// Delete nodes that others use: with those, or without them.
+    DeleteDependents {
+        nodes: Vec<NodeId>,
+        dependents: Vec<NodeId>,
+    },
 }
 
 /// Unsaved work found in a recovery journal.
@@ -86,12 +91,34 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
     recovery(ctx, cx);
 }
 
+fn list(ui: &mut egui::Ui, cx: &Ctx, nodes: &[NodeId]) {
+    for node in nodes.iter().take(LISTED) {
+        let name = doc::node_name(&cx.state.session, *node);
+        ui.label(format!("• {name}"));
+    }
+    if let Some(more) = nodes.len().checked_sub(LISTED).filter(|&n| n > 0) {
+        let count = more.to_string();
+        ui.label(tr_args("ui.confirm.more", &[("count", &count)]));
+    }
+}
+
+/// The button a deletion question starts on, by the user's setting.
+fn delete_default(cx: &Ctx) -> &'static str {
+    match cx.state.config.settings.get_str("edit.delete_default") {
+        Some("delete") => "app.confirm_delete",
+        Some("keep") => "app.confirm_delete_keep",
+        _ => "app.confirm_cancel",
+    }
+}
+
 fn confirm(ctx: &egui::Context, cx: &mut Ctx) {
     let Some(question) = cx.state.confirm.clone() else {
         return;
     };
     let look = *cx.look;
     let mut answer = None;
+    // Cancel is the choice that loses nothing.
+    let mut start = "app.confirm_cancel";
     let modal = Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
         ui.set_width(look.s.dialog_width);
         let buttons: &[(&str, &str)] = match &question {
@@ -112,16 +139,19 @@ fn confirm(ctx: &egui::Context, cx: &mut Ctx) {
             }
             Confirm::Delete(nodes) => {
                 ui.label(tr("ui.confirm.delete"));
-                for node in nodes.iter().take(LISTED) {
-                    let name = doc::node_name(&cx.state.session, *node);
-                    ui.label(format!("• {name}"));
-                }
-                if let Some(more) = nodes.len().checked_sub(LISTED).filter(|&n| n > 0) {
-                    let count = more.to_string();
-                    ui.label(tr_args("ui.confirm.more", &[("count", &count)]));
-                }
+                list(ui, cx, nodes);
                 &[
                     ("ui.delete", "app.confirm_delete"),
+                    ("ui.cancel", "app.confirm_cancel"),
+                ]
+            }
+            Confirm::DeleteDependents { dependents, .. } => {
+                ui.label(tr("ui.confirm.delete_dependents"));
+                list(ui, cx, dependents);
+                start = delete_default(cx);
+                &[
+                    ("ui.delete", "app.confirm_delete"),
+                    ("ui.delete_keep", "app.confirm_delete_keep"),
                     ("ui.cancel", "app.confirm_cancel"),
                 ]
             }
@@ -130,8 +160,7 @@ fn confirm(ctx: &egui::Context, cx: &mut Ctx) {
         ui.horizontal(|ui| {
             for &(label, command) in buttons {
                 let button = ui.button(tr(label));
-                // Cancel is the choice that loses nothing.
-                if command == "app.confirm_cancel" {
+                if command == start {
                     cx.state.focus.initial(Overlay::Confirm, &button);
                 }
                 if button.clicked() {

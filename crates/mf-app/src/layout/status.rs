@@ -4,22 +4,28 @@ use egui::{Align, Layout, Ui};
 use mf_session::Mode;
 
 use super::Ctx;
-use crate::pick::Filter;
+use crate::pick::{self, Filter};
 use crate::strings::{tr, tr_args};
 
 /// The selection filter, as buttons; drawn right to left.
 fn filter(ui: &mut Ui, cx: &mut Ctx) {
     let words = ["features", "vertices", "edges", "faces"];
+    let parts_only = pick::sub_elements_unavailable(cx.state);
     for ((setting, command), word) in Filter::KEYS.into_iter().rev().zip(words) {
         let on = cx.state.flag(setting);
+        let usable = !(parts_only && Filter::is_sub_element(setting));
         let text = tr(&format!("pick.filter.{word}"));
-        let button = ui.add(egui::Button::selectable(on, text.clone()).small());
+        let button = ui.add_enabled(usable, egui::Button::selectable(on, text.clone()).small());
         crate::a11y::node::button(&button, &text);
         crate::a11y::node::edit(&button, |n| n.set_toggled(on.into()));
-        cx.state
-            .focus
-            .region(crate::a11y::Region::Viewport, button.id);
-        let button = button.on_hover_text(tr(&format!("cmd.{command}.tooltip")));
+        if usable {
+            cx.state
+                .focus
+                .region(crate::a11y::Region::Viewport, button.id);
+        }
+        let button = button
+            .on_hover_text(tr(&format!("cmd.{command}.tooltip")))
+            .on_disabled_hover_text(tr("pick.filter.products"));
         if button.clicked() {
             cx.invoke(command);
         }

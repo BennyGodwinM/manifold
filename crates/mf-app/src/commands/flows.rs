@@ -2,7 +2,6 @@
 //! confirmation when called without arguments, and follows up on success.
 //! With arguments it is the session command and nothing else.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use mf_cmd::Args;
@@ -39,7 +38,7 @@ pub fn session(s: &mut AppState, id: &str, args: &Args) -> Result<(), String> {
         "feature.delete" if !has("node") && s.tree.chosen.is_some() => {
             super::knowledge::delete_chosen(s)
         }
-        "feature.delete" if !has("node") => delete_selected(s),
+        "feature.delete" if !has("node") => delete_selected(s, text_arg(args, "dependents")),
         "feature.rename" if !has("node") && s.tree.chosen.is_some() => {
             match s.tree.chosen.and_then(|id| s.tree.item(id)).cloned() {
                 Some(crate::knowledge::Item::Parameter(name)) => {
@@ -221,72 +220,56 @@ fn toggle_selected(s: &mut AppState, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The selected nodes, and everything that would be left referring to them.
-fn doomed(s: &AppState) -> (Vec<NodeId>, bool) {
-    let Some(open) = s.session.active() else {
-        return (Vec::new(), false);
-    };
+/// Deletes the selection. What others use is asked about first.
+fn delete_selected(s: &mut AppState, choice: Option<&str>) -> Result<(), String> {
+    let open = s
+        .session
+        .active()
+        .ok_or_else(|| tr("ui.error.select_first"))?;
     let doc = open.document();
-    let mut nodes: Vec<NodeId> = open
+    let nodes: Vec<NodeId> = open
         .selection()
         .iter()
         .copied()
         .filter(|&n| n != doc.root())
         .collect();
-    let mut seen = BTreeSet::new();
-    let mut stack = nodes.clone();
-    let mut needed = false;
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let Some(node) = doc.node(id) else { continue };
-        needed |= !node.children.is_empty();
-        stack.extend(node.children.iter().copied());
-        for user in doc.dependents_of(id) {
-            let refers = doc.node(user).is_some_and(|u| {
-                u.params.iter().any(|(name, p)| {
-                    // A body's in-work object is moved on, not a use.
-                    !(name == mf_doc::IN_WORK && doc.is_sequence(user))
-                        && p.value.refs().contains(&id)
-                })
-            });
-            if refers {
-                needed = true;
-                nodes.push(user);
-                stack.push(user);
-            }
-        }
-    }
-    nodes.sort_unstable();
-    nodes.dedup();
-    (nodes, needed)
-}
-
-fn delete_selected(s: &mut AppState) -> Result<(), String> {
-    let (nodes, needed) = doomed(s);
     if nodes.is_empty() {
         return Err(tr("ui.error.select_first"));
     }
-    if needed && s.interactive {
-        s.confirm = Some(Confirm::Delete(nodes));
-        return Ok(());
-    }
-    delete(s, &nodes)
-}
-
-/// Removes these nodes as one step.
-pub fn delete(s: &mut AppState, nodes: &[NodeId]) -> Result<(), String> {
-    match nodes {
-        [node] => run(s, "feature.delete", &one("node", node.0)),
-        _ => {
-            let ids: Vec<u64> = nodes.iter().map(|n| n.0).collect();
-            run(s, "feature.delete_many", &one("nodes", ids))
+    let parts = nodes
+        .iter()
+        .any(|&n| doc.node(n).is_some_and(|n| !n.children.is_empty()));
+    if choice.is_none() && s.interactive {
+        let dependents = s
+            .session
+            .dependents_of_nodes(&nodes)
+            .map_err(|e| e.to_string())?;
+        if !dependents.is_empty() {
+            s.confirm = Some(Confirm::DeleteDependents { nodes, dependents });
+            return Ok(());
+        }
+        if parts {
+            s.confirm = Some(Confirm::Delete(nodes));
+            return Ok(());
         }
     }
-    .map(drop)
+    delete(s, &nodes, choice)
 }
 
+/// Removes these nodes as one step; `dependents` as the commands take it.
+pub fn delete(s: &mut AppState, nodes: &[NodeId], dependents: Option<&str>) -> Result<(), String> {
+    let (id, mut args) = match nodes {
+        [node] => ("feature.delete", one("node", node.0)),
+        _ => {
+            let ids: Vec<u64> = nodes.iter().map(|n| n.0).collect();
+            ("feature.delete_many", one("nodes", ids))
+        }
+    };
+    if let Some(choice) = dependents {
+        args.insert("dependents".to_owned(), Value::from(choice));
+    }
+    run(s, id, &args).map(drop)
+}
 /// Asks for a part file to place; the product must have a folder to be
 /// relative to.
 fn component(s: &mut AppState) -> Result<(), String> {

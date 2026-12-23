@@ -263,11 +263,30 @@ fn confirmations(r: &mut Registry) -> Result<(), CommandError> {
             "Delete the listed nodes",
             "delete",
         ),
-        |s, _| {
-            let Some(Confirm::Delete(nodes)) = s.confirm.take() else {
-                return Ok(());
-            };
-            flows::delete(s, &nodes).map_err(failed)
+        |s, _| match s.confirm.take() {
+            Some(Confirm::Delete(nodes)) => flows::delete(s, &nodes, None).map_err(failed),
+            Some(Confirm::DeleteDependents { nodes, .. }) => {
+                flows::delete(s, &nodes, Some("delete")).map_err(failed)
+            }
+            _ => Ok(()),
+        },
+    )?;
+    add(
+        r,
+        (
+            "app.confirm_delete_keep",
+            "Keep Dependents",
+            "Delete only what is selected; what uses it stays and reports what is missing",
+            "delete",
+        ),
+        |s, _| match s.confirm.take() {
+            Some(Confirm::DeleteDependents { nodes, .. }) => {
+                flows::delete(s, &nodes, Some("keep")).map_err(failed)
+            }
+            other => {
+                s.confirm = other;
+                Ok(())
+            }
         },
     )?;
     add(

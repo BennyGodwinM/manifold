@@ -135,6 +135,9 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
     ];
     for ((setting, id), (label, tooltip)) in Filter::KEYS.into_iter().zip(labels) {
         add(r, (id, label, tooltip, "feature"), move |s, _| {
+            if Filter::is_sub_element(setting) && pick::sub_elements_unavailable(s) {
+                return Err(failed(tr("pick.filter.products")));
+            }
             s.picks.cycle = None;
             s.picks.hover = None;
             set_flag(s, setting)

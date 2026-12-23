@@ -212,16 +212,6 @@ impl Session {
         Ok(self.report())
     }
 
-    /// Removes a node with everything below it.
-    ///
-    /// # Errors
-    /// The root, an unknown node, or a node that others use.
-    pub fn delete(&mut self, node: NodeId) -> Result<Report, SessionError> {
-        get(&self.open_ref()?.document, node)?;
-        self.apply("delete", None, true, |tx, _| tx.remove(node))?;
-        Ok(self.report())
-    }
-
     /// Switches a feature off or on.
     ///
     /// # Errors

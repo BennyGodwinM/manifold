@@ -176,6 +176,11 @@ const ENGLISH: &[(&str, &str)] = &[
         "Other items depend on the selection. These will be deleted:",
     ),
     ("ui.confirm.more", "and {count} more"),
+    (
+        "ui.confirm.delete_dependents",
+        "These use what you are deleting. Delete them too, or keep them with missing references?",
+    ),
+    ("ui.delete_keep", "Keep Dependents"),
     ("ui.recovery.title", "Recover unsaved work"),
     (
         "ui.recovery.intro",

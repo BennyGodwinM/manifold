@@ -160,54 +160,49 @@ volumes, to 1e-8 relative.
     - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
       `crates/mf-ops/tests/blend_review.rs`).
     - Nine guide theory pages ("Coming in 0.2.0" tag).
-  - IN PROGRESS, updated 2026-12-23 night. Everything since commit faa4566 is UNCOMMITTED in the
-    working folder (local safety copy: `refs/backup/stage2-snapshot-3`, taken mid-way).
-    ACCEPTED by the lead (own scripts in the release app match hand volumes; pictures viewed):
-    (a) Hole, Edge Fillet, Chamfer features; Pad/Pocket limits; `hole.create`;
-        `model.boolean_merge_faces`; `param.set` refusal + `param.clear_formula`.
-    (b) Shell, Thickness, Draft: kernel `mf_ops::offset` and features (`part.shell`,
-        `part.thickness`, `part.draft`).
-    (c) Rectangular / Circular Pattern, Mirror (`part.rect_pattern`, `part.circ_pattern`,
-        `part.mirror`); `Origin.instance` in names; `Body::mirrored`.
-    (d) Part Design interface: sub-element picking (ray cast on cached tessellation), schema-driven
-        panels with `shown_when`, formulas in fields, Parameters and Relations in the tree.
-    (e) Kernel hardening: seams healed across mirror / pattern instances
-        (`BooleanOptions::merge_instances`), instance markers kept by blends and shells, unique
-        shell wall names, Steinmetz intersect and union. Still declined (ignored tests say why):
-        Steinmetz subtract by default, union / intersect of equal crossed holes.
-    (f) Acceptance suite `crates/mf-session/tests/acceptance_*.rs` (six parts, scripts in
-        `tests/acceptance/`), all volumes equal hand values; six findings in
-        `tests/acceptance_findings.rs` (ignored tests state the correct behaviour).
-    (g) Guide: six how-to pages + 45 program-made pictures (`docs/guide/sketcher.html`,
-        `part-design-first-part.html`, `part-design-features.html`, `selection.html`,
-        `parameters-and-formulas.html`, `history.html`); picture tests in
-        `crates/mf-app/src/app/tests/sketch/design/pictures.rs` (ignored by default).
-    (h) Linux CI crash: cause = five mf-app tests each creating a wgpu device in parallel on the
-        software renderer, ignoring `MF_GPU_TESTS`. Fix = one shared locked device per test
-        process, never torn down; ubuntu job now `MF_GPU_TESTS=require`; new manual workflow
-        `stress.yml`. UNPROVEN until run on Linux: after the push run
-        `gh workflow run stress.yml -f iterations=30`. Fallback if it still crashes: GPU tests off
-        on ubuntu for both crates (honoured by mf-app), recorded as a limitation.
-    STILL RUNNING (three workers):
-    - kernel: acceptance findings 1, 2, 5 (rounded-corner pocket, pocket flush with a corner,
-      chamfers consuming a face) and stray edge-splitting vertices after booleans;
-    - features: findings 3 (hole point + construction line), 4 (offset plane drivable by formula),
-      6 (references resolve by generating feature in the consumer's incoming solid, so
-      suppressing an intermediate feature does not break later references; old stored
-      references must keep working);
-    - interface: twelve findings from guide writing (edge picking priority, duplicate commands in
-      search, keyboard focus rules, Enter = OK, sketch keyboard selection, origin snapping
-      constraint, stale selection pre-filling panels, toasts over panels, readable reference
-      messages, label wrapping, Mass Properties with a plane selected) + Circular Pattern panel test.
-    NEXT, in order: (1) when the three are in: un-ignore fixed finding tests, whole-workspace gate
-    (`cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-    `cargo test --workspace --no-fail-fast`), re-run lead scripts `target\tmp\lead-*.jsonl` (they
-    can be recreated from the acceptance scripts if `target` was cleaned), commit, push, check CI,
-    run the stress workflow. (2) Re-measure the acceptance timings on a quiet machine (one
-    enclosure edit took 2.17 s under load, 0.84 s alone; budget 2 s). (3) Tidy: modules over 400
-    lines (`edit.rs`, `document.rs`, `container.rs`, `schema.rs` and any newer), ambiguous-reference
-    test. (4) Enterprise-bar table row by row for stage 2, a hand-driven session in the real
-    window, then version `0.2.0`, dated changelog, tag `v0.2.0`, check the published release.
+  - STATE 2026-12-24. Stage 2 is functionally complete and committed; 0.2.0 is NOT released because
+    the stage 2 audit found three Enterprise-bar rows not met. Full audit:
+    `docs/audits/stage2-audit.md` (copied from the auditor's report); audit tests
+    `crates/mf-session/tests/audit_*.rs` (ignored ones carry "AUDIT n").
+    Committed since faa4566 (CI green on Windows and Linux; `stress.yml` 30 of 30 on Linux, so the
+    Linux GPU-test crash is fixed: shared locked device per test process, `MF_GPU_TESTS=require`):
+    Hole, Edge Fillet, Chamfer, Draft, Shell, Thickness, Rectangular / Circular Pattern, Mirror,
+    offset planes, Pad / Pocket limits; Part Design panels (schema-driven, `shown_when`),
+    sub-element picking by mouse and keyboard, formulas in fields, Parameters / Relations in the
+    tree; references resolve by generating feature in the consumer's incoming solid; delete with
+    dependents (`dependents: refuse | delete | keep`); ambiguous-reference errors; acceptance suite
+    (six parts, eight findings all fixed and un-ignored); guide how-to pages with 44 program-made
+    pictures; modules split under 400 lines (one icon table left at 415).
+    Kernel limits still declined, each with an ignored test: Steinmetz subtract by default,
+    union / intersection of equal crossed holes, fillet corner on a cylinder seam (4 edges at a
+    vertex), full-round fillets, overlapping chamfers.
+  - RELEASE BLOCKERS for 0.2.0 (from the audit; each row must become "met"):
+    1. Performance. Cost per feature grows with the whole solid: 200-feature part = 0.78 s per
+       feature at the end, change at the start 35 s, UNDO 22 s (undo recomputes instead of
+       restoring), 30 x 30 hole pattern 5.1 s. One-command-per-instance insert is quadratic
+       (9,520 instances 240 s). No stage 2 budgets recorded. Fix: local booleans with a face
+       bounding-box tree (cost proportional to touched faces), evaluation cache so undo / redo /
+       unchanged inputs never recompute, incremental display rebuild, O(1) amortised instance
+       insert; then record budgets in this file and keep `audit_perf` as the measurement.
+       Target budgets (lead's proposal): feature edit at the end of a 200-feature part under
+       100 ms, at the start under 2 s, undo / redo under 50 ms, 30 x 30 pattern under 1 s,
+       10,000 instances inserted by script under 10 s.
+    2. Hostile input. Huge sizes hang (flange Height 1e6 mm: over 400 s; cylinder radius 1e9:
+       5.7 s) because sampling / tessellation use a fixed absolute step; sketch scaling can push
+       coordinates past the limit (area 5e55). Fix: chord tolerance relative to size with caps, a
+       settable modelling range enforced with node errors, coordinate validation after every
+       sketch op and on load.
+    3. Honest status. README, `docs/index.html`, `docs/quality.html` still describe stage 1;
+       one false sentence in `docs/guide/sketcher.html` about the origin.
+    4. Nothing hard-wired. About 370 literal user-facing messages in mf-expr, mf-sketch, mf-ops,
+       mf-feat and literal tolerances in mf-ops (audit appendices A and B). Fix: error codes with
+       arguments rendered through the string table; tolerances from `Tol` / option structs.
+    Should fix with them: panel macro that clears a formula does not replay (AUDIT 3); unknown
+    fields in a schema-3 tree are dropped silently; accessibility walk test covers only stage 1
+    controls; `feature.reorder` and `part.define_in_work` missing from the scripting page.
+  - THEN: a hand-driven session in the real window (never done yet for stage 2), re-run the audit
+    rows that were not met, version `0.2.0`, dated changelog, tag `v0.2.0`, check the published
+    release, update `docs/quality.html` with the stage 2 results.
   - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
     (not pushed; can be deleted now that the work is on `main`).
 - FIRST JOBS FOR SESSION 2, in order:

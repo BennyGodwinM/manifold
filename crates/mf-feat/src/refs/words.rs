@@ -24,7 +24,7 @@ pub(crate) const STRINGS: [(&str, &str); 17] = [
     ("ref.lost", "{what} no longer exists"),
     (
         "ref.ambiguous",
-        "{what} is ambiguous: {count} candidates are about as near",
+        "ambiguous reference: {what} matches {count} candidates about equally well: {candidates}",
     ),
     (
         "ref.reattached",
@@ -120,8 +120,31 @@ pub fn words(name: &SubShapeName, feature: &dyn Fn(NodeId) -> Option<String>) ->
     }
 }
 
+/// Most candidates an ambiguous reference names.
+const NAMED_CANDIDATES: usize = 6;
+
+/// The message for a reference that several sub-shapes answer to.
+pub(super) fn ambiguous(what: &str, candidates: &[SubShapeName]) -> String {
+    let mut list: Vec<String> = candidates
+        .iter()
+        .take(NAMED_CANDIDATES)
+        .map(|c| words(c, &|_| None))
+        .collect();
+    if candidates.len() > NAMED_CANDIDATES {
+        list.push("\u{2026}".to_owned());
+    }
+    text(
+        "ref.ambiguous",
+        &[
+            ("what", what),
+            ("count", &candidates.len().to_string()),
+            ("candidates", &list.join("; ")),
+        ],
+    )
+}
+
 /// Puts feature names in the place of the numbers of a message.
-pub(crate) fn named(message: &str, feature: &dyn Fn(NodeId) -> Option<String>) -> String {
+pub fn named(message: &str, feature: &dyn Fn(NodeId) -> Option<String>) -> String {
     // The text before the number, in the language of the message.
     let stem = text("ref.feature", &[("number", "")]);
     let mut out = String::new();

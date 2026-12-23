@@ -47,9 +47,14 @@ impl Ends<'_> {
         }
         let arc = self.section_arc(s, t)?;
         let curve = self.plan.curve(arc, points[0], points[1]);
-        self.plan.ends[s][k] = Some(End { curve, points });
+        self.plan.ends[s][k] = Some(End {
+            curve,
+            more: None,
+            points,
+        });
         self.plan.ends[g][kg] = Some(End {
             curve,
+            more: None,
             points: [points[map[0]], points[map[1]]],
         });
         Ok(())
@@ -95,10 +100,18 @@ impl Ends<'_> {
         let curve = self.plan.curve(arc, pa, pb);
         let mut points = [pa; 2];
         points[1 - i] = pb;
-        self.plan.ends[s][k] = Some(End { curve, points });
+        self.plan.ends[s][k] = Some(End {
+            curve,
+            more: None,
+            points,
+        });
         let mut points = [pa; 2];
         points[1 - j] = pb;
-        self.plan.ends[g][kg] = Some(End { curve, points });
+        self.plan.ends[g][kg] = Some(End {
+            curve,
+            more: None,
+            points,
+        });
         Ok(())
     }
 
@@ -184,6 +197,7 @@ impl Ends<'_> {
             curves[m] = self.plan.curve(arc, points[0], points[1]);
             self.plan.ends[members[m]][ends[m]] = Some(End {
                 curve: curves[m],
+                more: None,
                 points,
             });
         }

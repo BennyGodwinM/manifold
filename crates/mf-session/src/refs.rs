@@ -95,8 +95,9 @@ fn one(doc: &Document, home: NodeId, spec: &ParamSpec, value: &Json) -> Result<J
         let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(node) else {
             return Err(bad(format!("'{}' has no solid", target.name)));
         };
+        let called = |id| doc.node(id).map(|n| n.name.clone());
         let point = refs::pick_point(body, &name, &tol)
-            .map_err(|e| bad(format!("on '{}' {e}", target.name)))?;
+            .map_err(|e| bad(format!("on '{}' {}", target.name, refs::named(&e, &called))))?;
         full.insert("point".to_owned(), json!(point));
     }
     if let Some(maker) = generator(doc, home, &name, &tol).filter(|&m| m != node) {

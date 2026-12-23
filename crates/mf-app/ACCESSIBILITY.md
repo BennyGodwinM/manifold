@@ -56,13 +56,14 @@ fixed.
 | File browser entries | ListBoxOption | file or folder name | selected | One group: Up/Down/Home/End; Enter opens |
 | File browser Open/Save, Cancel | Button | string table | - | Tab; Escape cancels |
 | Overwrite, delete, unsaved-changes questions | Button | string table | - | Initial focus on Cancel or Keep; Tab is trapped |
+| Delete with dependents: Delete All, Keep Dependents, Cancel (the dependents listed above them) | Button | string table | - | Initial focus by the setting `edit.delete_default` (Cancel unless changed); Tab is trapped; Enter; Escape cancels |
 | Recovery dialog | Button | string table | - | Initial focus on Recover |
 | Notifications | live region; Close button | message; string table | - | Announced; Tab to close |
 | Status bar selection count and prompt | live region | string table | - | Announced |
 | Viewport | Image | string table `ui.viewport.name` | value "N selected", description of its keys | F6 or Tab; arrows rotate, +/- zoom, Home fits |
 | Axis triad | Button x, y, z | string table `ui.triad.hint` | - | Tab after the viewport; Enter |
 | Scroll bars | ScrollBar | string table | - | Pointer; lists follow the focused control |
-| Selection filter (status bar): Faces, Edges, Vertices, Features | Button | string table | selected | Tab; Enter; Alt+1 to Alt+4 |
+| Selection filter (status bar): Faces, Edges, Vertices, Features | Button | string table | selected; in a product Faces, Edges and Vertices are disabled, with a tooltip saying why | Tab; Enter; Alt+1 to Alt+4 (the first three are refused in a product) |
 | Panel reference field (profile, support, faces, edges, axis, direction, features, limiting face, neutral element) | Button | parameter label and what it holds | selected (takes the next pick) | Tab; then arrows to a tree row and Enter, or pick in the view (`]`, Enter) |
 | Panel reference Remove, New sketch | Button | string table, with the item | - | Tab; Space |
 | Panel axis sketch line | ComboBox | string table `panel.axis.name` | value | Space, Tab, Enter |

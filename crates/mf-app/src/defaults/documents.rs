@@ -101,6 +101,14 @@ pub fn define(s: &mut Settings) -> Result<(), SettingError> {
     for &(id, label, default, min, max) in PLANES {
         s.define(SettingDef::float(id, "3-D view", label, default, min, max))?;
     }
+    // Which answer the deletion question starts on; `refuse` is Cancel.
+    s.define(SettingDef::choice(
+        "edit.delete_default",
+        "Interface",
+        "Deleting what others use starts on",
+        "refuse",
+        &["refuse", "delete", "keep"],
+    ))?;
     s.define(SettingDef::bool(
         "view.plane_tint_solids",
         "3-D view",

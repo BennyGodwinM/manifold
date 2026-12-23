@@ -6,6 +6,7 @@ mod gpu_support;
 
 mod access;
 mod closing;
+mod dependents;
 mod documents;
 mod sketch;
 mod tree;

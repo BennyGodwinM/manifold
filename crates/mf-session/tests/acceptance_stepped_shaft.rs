@@ -164,7 +164,6 @@ fn corner_material(p: P, r: f64) -> f64 {
 }
 
 #[test]
-#[ignore = "FINDING 7: fillet of slot corners that end on a cylinder leaves the loop open"]
 fn stepped_shaft_fillets_the_keyseat_corners() {
     let mut part = built();
     let slot = part.made[4];

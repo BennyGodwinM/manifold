@@ -21,6 +21,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ("pick.filter.vertices", "Vertices"),
     ("pick.filter.features", "Features"),
     (
+        "pick.filter.products",
+        "Picking faces, edges and vertices in products comes with the Assembly workbench",
+    ),
+    (
         "panel.error.own_element",
         "That element is made by this feature; pick one of the solid before it",
     ),

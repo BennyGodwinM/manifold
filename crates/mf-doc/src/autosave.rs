@@ -139,14 +139,29 @@ fn kept_number(name: &str, journal: &str) -> Option<u32> {
         .flatten()
 }
 
-/// Newest first; of two with one timestamp, the higher number is newer.
+/// Newest first. File times are coarse, so two journals can share one: then
+/// the live journal (not set aside) is the newer, since a journal is set
+/// aside before the next one is written, and of two set-aside journals the
+/// higher number is the newer.
 fn newest_first(found: &mut [Recovery]) {
     found.sort_by(|a, b| {
         b.modified
             .cmp(&a.modified)
-            .then(b.kept.cmp(&a.kept))
+            .then_with(|| newer_number_first(a.kept, b.kept))
             .then_with(|| a.journal.cmp(&b.journal))
     });
+}
+
+/// Orders two journals of one timestamp: live before set aside, then the
+/// higher set-aside number first.
+fn newer_number_first(a: Option<u32>, b: Option<u32>) -> std::cmp::Ordering {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    match (a, b) {
+        (None, None) => Equal,
+        (None, Some(_)) => Less,
+        (Some(_), None) => Greater,
+        (Some(a), Some(b)) => b.cmp(&a),
+    }
 }
 
 /// The set-aside journals of `document_path`, newest first.
@@ -277,5 +292,35 @@ pub fn discard_recovery(document_path: &Path) -> Result<()> {
     match fs::remove_file(journal) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(name: &str, kept: Option<u32>, modified: SystemTime) -> Recovery {
+        Recovery {
+            journal: PathBuf::from(name),
+            modified,
+            kept,
+        }
+    }
+
+    /// File times are coarse: journals written within one clock tick share a
+    /// timestamp, and the live journal must still be listed first.
+    #[test]
+    fn journals_of_one_timestamp_list_the_live_one_first() {
+        let tick = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+        let earlier = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(999);
+        let mut found = vec![
+            at("kept11", Some(11), tick),
+            at("old", Some(3), earlier),
+            at("kept12", Some(12), tick),
+            at("live", None, tick),
+        ];
+        newest_first(&mut found);
+        let order: Vec<Option<u32>> = found.iter().map(|r| r.kept).collect();
+        assert_eq!(order, [None, Some(12), Some(11), Some(3)]);
     }
 }

@@ -44,6 +44,14 @@ impl Harness {
             .unwrap_or_else(|| panic!("no node {name}"))
     }
 
+    pub(super) fn focused_name(&self) -> String {
+        self.focused()
+    }
+
+    pub(super) fn named_node_disabled(&self, name: &str) -> bool {
+        self.named_node(name).is_disabled()
+    }
+
     fn tap(&mut self, key: Key) {
         self.key(key, Modifiers::NONE);
     }

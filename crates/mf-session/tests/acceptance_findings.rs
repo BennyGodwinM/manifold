@@ -99,7 +99,6 @@ fn chamfers_that_would_overlap_are_refused_with_the_amount() {
 /// square-minus-quarter-circle stands sqrt(R^2 - y^2) - floor; with
 /// d = r (1 - sin u) from the side wall the width there is r (1 - cos u).
 #[test]
-#[ignore = "FINDING 7: fillet of slot corners that end on a cylinder leaves the loop open"]
 fn fillet_of_slot_corners_on_a_cylinder() {
     let (big, a, floor, kl, r) = (17.5_f64, 4.0_f64, 13.5, 22.0, 2.0_f64);
     let f = |u: f64| {
@@ -125,7 +124,6 @@ fn fillet_of_slot_corners_on_a_cylinder() {
 }
 
 #[test]
-#[ignore = "FINDING 8: root fillet of a rib flush with the plate's sides: several faces close the edge"]
 fn fillet_of_a_flush_rib_root() {
     let want = 4_400.0 + (1.0 - PI / 4.0) * 20.0;
     volume("f8_fillet_of_a_flush_rib_root.jsonl", want);

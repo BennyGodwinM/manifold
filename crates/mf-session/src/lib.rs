@@ -24,6 +24,7 @@
 
 mod args;
 mod commands;
+mod dependents;
 mod display;
 mod document;
 mod edit;
@@ -50,6 +51,7 @@ mod stress;
 mod tree;
 
 pub use commands::{CommandFn, SessionCommand, command_registry, command_table};
+pub use dependents::Dependents;
 pub use document::{DocId, Mode, OpenDocument};
 pub use error::SessionError;
 pub use files::AutosaveReport;

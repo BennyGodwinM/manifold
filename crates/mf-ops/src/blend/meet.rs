@@ -5,7 +5,7 @@ use std::f64::consts::{PI, TAU};
 use mf_geom::{
     Curve3, ParamCurve, ParamSurface, Surface, curve_curve_3d, curve_surface, surface_surface,
 };
-use mf_math::{DVec3, Frame, Interval};
+use mf_math::{DVec3, Frame, Interval, Tol};
 
 use super::Cx;
 use super::strip::Strip;
@@ -45,7 +45,7 @@ pub(crate) fn rail_surface(
         .ok_or_else(|| "a trim line never reaches the neighbouring face".to_owned())
 }
 
-fn curves(
+pub(super) fn curves(
     cx: &Cx,
     a: (&Curve3, Interval),
     b: (&Curve3, Interval),
@@ -72,6 +72,44 @@ pub(crate) fn rail_rail(
     )
 }
 
+/// How much closer than the body's tolerance an end curve is computed.
+const FINE: f64 = 0.1;
+
+/// Angle searched beyond the ends of an end curve.
+const MARGIN: f64 = 0.6;
+
+/// The part of a surface's parameters round the points `near`, the last of
+/// which is in the middle of the others.
+fn around(surface: &Surface, near: [DVec3; 3], tol: &Tol) -> (Interval, Interval) {
+    let uv = near.map(|p| {
+        let r = surface.closest_point(p, tol);
+        [r.u, r.v]
+    });
+    let chord = near[0].distance(near[1]);
+    let domain = surface.domain();
+    let window = |k: usize, domain: Interval, period: Option<f64>| {
+        let middle = uv[2][k];
+        let turned = uv.map(|p| {
+            let x = p[k];
+            period.map_or(x, |t| x + ((middle - x) / t).round() * t)
+        });
+        let lo = turned.into_iter().fold(middle, f64::min);
+        let hi = turned.into_iter().fold(middle, f64::max);
+        match period {
+            // Short of a full turn, so that a closed curve stays cut open.
+            Some(t) => {
+                let m = MARGIN.min((0.5 * (t - (hi - lo)) - MARGIN / 4.0).max(0.0));
+                Interval::new(lo - m, hi + m)
+            }
+            None => Interval::new((lo - chord).max(domain.lo), (hi + chord).min(domain.hi)),
+        }
+    };
+    (
+        window(0, domain.0, surface.period_u()),
+        window(1, domain.1, surface.period_v()),
+    )
+}
+
 /// An arc of an intersection from `a` to `b`: curve, range, and whether the
 /// range starts at `a`.
 pub(crate) struct Arc {
@@ -90,15 +128,31 @@ pub(crate) fn surface_arc(
     b: DVec3,
     hint: DVec3,
 ) -> Result<Arc, String> {
-    let found = surface_surface(
-        first,
-        first.domain(),
-        second,
-        second.domain(),
-        cx.tol,
-        &cx.opts.solve,
-    )
-    .map_err(|e| e.to_string())?;
+    // The ends of the arc must lie on the trim lines closer than the body's
+    // tolerance, or the loops round them do not close in parameter space.
+    let fine = Tol {
+        linear: FINE * cx.tol.linear,
+        ..*cx.tol
+    };
+    let meet = |p: (Interval, Interval), q: (Interval, Interval)| {
+        surface_surface(first, p, second, q, &fine, &cx.opts.solve)
+    };
+    let found = match meet(first.domain(), second.domain()) {
+        // An arc of a closed curve with no period cannot be taken across the
+        // curve's start, so such a curve is clipped round the arc instead.
+        Ok(f)
+            if f.curves
+                .iter()
+                .all(|c| !c.closed || c.curve.period().is_some()) =>
+        {
+            f
+        }
+        _ => meet(
+            around(first, [a, b, hint], cx.tol),
+            around(second, [a, b, hint], cx.tol),
+        )
+        .map_err(|e| e.to_string())?,
+    };
     let mut best: Option<(f64, Arc)> = None;
     for c in &found.curves {
         let (Some(ta), Some(tb)) = (c.curve.param_of(a, cx.tol), c.curve.param_of(b, cx.tol))

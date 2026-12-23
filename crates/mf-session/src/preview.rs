@@ -130,18 +130,4 @@ impl Session {
         })?;
         Ok(self.report())
     }
-
-    /// Removes several nodes, with everything below them, as one undo step.
-    /// References among the removed nodes do not block.
-    ///
-    /// # Errors
-    /// The root, an unknown node, or a node that a remaining node uses.
-    pub fn delete_many(&mut self, nodes: &[NodeId]) -> Result<Report, SessionError> {
-        let doc = &self.open_ref()?.document;
-        for &node in nodes {
-            doc.get(node)?;
-        }
-        self.apply("delete", None, true, |tx, _| tx.remove_many(nodes))?;
-        Ok(self.report())
-    }
 }

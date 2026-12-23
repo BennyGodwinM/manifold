@@ -25,8 +25,8 @@ use mf_topo::{Body, FaceId, NameIndex, Resolution, SubShapeId, SubShapeName};
 mod origin;
 mod words;
 
-pub(crate) use words::{STRINGS, named};
-pub use words::{face_role, words};
+pub(crate) use words::STRINGS;
+pub use words::{face_role, named, words};
 
 pub use crate::reference_json::parse_reference;
 use crate::registry::FeatureOutput;
@@ -219,14 +219,30 @@ impl<'a> Resolver<'a> {
             [(d0, best), (d1, _), ..] if d0 * self.margin < *d1 && d1 - d0 > self.tol.linear => {
                 Ok(*best)
             }
-            _ => Err(broken(
-                "ref.ambiguous",
-                &name,
-                &r.name,
-                &[("count", &found.len().to_string())],
-            )),
+            _ => {
+                let ids: Vec<SubShapeId> = found.iter().map(|(_, f)| f.id).collect();
+                let message = words::ambiguous(&describe(&name), &names_of(&self.names, &ids));
+                log::warn!("{message}: {}", r.name);
+                Err(message)
+            }
         }
     }
+}
+
+/// The names of sub-shapes, in name order.
+fn names_of(index: &NameIndex, ids: &[SubShapeId]) -> Vec<SubShapeName> {
+    let mut names: Vec<SubShapeName> = ids
+        .iter()
+        .filter_map(|&id| match id {
+            SubShapeId::Face(f) => index.name_of_face(f).map(|&n| SubShapeName::Face(n)),
+            SubShapeId::Edge(e) => index.name_of_edge(e).map(|n| SubShapeName::Edge(n.clone())),
+            SubShapeId::Vertex(v) => index
+                .name_of_vertex(v)
+                .map(|n| SubShapeName::Vertex(n.clone())),
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 /// Finds a referenced sub-shape on `body`: the solid before the feature that
@@ -338,8 +354,14 @@ pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
 /// The body has no sub-shape of this name.
 pub fn pick_point(body: &Body, name: &SubShapeName, tol: &Tol) -> Result<[f64; 3], String> {
     let missing = || format!("{} does not exist", describe(name));
-    let Resolution::Exact(id) = NameIndex::new(body, tol).resolve(name) else {
-        return Err(missing());
+    let index = NameIndex::new(body, tol);
+    let id = match index.resolve(name) {
+        Resolution::Exact(id) => id,
+        // Without a point nothing singles one piece out.
+        Resolution::Moved(ids) if ids.len() > 1 => {
+            return Err(words::ambiguous(&describe(name), &names_of(&index, &ids)));
+        }
+        _ => return Err(missing()),
     };
     let mesh = tessellate(body, &TessOptions::default()).map_err(|e| e.to_string())?;
     let at = |v: [f32; 3]| DVec3::new(v[0].into(), v[1].into(), v[2].into());

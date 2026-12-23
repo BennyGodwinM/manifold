@@ -79,6 +79,11 @@ impl Filter {
         ("select.filter.features", "pick.filter_features"),
     ];
 
+    /// Whether a filter setting is one of faces, edges or vertices.
+    pub fn is_sub_element(setting: &str) -> bool {
+        Self::KEYS[..3].iter().any(|k| k.0 == setting)
+    }
+
     pub fn of(state: &AppState) -> Self {
         let on = |i: usize| state.flag(Self::KEYS[i].0);
         Self {
@@ -88,6 +93,13 @@ impl Filter {
             features: on(3),
         }
     }
+}
+
+/// Faces, edges and vertices are picked in parts only: in a product a click
+/// takes the instance.
+pub fn sub_elements_unavailable(state: &AppState) -> bool {
+    let open = state.session.active();
+    open.is_some_and(|d| d.document().kind() == mf_doc::DocKind::Product)
 }
 
 #[derive(Default)]

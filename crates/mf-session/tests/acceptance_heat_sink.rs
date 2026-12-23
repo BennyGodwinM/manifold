@@ -118,7 +118,6 @@ fn heat_sink_save_reopen() {
 /// Fillets in every fin root: 20 fins have 38 roots (the two outer faces are
 /// flush with the base), each adds (1 - pi/4) r^2 w.
 #[test]
-#[ignore = "FINDING 8: root fillet of a rib flush with the plate's sides: several faces close the edge"]
 fn heat_sink_fillets_every_fin_root() {
     let mut part = built();
     let p = P0;

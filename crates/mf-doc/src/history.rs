@@ -177,6 +177,21 @@ impl Transaction<'_> {
     /// # Errors
     /// As [`Transaction::remove`]; nothing is removed on error.
     pub fn remove_many(&mut self, ids: &[NodeId]) -> Result<()> {
+        self.remove_subtrees(ids, false)
+    }
+
+    /// Removes subtrees although nodes outside them reference them. Those
+    /// keep their references, which now lead nowhere, and are rebuilt, so
+    /// that their evaluators can report what is missing. Formulas that name
+    /// a removed node still block.
+    ///
+    /// # Errors
+    /// The root or an unknown node; nothing is removed on error.
+    pub fn remove_keeping(&mut self, ids: &[NodeId]) -> Result<()> {
+        self.remove_subtrees(ids, true)
+    }
+
+    fn remove_subtrees(&mut self, ids: &[NodeId], keep_users: bool) -> Result<()> {
         // Collect the subtrees in pre-order without recursion.
         let mut doomed = HashSet::new();
         let mut order = Vec::new();
@@ -226,7 +241,7 @@ impl Transaction<'_> {
                     })
                 })
                 .collect();
-            if !users.is_empty() {
+            if !keep_users && !users.is_empty() {
                 return Err(DocError::HasDependents {
                     node: x,
                     dependents: users,

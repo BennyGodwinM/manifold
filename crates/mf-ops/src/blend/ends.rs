@@ -201,7 +201,11 @@ impl Ends<'_> {
         self.valence(v, 1 + seams)?;
         let arc = self.section_arc(s, t)?;
         let curve = self.plan.curve(arc, points[0], points[1]);
-        self.plan.ends[s] = [Some(End { curve, points }); 2];
+        self.plan.ends[s] = [Some(End {
+            curve,
+            more: None,
+            points,
+        }); 2];
         Ok(())
     }
 
@@ -263,13 +267,19 @@ impl Ends<'_> {
             )));
         }
         let end = self.other_face(beside[0], faces[0])?;
-        if self.other_face(beside[1], faces[1])? != end || faces.contains(&end) {
+        let second = self.other_face(beside[1], faces[1])?;
+        if faces.contains(&end) || faces.contains(&second) {
             return Err(self.cx.unsupported(format!(
                 "several faces close edge {} at vertex {v}",
                 self.strips[s].edge
             )));
         }
-        self.valence(v, 3)?;
+        let divider = if end == second {
+            self.valence(v, 3)?;
+            None
+        } else {
+            Some(self.divider(s, v, beside, [end, second])?)
+        };
         for &n in &beside {
             self.refuse_continuation(s, n, v)?;
         }
@@ -308,9 +318,18 @@ impl Ends<'_> {
             surface_arc(self.cx, &strip.surface, &surface, hits[0], hits[1], hint)
                 .map_err(|e| self.fail(s, e))?
         };
-        let curve = self.plan.curve(arc, points[0], points[1]);
-        self.plan.ends[s][k] = Some(End { curve, points });
-        self.plan.trims.push((end, v, curve));
+        let end = if let Some(divider) = divider {
+            self.run_out(s, v, [end, second], points, arc, divider)?
+        } else {
+            let curve = self.plan.curve(arc, points[0], points[1]);
+            self.plan.trims.push((end, v, curve));
+            End {
+                curve,
+                more: None,
+                points,
+            }
+        };
+        self.plan.ends[s][k] = Some(end);
         Ok(())
     }
 
