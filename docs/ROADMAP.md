@@ -141,8 +141,17 @@ volumes, to 1e-8 relative.
     answer is Moved (to do in the sub-shape reference package).
   - 2E extrude and revolve: `mf_ops::sweep` (done). Draft only for lines and arcs.
   - 2I formula language: `mf-expr` (done; not yet wired into `mf-doc`).
-  - Next: formulas and user parameters in `mf-doc` (wire in `mf-expr`), 2G dress-up (Hole, Fillet,
-    Chamfer, Draft, Shell), 2H patterns and mirror, 2J Sketcher UI, 2K Part Design UI, 2L guide.
+  - Sketch node, `sketch.create` / `sketch.edit` / `sketch.measure`, sub-shape references with hints,
+    Pad / Pocket / Shaft / Groove: done and checked by the lead (pad on a pad's top face follows a
+    dimension change; volumes match to 13 digits after a solver refinement pass was added in
+    `mf-sketch/src/solver/lm.rs`). Open: the ambiguous-reference error has no test.
+  - In progress (three workers): 2F booleans; formulas and user parameters (`param.*`,
+    `feature.set_formula`, `relations.list`); Sketcher interface part 1 (enter/exit, drawing tools,
+    snapping, selection, drag).
+  - Next: Sketcher interface part 2 (interactive constraints and dimensions, trim / corner / offset
+    tools), switch `combine` to booleans, 2G dress-up (Hole, Fillet, Chamfer, Draft, Shell), 2H
+    patterns and mirror, 2K Part Design UI (panels for Pad etc., face and edge picking, parameters
+    and relations in the tree), 2L guide, tidy modules over 400 lines.
   - Uncommitted stage 2 work is large (about 35,000 lines). A local safety copy is kept under the git
     ref `refs/backup/stage2-snapshot-1` (not pushed). Commit to `main` only when no worker is mid-edit
     and the whole-workspace gate passes.
