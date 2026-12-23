@@ -1589,6 +1589,14 @@ dependencies = [
 [[package]]
 name = "mf-ops"
 version = "0.1.0"
+dependencies = [
+ "mf-geom",
+ "mf-math",
+ "mf-topo",
+ "proptest",
+ "serde_json",
+ "thiserror 2.0.22",
+]
 
 [[package]]
 name = "mf-render"
@@ -1611,6 +1619,14 @@ version = "0.1.0"
 [[package]]
 name = "mf-topo"
 version = "0.1.0"
+dependencies = [
+ "mf-geom",
+ "mf-math",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.22",
+]
 
 [[package]]
 name = "miniz_oxide"

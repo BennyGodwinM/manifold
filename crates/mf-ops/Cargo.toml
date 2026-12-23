@@ -9,3 +9,11 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-math = { path = "../mf-math" }
+mf-geom = { path = "../mf-geom" }
+mf-topo = { path = "../mf-topo" }
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
