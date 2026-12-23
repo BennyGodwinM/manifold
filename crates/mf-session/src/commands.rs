@@ -178,12 +178,17 @@ fn mass(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
 }
 
 fn stress(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
-    let a = Reader::new("debug.stress_product", a, &["shapes", "instances"])?;
+    let a = Reader::new(
+        "debug.stress_product",
+        a,
+        &["shapes", "instances", "detail"],
+    )?;
     let count = |name, default: u64| -> Result<usize, SessionError> {
         let n = a.count(name)?.unwrap_or(default);
         usize::try_from(n).map_err(|_| a.bad(name, "is too large"))
     };
-    s.stress_product(count("shapes", 100)?, count("instances", 10_000)?)
+    let detail = u32::try_from(count("detail", 1)?).map_err(|_| a.bad("detail", "is too large"))?;
+    s.stress_product_detailed(count("shapes", 100)?, count("instances", 10_000)?, detail)
 }
 
 /// Every command of a session, in menu order.

@@ -19,6 +19,8 @@ Usage: manifold [options]
   --demo-stress <n>     build a product of n instances
   --view <name>         front, back, left, right, top, bottom or iso
   --shot <file.png>     draw the window, save a picture of it and exit
+  --bench <file.json>   time full frames with the view turning, save and exit
+  --stress-detail <n>   finer shapes in --demo-stress (1 to 64)
   --size <W>x<H>        window size
   --theme oled|light    theme for this run only
   --config <dir>        settings folder
@@ -45,6 +47,8 @@ pub struct Options {
     pub script: Option<PathBuf>,
     pub run: Vec<Step>,
     pub shot: Option<PathBuf>,
+    pub bench: Option<PathBuf>,
+    pub stress_detail: Option<u32>,
     pub size: Option<(f32, f32)>,
     pub theme: Option<String>,
     pub config: Option<PathBuf>,
@@ -90,7 +94,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, CliError
                 continue;
             }
             "--open" | "--script" | "--run" | "--shot" | "--size" | "--theme" | "--config"
-            | "--demo-stress" | "--view" => {}
+            | "--demo-stress" | "--view" | "--bench" | "--stress-detail" => {}
             _ => return Err(CliError::Unknown(option)),
         }
         let value = args
@@ -110,6 +114,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, CliError
             "--demo-stress" => {
                 let count = value.parse().ok().filter(|n| *n > 0);
                 out.demo_stress = Some(count.ok_or_else(bad)?);
+            }
+            "--bench" => out.bench = Some(value.clone().into()),
+            "--stress-detail" => {
+                let detail = value.parse().ok().filter(|n| (1..=64).contains(n));
+                out.stress_detail = Some(detail.ok_or_else(bad)?);
             }
             "--view" => out.view = Some(parse_view(&value).ok_or_else(bad)?),
             _ => match value.as_str() {
@@ -167,6 +176,8 @@ mod tests {
         assert_eq!(o.view, Some(StandardView::Top));
         assert!(o.batch && o.script == Some("m.jsonl".into()));
         assert!(run("--demo").unwrap().demo);
+        let o = run("--stress-detail 8 --bench b.json").unwrap();
+        assert_eq!((o.stress_detail, o.bench), (Some(8), Some("b.json".into())));
         let o = run(r#"--run feature.insert:{"kind":"prim.block","params":{"dx":2}}"#).unwrap();
         assert_eq!(o.run[0].id, "feature.insert");
         assert_eq!(o.run[0].args["params"]["dx"], 2);
@@ -178,6 +189,10 @@ mod tests {
         assert!(matches!(run("--theme pink"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--view up"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--demo-stress 0"), Err(CliError::Bad { .. })));
+        assert!(matches!(
+            run("--stress-detail 0"),
+            Err(CliError::Bad { .. })
+        ));
         assert!(matches!(run("--run a:{"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--shot"), Err(CliError::Missing(_))));
         assert!(matches!(run("--nope"), Err(CliError::Unknown(_))));

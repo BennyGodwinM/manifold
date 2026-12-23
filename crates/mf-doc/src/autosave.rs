@@ -13,6 +13,7 @@
 use crate::container::{Section, write_document};
 use crate::document::Document;
 use crate::error::Result;
+use crate::owner::journal_owner_alive;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -58,7 +59,8 @@ pub fn recovery_path(document_path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn unsaved_path(folder: &Path, key: &str) -> PathBuf {
+/// The journal path of a never-saved document in `folder`.
+pub fn unsaved_recovery_path(folder: &Path, key: &str) -> PathBuf {
     let safe: String = key
         .chars()
         .map(|c| {
@@ -85,7 +87,7 @@ pub fn write_recovery(
         RecoveryTarget::Saved(p) => recovery_path(p),
         RecoveryTarget::Unsaved { folder, key } => {
             fs::create_dir_all(folder)?;
-            unsaved_path(folder, key)
+            unsaved_recovery_path(folder, key)
         }
     };
     write_document(&path, doc, extra_sections)?;
@@ -101,12 +103,16 @@ fn modified(path: &Path) -> io::Result<Option<SystemTime>> {
 }
 
 /// The journal of `document_path`, if it is at least as new as the file (or
-/// the file is gone).
+/// the file is gone) and no running program owns it
+/// (see [`JournalOwner`](crate::JournalOwner)).
 ///
 /// # Errors
 /// File system errors other than absence.
 pub fn find_recovery(document_path: &Path) -> Result<Option<Recovery>> {
     let journal = recovery_path(document_path);
+    if journal_owner_alive(&journal) {
+        return Ok(None);
+    }
     let Some(written) = modified(&journal)? else {
         return Ok(None);
     };
@@ -230,7 +236,7 @@ pub fn keep_recovery(document_path: &Path, retain: usize) -> Result<Option<PathB
 }
 
 /// All journals in a folder, e.g. of unsaved documents, newest first,
-/// including set-aside ones.
+/// including set-aside ones and leaving out those a running program owns.
 ///
 /// # Errors
 /// File system errors; a missing folder yields an empty list.
@@ -244,7 +250,9 @@ pub fn find_unsaved_recoveries(folder: &Path) -> Result<Vec<Recovery>> {
             .rfind(KEPT_SUFFIX)
             .filter(|&at| name[..at].ends_with(RECOVERY_SUFFIX))
             .and_then(|at| kept_number(&name, &name[..at]));
-        if kept.is_some() || name.ends_with(RECOVERY_SUFFIX) {
+        if (kept.is_some() || name.ends_with(RECOVERY_SUFFIX))
+            && !journal_owner_alive(&entry.path())
+        {
             found.push(Recovery {
                 journal: entry.path(),
                 modified: entry.metadata()?.modified()?,
@@ -256,12 +264,17 @@ pub fn find_unsaved_recoveries(folder: &Path) -> Result<Vec<Recovery>> {
     Ok(found)
 }
 
-/// Deletes the journal of a saved file, if there is one.
+/// Deletes the journal of a saved file, if there is one and no running program
+/// owns it. An owner removes its own journal.
 ///
 /// # Errors
 /// File system errors other than absence.
 pub fn discard_recovery(document_path: &Path) -> Result<()> {
-    match fs::remove_file(recovery_path(document_path)) {
+    let journal = recovery_path(document_path);
+    if journal_owner_alive(&journal) {
+        return Ok(());
+    }
+    match fs::remove_file(journal) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }

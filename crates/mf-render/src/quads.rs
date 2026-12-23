@@ -1,6 +1,7 @@
-//! Translucent outlined quadrilaterals, such as reference planes: tinted over
-//! the model where they are in front of it, hidden behind it, and picked only
-//! where no solid is under the pointer.
+//! Translucent outlined quadrilaterals, such as reference planes: depth-tested
+//! against the model, optionally never tinting it (see
+//! [`crate::RenderSettings::quads_tint_solids`]), and picked only where no
+//! solid is under the pointer.
 
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
@@ -180,15 +181,24 @@ impl QuadPass {
         });
     }
 
-    /// Draws into the colour pass; returns the number of draw calls.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+    /// Draws the insides into the colour pass; returns the number of draw
+    /// calls.
+    pub(crate) fn draw_fill(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
         let Some(buffer) = &self.buffer else { return 0 };
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.set_pipeline(&self.fill);
         pass.draw(0..self.filled, 0..1);
+        1
+    }
+
+    /// Draws the outlines into the colour pass; returns the number of draw
+    /// calls.
+    pub(crate) fn draw_outline(&self, pass: &mut wgpu::RenderPass<'_>) -> u32 {
+        let Some(buffer) = &self.buffer else { return 0 };
+        pass.set_vertex_buffer(0, buffer.slice(..));
         pass.set_pipeline(&self.line);
         pass.draw(self.filled..self.total, 0..1);
-        2
+        1
     }
 
     /// Draws into the pick pass. Call before the solids, which then win.

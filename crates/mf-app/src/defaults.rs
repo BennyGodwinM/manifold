@@ -33,7 +33,7 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
     ("selection", "Selection fill", 0x12406eff, 0xbfdcffff),
     ("icon", "Icon lines", 0xd5dbe4ff, 0x2a3644ff),
     ("error", "Errors", 0xff5c66ff, 0xc42b36ff),
-    ("plane", "Reference plane fill", 0x3b9cff14, 0x0a66c814),
+    ("plane", "Reference plane fill", 0x3b9cffff, 0x0a66c8ff),
     (
         "plane_edge",
         "Reference plane outline",

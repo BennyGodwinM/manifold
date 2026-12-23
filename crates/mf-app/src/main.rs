@@ -14,6 +14,7 @@ mod icons;
 mod input;
 mod layout;
 mod panel;
+mod perf;
 mod platform;
 mod prefs;
 mod script;

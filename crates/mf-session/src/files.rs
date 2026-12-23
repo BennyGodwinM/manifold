@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mf_doc::{
-    Codec, DocError, LoadedDocument, Recovery, RecoveryTarget, Section, discard_recovery,
-    find_recoveries, find_recovery, find_unsaved_recoveries, keep_recovery, load_document,
-    recovery_path, save_document, write_recovery,
+    Codec, DocError, JournalOwner, LoadedDocument, Recovery, RecoveryTarget, Section,
+    discard_recovery, find_recoveries, find_recovery, find_unsaved_recoveries, journal_owner_alive,
+    keep_recovery, load_document, recovery_path, save_document, unsaved_recovery_path,
+    write_recovery,
 };
 use mf_feat::{
     DISP_TAG, DisplayCache, lod_fingerprint, new_part_template, new_product_template,
@@ -64,6 +65,44 @@ fn sections(open: &OpenDocument) -> Result<Vec<Section>, SessionError> {
     let mut out = vec![display_cache(open)?.to_section()?];
     out.extend(open.extra.iter().cloned());
     Ok(out)
+}
+
+/// Makes `open` the owner of `journal`; false if another instance holds it.
+fn claim(open: &mut OpenDocument, journal: &Path) -> Result<bool, SessionError> {
+    if open.owner.as_ref().is_some_and(|o| o.journal() == journal) {
+        return Ok(true);
+    }
+    let Some(owner) = JournalOwner::claim(journal)? else {
+        return Ok(false);
+    };
+    open.owner = Some(owner);
+    Ok(true)
+}
+
+/// Journals `open` beside its file, or, for a document without one or whose
+/// file another instance is journaling, in the folder of unsaved documents.
+fn journal(
+    open: &mut OpenDocument,
+    folder: &Path,
+    key: &str,
+    retain: usize,
+) -> Result<PathBuf, SessionError> {
+    let sections = sections(open)?;
+    if let Some(path) = open.path.clone()
+        && claim(open, &recovery_path(&path))?
+    {
+        if open.pending_recovery {
+            keep_recovery(&path, retain)?;
+            open.pending_recovery = false;
+        }
+        let target = RecoveryTarget::Saved(&path);
+        return Ok(write_recovery(target, &open.document, &sections)?);
+    }
+    if !claim(open, &unsaved_recovery_path(folder, key))? {
+        return Err(failed("another instance holds the recovery journal"));
+    }
+    let target = RecoveryTarget::Unsaved { folder, key };
+    Ok(write_recovery(target, &open.document, &sections)?)
 }
 
 fn remove_file(path: &Path) {
@@ -273,7 +312,10 @@ impl Session {
         let moved = open.path.as_ref() != Some(&path);
         // Saving over a file whose journal we did not write or recover would
         // silently delete someone's unsaved work.
-        if open.journal.as_ref() != Some(&recovery_path(&path)) && (open.pending_recovery || moved)
+        let target = recovery_path(&path);
+        if open.journal.as_ref() != Some(&target)
+            && (open.pending_recovery || moved)
+            && !journal_owner_alive(&target)
         {
             keep_recovery(&path, retain)?;
         }
@@ -281,6 +323,7 @@ impl Session {
         if let Some(journal) = open.journal.take() {
             remove_file(&journal);
         }
+        open.owner = None;
         open.pending_recovery = false;
         open.saved_revision = Some(open.document.revision());
         open.journaled_revision = None;
@@ -349,28 +392,14 @@ impl Session {
                 continue;
             }
             let key = format!("untitled-{}-{id}", std::process::id());
-            let written = sections(open).and_then(|sections| {
-                if let Some(path) = &open.path {
-                    if open.pending_recovery {
-                        keep_recovery(path, retain)?;
-                        open.pending_recovery = false;
-                    }
-                    Ok(write_recovery(
-                        RecoveryTarget::Saved(path),
-                        &open.document,
-                        &sections,
-                    )?)
-                } else {
-                    let target = RecoveryTarget::Unsaved {
-                        folder: &dir,
-                        key: &key,
-                    };
-                    Ok(write_recovery(target, &open.document, &sections)?)
-                }
-            });
+            let written = journal(open, &dir, &key, retain);
             open.last_autosave = Some(now);
             match written {
                 Ok(journal) => {
+                    // A journal recovered from an earlier run is now replaced.
+                    if let Some(old) = open.journal.take().filter(|old| *old != journal) {
+                        remove_file(&old);
+                    }
                     open.journaled_revision = Some(revision);
                     open.journal = Some(journal.clone());
                     report.written.push(journal);
@@ -384,21 +413,39 @@ impl Session {
         report
     }
 
-    /// The journal holding newer work than `path`, if any.
+    /// The journal holding newer work than `path`, if any: this session's own,
+    /// or one no running instance owns.
     ///
     /// # Errors
     /// File system errors.
     pub fn recoverable(&self, path: &Path) -> Result<Option<PathBuf>, SessionError> {
+        let own = recovery_path(path);
+        if self.own_journals().any(|j| *j == own) && own.exists() {
+            return Ok(Some(own));
+        }
         Ok(find_recovery(path)?.map(|r| r.journal))
     }
 
-    /// Journals of documents that were never saved, newest first.
+    /// Journals of documents that were never saved, newest first: this
+    /// session's own and those no running instance owns.
     ///
     /// # Errors
     /// File system errors.
     pub fn recoverable_unsaved(&self) -> Result<Vec<PathBuf>, SessionError> {
-        let found = find_unsaved_recoveries(&self.options.recovery_dir)?;
-        Ok(found.into_iter().map(|r| r.journal).collect())
+        let folder = &self.options.recovery_dir;
+        let found = find_unsaved_recoveries(folder)?;
+        let mut out: Vec<PathBuf> = found.into_iter().map(|r| r.journal).collect();
+        let own = self.own_journals();
+        out.extend(
+            own.filter(|j| j.parent() == Some(folder) && j.exists())
+                .cloned(),
+        );
+        Ok(out)
+    }
+
+    /// Journals the open documents have written or recovered.
+    fn own_journals(&self) -> impl Iterator<Item = &PathBuf> {
+        self.documents.values().filter_map(|d| d.journal.as_ref())
     }
 
     /// Every journal of the file at `path`, newest first, set-aside ones
@@ -434,6 +481,7 @@ impl Session {
         let report = self.recover_from(found.journal, Some(path))?;
         let open = self.open_mut()?;
         open.journal = None;
+        open.owner = None;
         open.pending_recovery = pending;
         Ok(report)
     }
@@ -470,9 +518,12 @@ impl Session {
         journal: PathBuf,
         path: Option<PathBuf>,
     ) -> Result<Report, SessionError> {
+        let owner = JournalOwner::claim(&journal)?
+            .ok_or_else(|| failed("another instance is editing this document"))?;
         let loaded = load_document(&journal)?;
         let id = self.adopt_loaded(loaded);
         if let Some(open) = self.documents.get_mut(&id) {
+            open.owner = Some(owner);
             open.path = path;
             open.saved_revision = None;
             open.journaled_revision = Some(open.document.revision());

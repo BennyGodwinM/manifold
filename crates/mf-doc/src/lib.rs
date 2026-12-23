@@ -30,6 +30,7 @@ mod graph;
 pub mod history;
 pub mod migrations;
 pub mod node;
+mod owner;
 pub mod product;
 pub mod rebuild;
 pub mod units;
@@ -37,7 +38,8 @@ pub mod value;
 
 pub use autosave::{
     DEFAULT_KEPT_RECOVERIES, Recovery, RecoveryTarget, discard_recovery, find_recoveries,
-    find_recovery, find_unsaved_recoveries, keep_recovery, recovery_path, write_recovery,
+    find_recovery, find_unsaved_recoveries, keep_recovery, recovery_path, unsaved_recovery_path,
+    write_recovery,
 };
 pub use container::{
     Codec, Container, ContainerFile, LoadedDocument, Manifest, Section, atomic_write,
@@ -48,6 +50,7 @@ pub use error::{DocError, Result};
 pub use history::{DEFAULT_UNDO_DEPTH, Transaction};
 pub use migrations::{CURRENT_SCHEMA_VERSION, Migration, Migrations};
 pub use node::{Node, NodeId, NodeSpec, NodeState, ParamMap};
+pub use owner::{JournalOwner, journal_owner_alive};
 pub use product::{
     Instance, InstanceIter, InstanceSource, SourceNode, resolve_source_path, validate_source_path,
 };

@@ -1,4 +1,5 @@
-//! Reference planes as outlined, tinted rectangles sized to the model.
+//! Reference planes as small outlined, faintly filled squares around their
+//! origins.
 
 use std::collections::HashSet;
 
@@ -21,8 +22,18 @@ pub struct PlaneStyle {
     pub hovered: [f32; 4],
     /// Smallest half-size in millimetres.
     pub min_size: f64,
-    /// Size relative to the model.
-    pub margin: f64,
+    /// Half-size as a share of the model's largest side.
+    pub size: f64,
+    /// How much room a part without solids leaves around its planes.
+    pub fit_factor: f64,
+}
+
+impl PlaneStyle {
+    /// Half the side of a plane's square.
+    fn half_size(&self, model: Option<Bounds>) -> f64 {
+        let largest = model.map_or(0.0, |b| (b.max - b.min).max_element());
+        (largest * self.size).max(self.min_size)
+    }
 }
 
 /// The pick id of a plane node.
@@ -56,29 +67,11 @@ fn frame(node: &Node, tol: &Tol) -> Option<Frame> {
     .ok()
 }
 
-/// A rectangle around the model as seen along the normal, and never smaller
-/// than the set size around the plane's origin.
+/// A square centred on the plane's origin, sized to the model.
 fn corners(frame: &Frame, model: Option<Bounds>, style: &PlaneStyle) -> [DVec3; 4] {
-    let mut low = [0.0f64; 2];
-    let mut high = [0.0f64; 2];
-    for corner in model.into_iter().flat_map(Bounds::corners) {
-        let from = corner - frame.origin;
-        let at = [from.dot(frame.x), from.dot(frame.y)];
-        for ((low, high), at) in low.iter_mut().zip(&mut high).zip(at) {
-            *low = low.min(at);
-            *high = high.max(at);
-        }
-    }
-    let side = |low: f64, high: f64| {
-        let pad = (high - low) * (style.margin - 1.0) / 2.0;
-        (
-            (low - pad).min(-style.min_size),
-            (high + pad).max(style.min_size),
-        )
-    };
-    let ((u0, u1), (v0, v1)) = (side(low[0], high[0]), side(low[1], high[1]));
+    let h = style.half_size(model);
     let at = |u: f64, v: f64| frame.origin + frame.x * u + frame.y * v;
-    [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
+    [at(-h, -h), at(h, -h), at(h, h), at(-h, h)]
 }
 
 /// The visible planes of a part. `model` is the box of the visible solids.
@@ -120,4 +113,51 @@ pub fn quads(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use mf_session::Session;
+    use serde_json::json;
+
+    use super::*;
+
+    fn style() -> PlaneStyle {
+        PlaneStyle {
+            min_size: 5.0,
+            size: 0.15,
+            ..PlaneStyle::default()
+        }
+    }
+
+    #[test]
+    fn size_follows_the_model_with_a_minimum() {
+        let s = style();
+        assert_eq!(s.half_size(None), 5.0);
+        let model = |side: f64| Some(Bounds::new(DVec3::ZERO, DVec3::new(side, 2.0, 1.0)));
+        assert_eq!(s.half_size(model(10.0)), 5.0);
+        assert_eq!(s.half_size(model(200.0)), 30.0);
+        // Centred on the plane's origin wherever the model is.
+        let frame = Frame::from_origin_zx(DVec3::X, DVec3::Z, DVec3::X, &Tol::default()).unwrap();
+        let square = corners(&frame, model(200.0), &s);
+        let middle = square.iter().sum::<DVec3>() / 4.0;
+        assert!(middle.distance(DVec3::X) < 1e-9);
+        assert!((square[0].distance(square[1]) - 60.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hidden_planes_are_not_drawn() {
+        let mut session = Session::default();
+        session.execute_json("doc.new_part", &json!({})).unwrap();
+        let drawn = |session: &Session| {
+            let open = session.active().unwrap();
+            quads(open, None, &style(), &HashSet::new())
+        };
+        let planes = drawn(&session);
+        assert_eq!(planes.len(), 3);
+        let node = node_of(planes[0].pick_id).unwrap();
+        let args = json!({ "node": node.0, "visible": false });
+        session.execute_json("node.set_visible", &args).unwrap();
+        assert_eq!(drawn(&session).len(), 2);
+    }
 }

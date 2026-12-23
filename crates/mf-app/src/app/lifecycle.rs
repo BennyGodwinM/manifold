@@ -62,7 +62,7 @@ impl App {
         let seconds = u64::try_from(seconds.unwrap_or(0)).unwrap_or(0);
         // A picture run leaves nothing behind.
         let dirty = self.state.session.documents().any(|d| d.is_dirty());
-        if seconds == 0 || !dirty || self.shot.is_some() {
+        if seconds == 0 || !dirty || self.unattended() {
             return;
         }
         let interval = Duration::from_secs(seconds);
@@ -88,7 +88,7 @@ impl App {
             .find(|d| d.is_dirty())
             .map(|d| d.id());
         let asked = ctx.input(|i| i.viewport().close_requested());
-        if asked && !self.state.quit && dirty.is_some() && self.shot.is_none() {
+        if asked && !self.state.quit && dirty.is_some() && !self.unattended() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.state.quitting = true;
         }
@@ -118,7 +118,7 @@ impl App {
 
     /// A clean exit leaves no journals behind.
     fn close_all(&mut self) {
-        if self.shot.is_some() {
+        if self.unattended() {
             return;
         }
         let ids: Vec<DocId> = self.state.session.documents().map(|d| d.id()).collect();
@@ -134,7 +134,7 @@ impl App {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, parent: Option<&eframe::Frame>) {
         let look = self.look.unwrap_or_default();
         if let Some(request) = self.state.request.take() {
-            let native = self.state.flag("files.native_dialogs") && self.shot.is_none();
+            let native = self.state.flag("files.native_dialogs") && !self.unattended();
             let start = self.state.session.active().and_then(|d| d.path());
             let start = start.and_then(Path::parent);
             self.purpose = Some(request.purpose);

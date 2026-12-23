@@ -2,12 +2,14 @@
 //! configuration.
 
 mod appearance;
+mod bench;
 pub(crate) mod demo;
 mod lifecycle;
 mod setup;
 mod startup;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use egui::{CentralPanel, Panel, ViewportCommand};
 use mf_cmd::Args;
@@ -56,6 +58,7 @@ struct App {
     failure: Option<String>,
     frames: u32,
     shot: Option<Shot>,
+    bench: Option<bench::Bench>,
     size: Option<egui::Vec2>,
     title: String,
     closed: bool,
@@ -88,6 +91,7 @@ impl App {
             failure: None,
             frames: 0,
             shot: None,
+            bench: None,
             size: None,
             title: String::new(),
             closed: false,
@@ -122,13 +126,13 @@ impl App {
         if revision == self.saved {
             return;
         }
-        // Screenshot runs never write; wait until a drag has finished.
+        // Screenshot and timing runs never write; wait until a drag has finished.
         if ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         *self.state.session.options_mut() =
             session_options(&self.state.config, self.config_dir.as_deref());
-        if self.shot.is_none()
+        if !self.unattended()
             && let Some(dir) = &self.config_dir
             && let Err(err) = self.state.config.save(dir)
         {
@@ -136,6 +140,11 @@ impl App {
             self.state.prompt = tr_args("ui.error.settings_save", &[("error", &err.to_string())]);
         }
         self.saved = revision;
+    }
+
+    /// A picture or timing run, which asks nothing and leaves nothing behind.
+    fn unattended(&self) -> bool {
+        self.shot.is_some() || self.bench.is_some()
     }
 
     fn window_title(&mut self, ctx: &egui::Context) {
@@ -155,6 +164,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.state.frame_times.full_ms = frame.info().cpu_usage.map(|s| f64::from(s) * 1e3);
         self.draw(ui, Some(frame));
     }
 }
@@ -162,8 +172,10 @@ impl eframe::App for App {
 impl App {
     /// One frame; separate from the eframe callback so tests can drive it.
     fn draw(&mut self, ui: &mut egui::Ui, parent: Option<&eframe::Frame>) {
+        let start = Instant::now();
         let ctx = ui.ctx().clone();
         self.frames = self.frames.saturating_add(1);
+        self.bench(&ctx);
         if let Some(shot) = &mut self.shot {
             let ready = self.viewport.ready()
                 && self.startup.is_empty()
@@ -245,6 +257,7 @@ impl App {
         self.autosave(&ctx);
         self.window_title(&ctx);
         self.save_if_changed(&ctx);
+        self.state.frame_times.finish(start);
     }
 }
 

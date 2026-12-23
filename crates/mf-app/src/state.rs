@@ -17,6 +17,7 @@ use crate::files::FileRequest;
 use crate::layout::dialogs::{Confirm, Recoverable};
 use crate::layout::notify::Notice;
 use crate::panel::FeaturePanel;
+use crate::perf::FrameTimes;
 use crate::script::Macro;
 use crate::strings::{tr, tr_args};
 use crate::viewport::view::{Request, ViewState};
@@ -73,6 +74,8 @@ pub struct AppState {
     /// Failures already announced.
     pub announced: BTreeSet<(DocId, NodeId, String)>,
     pub journals: Journals,
+    /// Timings of the last frame.
+    pub frame_times: FrameTimes,
     pub config_dir: Option<PathBuf>,
     /// The active document last time, to notice a switch.
     shown: Option<DocId>,
@@ -130,6 +133,7 @@ impl AppState {
             epoch: 0,
             announced: BTreeSet::new(),
             journals: Journals::default(),
+            frame_times: FrameTimes::default(),
             config_dir,
             shown: None,
             made: [0; 2],

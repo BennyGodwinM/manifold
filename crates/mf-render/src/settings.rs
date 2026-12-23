@@ -95,6 +95,10 @@ pub struct RenderSettings {
     pub lod_pixel_thresholds: Vec<f32>,
     /// Instances projecting smaller than this are not drawn.
     pub min_pixel_size: f32,
+    /// Whether the fill of a quad is blended over solids behind it. If not, it
+    /// only shows against the background and solids are never tinted; the
+    /// outline is depth-tested either way.
+    pub quads_tint_solids: bool,
     /// Instance count from which culling runs on all cores.
     pub parallel_cull_threshold: usize,
     /// Ground grid.
@@ -127,6 +131,7 @@ impl Default for RenderSettings {
             highlight_tint: 0.45,
             lod_pixel_thresholds: vec![64.0, 24.0, 8.0],
             min_pixel_size: 0.5,
+            quads_tint_solids: true,
             parallel_cull_threshold: 2000,
             grid: GridSettings::default(),
         }

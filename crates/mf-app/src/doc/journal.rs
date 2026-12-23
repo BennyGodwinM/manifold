@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use mf_doc::{Document, RecoveryTarget, keep_recovery, recovery_path, write_recovery};
+use mf_doc::{
+    Document, RecoveryTarget, journal_owner_alive, keep_recovery, recovery_path, write_recovery,
+};
 use mf_session::{DocId, Session};
 
 struct Held {
@@ -89,7 +91,12 @@ impl Journals {
             if state.written.get(id) == Some(&held.revision) {
                 continue;
             }
-            let written = match &held.path {
+            // Another instance's live journal is left alone.
+            let shared = held.path.as_deref().is_some_and(|p| {
+                let journal = recovery_path(p);
+                !state.own.contains(&journal) && journal_owner_alive(&journal)
+            });
+            let written = match held.path.as_ref().filter(|_| !shared) {
                 Some(path) => {
                     // Never overwrite a journal of an earlier run.
                     let journal = recovery_path(path);

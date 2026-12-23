@@ -3,12 +3,24 @@
 use egui::{Align2, Rect, Ui, Vec2};
 use mf_render::FrameStats;
 
+use crate::perf::FrameTimes;
 use crate::strings::tr_args;
 use crate::theme::Look;
 
-pub fn stats(ui: &Ui, look: &Look, viewport: Rect, stats: FrameStats, renders: u64) {
+pub fn stats(
+    ui: &Ui,
+    look: &Look,
+    viewport: Rect,
+    stats: FrameStats,
+    times: FrameTimes,
+    renders: u64,
+) {
+    let ms = |v: f64| format!("{v:.2}");
+    let full = times.full_ms.map_or_else(|| "-".to_owned(), ms);
     let text = [
-        tr_args("ui.stats.frame", &[("ms", &format!("{:.2}", stats.cpu_ms))]),
+        tr_args("ui.stats.full", &[("ms", &full)]),
+        tr_args("ui.stats.ui", &[("ms", &ms(times.ui_ms))]),
+        tr_args("ui.stats.frame", &[("ms", &ms(stats.cpu_ms))]),
         tr_args(
             "ui.stats.draws",
             &[("count", &stats.draw_calls.to_string())],

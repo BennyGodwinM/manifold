@@ -52,6 +52,14 @@ const NUMBERS: &[(&str, &str, &str, i64, i64, i64)] = &[
         1,
         1000,
     ),
+    (
+        "debug.bench_frames",
+        "Diagnostics",
+        "Frames timed by --bench",
+        200,
+        1,
+        100_000,
+    ),
 ];
 
 /// `(id, label, default, min, max)` in category "3-D view".
@@ -59,16 +67,30 @@ const PLANES: &[(&str, &str, f64, f64, f64)] = &[
     (
         "view.plane_min_size",
         "Smallest reference plane half-size (mm)",
-        30.0,
+        5.0,
         0.001,
         1.0e9,
     ),
     (
-        "view.plane_margin",
-        "Reference plane size relative to the model",
-        1.2,
-        1.0,
+        "view.plane_size",
+        "Reference plane half-size relative to the model",
+        0.15,
+        0.0,
         10.0,
+    ),
+    (
+        "view.plane_opacity",
+        "Reference plane fill opacity",
+        0.02,
+        0.0,
+        1.0,
+    ),
+    (
+        "view.plane_fit_factor",
+        "Room around the planes when a part has no solid",
+        3.0,
+        1.0,
+        20.0,
     ),
 ];
 
@@ -79,6 +101,12 @@ pub fn define(s: &mut Settings) -> Result<(), SettingError> {
     for &(id, label, default, min, max) in PLANES {
         s.define(SettingDef::float(id, "3-D view", label, default, min, max))?;
     }
+    s.define(SettingDef::bool(
+        "view.plane_tint_solids",
+        "3-D view",
+        "Tint solids seen through a reference plane",
+        false,
+    ))?;
     s.define(SettingDef::bool(
         "files.auto_design_mode",
         "Files",

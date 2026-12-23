@@ -82,7 +82,7 @@ fn state(options: &Options, config: UserConfig, dir: Option<&Path>) -> AppState 
     state.crash = dir.and_then(diag::new_crash);
     apply_plane_style(&mut state);
     // A picture run takes what the command line says and asks nothing.
-    if options.shot.is_none() {
+    if options.shot.is_none() && options.bench.is_none() {
         let files = recent::list(&state.config.settings);
         state.recovery = Recoverable::find(&state.session, &files);
     }
@@ -101,13 +101,15 @@ pub fn apply_plane_style(state: &mut AppState) {
         rgba.unwrap_or_default().map(|v| f32::from(v) / 255.0)
     };
     let number = |key: &str| settings.get_float(key).unwrap_or_default();
+    let [r, g, b, _] = color("plane");
     state.scene.style = crate::doc::planes::PlaneStyle {
-        fill: color("plane"),
+        fill: [r, g, b, number("view.plane_opacity") as f32],
         line: color("plane_edge"),
         selected: color("select3d"),
         hovered: color("hover3d"),
         min_size: number("view.plane_min_size"),
-        margin: number("view.plane_margin"),
+        size: number("view.plane_size"),
+        fit_factor: number("view.plane_fit_factor"),
     };
 }
 
@@ -160,16 +162,27 @@ pub fn run(options: Options) -> Result<(), AppError> {
     let shot = options
         .shot
         .map(|path| Shot::new(path, Arc::clone(&outcome)));
+    let bench = options.bench.map(|path| {
+        let frames = state.config.settings.get_int("debug.bench_frames");
+        let frames = usize::try_from(frames.unwrap_or_default()).unwrap_or_default();
+        crate::app::bench::Bench::new(path, frames)
+    });
+    let benching = bench.is_some();
     let shooting = shot.is_some();
-    let mut view = View3d::new(None, shooting);
+    let mut view = View3d::new(None, shooting || benching);
     let failure = Arc::new(std::sync::Mutex::new(None));
     let reported = Arc::clone(&failure);
+    let mut native = eframe::NativeOptions {
+        viewport: window,
+        ..Default::default()
+    };
+    if benching {
+        // Timings must not include waiting for the display.
+        native.wgpu_options.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
+    }
     eframe::run_native(
         branding::PRODUCT,
-        eframe::NativeOptions {
-            viewport: window,
-            ..Default::default()
-        },
+        native,
         Box::new(move |creation| {
             match &creation.wgpu_render_state {
                 Some(render) => view.attach(Gpu::from_render_state(render)),
@@ -179,6 +192,7 @@ pub fn run(options: Options) -> Result<(), AppError> {
             app.log_viewer.log = log;
             app.startup = steps;
             app.shot = shot;
+            app.bench = bench;
             app.size = size;
             Ok(Box::new(Reporting { app, reported }))
         }),
@@ -189,10 +203,12 @@ pub fn run(options: Options) -> Result<(), AppError> {
         let result =
             result.unwrap_or_else(|| Err("the window closed before the picture".to_owned()));
         result.map_err(AppError::Shot)?;
-        // A picture of a run that failed is still saved, but the run failed.
-        if let Some(error) = failure.lock().ok().and_then(|mut f| f.take()) {
-            return Err(AppError::Setup(error));
-        }
+    }
+    // A picture of a run that failed is still saved, but the run failed.
+    if (shooting || benching)
+        && let Some(error) = failure.lock().ok().and_then(|mut f| f.take())
+    {
+        return Err(AppError::Setup(error));
     }
     Ok(())
 }

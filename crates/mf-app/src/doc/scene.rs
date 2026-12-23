@@ -198,9 +198,16 @@ impl SceneView {
             .reduce(Bounds::union)
     }
 
-    /// Box of the planes, for framing a part that has no solid yet.
+    /// What fitting the view frames besides the solids: the planes, with room
+    /// around them while there is no solid, so that they stay small.
     pub fn plane_bounds(&self) -> Option<Bounds> {
-        Bounds::from_points(self.quads.iter().flat_map(|q| q.corners))
+        let planes = Bounds::from_points(self.quads.iter().flat_map(|q| q.corners))?;
+        if self.bounds.is_some() {
+            return Some(planes);
+        }
+        let reach = planes.half_extent() * self.style.fit_factor.max(1.0);
+        let centre = planes.center();
+        Some(Bounds::new(centre - reach, centre + reach))
     }
 
     /// The node placed under a pick id.

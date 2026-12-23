@@ -152,6 +152,7 @@ impl Session {
             journaled_revision: None,
             last_autosave: None,
             journal: None,
+            owner: None,
             pending_recovery: false,
             preview: None,
         };

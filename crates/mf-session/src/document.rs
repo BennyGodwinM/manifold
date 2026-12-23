@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use mf_doc::{Document, NodeId, NodeState, Output, Section};
+use mf_doc::{Document, JournalOwner, NodeId, NodeState, Output, Section};
 use mf_feat::{
     FeatureOutput, FeatureRegistry, NodeDisplay, Produces, ShapeCache, node_fingerprint,
 };
@@ -69,6 +69,8 @@ pub struct OpenDocument {
     pub(crate) last_autosave: Option<Instant>,
     /// Journal written by this session.
     pub(crate) journal: Option<PathBuf>,
+    /// The lock that tells other instances this document's journal is live.
+    pub(crate) owner: Option<JournalOwner>,
     /// A journal of an earlier session that must not be overwritten.
     pub(crate) pending_recovery: bool,
     /// The document before a preview began.

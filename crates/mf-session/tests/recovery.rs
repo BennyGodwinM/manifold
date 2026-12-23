@@ -236,3 +236,65 @@ fn the_retention_count_is_a_setting() {
         .unwrap();
     assert_eq!(SessionOptions::from_settings(&settings).kept_recoveries, 9);
 }
+
+#[test]
+fn a_running_instance_keeps_its_journals_to_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.mfd");
+    let p = path.to_str().unwrap();
+    let mut first = session_in(dir.path());
+    run(&mut first, "doc.new_part", json!({}));
+    run(&mut first, "doc.save_as", json!({"path": p}));
+    insert(&mut first, "prim.block", json!({}));
+    run(&mut first, "doc.new_part", json!({}));
+    insert(&mut first, "prim.sphere", json!({}));
+    let written = first.autosave_tick(Instant::now(), INTERVAL).written;
+    assert_eq!(written.len(), 2);
+
+    // A second instance sees nothing to recover and destroys nothing.
+    let mut second = session_in(dir.path());
+    assert!(second.recoverable(&path).unwrap().is_none());
+    assert!(second.recoverable_unsaved().unwrap().is_empty());
+    second.discard_recovery(&path).unwrap();
+    run(&mut second, "doc.open", json!({"path": p}));
+    insert(&mut second, "prim.cone", json!({}));
+    let spare = second.autosave_tick(Instant::now(), INTERVAL).written;
+    assert_eq!(spare.len(), 1);
+    assert!(!written.contains(&spare[0]));
+    run(&mut second, "doc.save", json!({}));
+    assert!(written.iter().all(|j| j.exists()));
+    drop(second);
+
+    // Once the first is gone, its journals are offered.
+    drop(first);
+    let third = session_in(dir.path());
+    assert_eq!(third.recoverable_unsaved().unwrap().len(), 1);
+    // The file was saved by the second instance after the first's journal.
+    assert!(written.iter().all(|j| j.exists()));
+}
+
+#[test]
+fn a_stale_owner_counts_as_crashed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.mfd");
+    let p = path.to_str().unwrap();
+    let mut s = session_in(dir.path());
+    run(&mut s, "doc.new_part", json!({}));
+    run(&mut s, "doc.save_as", json!({"path": p}));
+    insert(&mut s, "prim.block", json!({}));
+    let written = s.autosave_tick(Instant::now(), INTERVAL).written;
+    drop(s);
+    // A crash leaves the lock file behind, unlocked.
+    let mut lock = written[0].clone().into_os_string();
+    lock.push(".lock");
+    std::fs::write(&lock, b"").unwrap();
+
+    let mut s = session_in(dir.path());
+    assert!(s.recoverable(&path).unwrap().is_some());
+    run(&mut s, "doc.recover", json!({"path": p}));
+    let other = session_in(dir.path());
+    assert!(
+        other.recoverable(&path).unwrap().is_none(),
+        "now being edited"
+    );
+}

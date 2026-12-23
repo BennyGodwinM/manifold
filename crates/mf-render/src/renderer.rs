@@ -304,6 +304,11 @@ impl Renderer {
                 draw_calls += 1;
             }
 
+            // Under the solids, which then cover the fill completely.
+            if !self.settings.quads_tint_solids {
+                draw_calls += self.quads.draw_fill(&mut pass);
+            }
+
             pass.set_pipeline(&self.pipelines.face);
             let (calls, drawn) = self.draw_faces(&mut pass);
             draw_calls += calls;
@@ -328,7 +333,10 @@ impl Renderer {
                 draw_calls += 1;
             }
             // Last, so that they blend over what is behind them.
-            draw_calls += self.quads.draw(&mut pass);
+            if self.settings.quads_tint_solids {
+                draw_calls += self.quads.draw_fill(&mut pass);
+            }
+            draw_calls += self.quads.draw_outline(&mut pass);
         }
         queue.submit([encoder.finish()]);
 

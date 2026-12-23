@@ -46,17 +46,7 @@ impl Shot {
     /// says the viewport shows the current scene.
     pub fn frame(&mut self, ctx: &egui::Context, size: Option<egui::Vec2>, ready: bool) {
         self.frames += 1;
-        if self.frames == 1 {
-            // One point per pixel, so the picture has the requested size.
-            if let Some(native) = ctx.native_pixels_per_point().filter(|n| *n > 0.0) {
-                ctx.set_zoom_factor(ctx.zoom_factor() / native);
-            }
-        }
-        if self.frames == 3
-            && let Some(size) = size
-        {
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
-        }
+        fit_window(ctx, self.frames, size);
         ctx.request_repaint();
         let image = lock(&self.image).take();
         if let Some(image) = image {
@@ -81,6 +71,20 @@ impl Shot {
     fn finish(&self, ctx: &egui::Context, result: Result<(), String>) {
         lock(&self.outcome).get_or_insert(result);
         ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+}
+
+/// One point per pixel and the wanted size, for pictures and measurements.
+pub fn fit_window(ctx: &egui::Context, frame: u32, size: Option<egui::Vec2>) {
+    if frame == 1
+        && let Some(native) = ctx.native_pixels_per_point().filter(|n| *n > 0.0)
+    {
+        ctx.set_zoom_factor(ctx.zoom_factor() / native);
+    }
+    if frame == 3
+        && let Some(size) = size
+    {
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
     }
 }
 

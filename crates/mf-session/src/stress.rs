@@ -2,7 +2,8 @@
 
 use mf_doc::product::{DEFINITIONS_KIND, SourceNode, translation};
 use mf_doc::{DocKind, Document, NodeId, NodeSpec, Value};
-use mf_feat::{FeatureRegistry, kinds};
+use mf_feat::{FeatureRegistry, ShapeCache, kinds, lod_fingerprint};
+use mf_tess::{LodSet, TessOptions};
 
 use crate::document::Mode;
 use crate::error::{SessionError, failed};
@@ -10,6 +11,30 @@ use crate::session::{Report, Session};
 
 const MAX_SHAPES: usize = 1000;
 const SPACING: f64 = 40.0;
+/// Finest tessellation a caller may ask for.
+const MAX_DETAIL: u32 = 64;
+/// Longest triangle side of the finest level at detail 1 (mm).
+const EDGE_LEN: f64 = 8.0;
+
+/// The session's levels, each `detail` times finer.
+fn finer(lods: &LodSet, detail: u32) -> Result<LodSet, SessionError> {
+    let by = f64::from(detail);
+    let levels = lods
+        .levels()
+        .iter()
+        .map(|level| TessOptions {
+            chord_tol: level.chord_tol / by,
+            angle_tol: level.angle_tol / by,
+            max_edge_len: Some(level.max_edge_len.unwrap_or(EDGE_LEN) / by),
+            min_segments_per_circle: level
+                .min_segments_per_circle
+                .saturating_mul(detail)
+                .min(4096),
+            ..*level
+        })
+        .collect();
+    LodSet::new(levels).map_err(|e| failed(e.to_string()))
+}
 
 /// Kind and lengths of the `i`-th distinct shape.
 fn shape(i: usize) -> (&'static str, Vec<(&'static str, f64)>) {
@@ -96,6 +121,23 @@ impl Session {
         shapes: usize,
         instances: usize,
     ) -> Result<Report, SessionError> {
+        self.stress_product_detailed(shapes, instances, 1)
+    }
+
+    /// [`Session::stress_product`] with shapes tessellated `detail` times
+    /// finer, for heavy rendering checks.
+    ///
+    /// # Errors
+    /// The counts or the detail are out of range.
+    pub fn stress_product_detailed(
+        &mut self,
+        shapes: usize,
+        instances: usize,
+        detail: u32,
+    ) -> Result<Report, SessionError> {
+        if !(1..=MAX_DETAIL).contains(&detail) {
+            return Err(failed(format!("detail must be 1 to {MAX_DETAIL}")));
+        }
         if !(1..=MAX_SHAPES).contains(&shapes) || instances > self.options.max_instances {
             return Err(failed(format!(
                 "need 1 to {MAX_SHAPES} shapes and at most {} instances",
@@ -106,6 +148,11 @@ impl Session {
         let id = self.adopt(doc, Mode::Lightweight);
         if let Some(open) = self.documents.get_mut(&id) {
             open.saved_revision = None;
+            if detail > 1 {
+                let lods = finer(&self.options.lods, detail)?;
+                open.lod_fingerprint = lod_fingerprint(&lods)?;
+                open.cache = ShapeCache::new(lods);
+            }
             open.ensure_design(&self.features, self.options.spare_shapes);
         }
         Ok(self.report())

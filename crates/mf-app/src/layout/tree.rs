@@ -8,7 +8,8 @@ use mf_session::TreeState;
 use serde_json::{Value, json};
 
 use super::Ctx;
-use crate::doc::tree::{Row, TreeView, failed};
+use super::tree_keys;
+use crate::doc::tree::{Row, TreeView, failed, scroll_to};
 use crate::icons;
 use crate::strings::tr;
 use crate::theme::Look;
@@ -42,6 +43,7 @@ pub fn show(ui: &mut Ui, cx: &mut Ctx, viewport: Rect, action_bar: Option<Rect>)
     {
         area.max.y = area.max.y.min(bar.top() - look.s.margin);
     }
+    tree_keys::pressed(ui.ctx(), cx);
     let selection = cx.state.selection();
     let reveal = cx.state.tree.reveal.take();
     if let Some(node) = reveal {
@@ -49,24 +51,23 @@ pub fn show(ui: &mut Ui, cx: &mut Ctx, viewport: Rect, action_bar: Option<Rect>)
     }
     let mut events = Events::default();
     // The rows borrow the tree while the rest of the state is in use.
-    let tree = std::mem::take(&mut cx.state.tree);
-    let rows = tree.rows();
+    let mut tree = std::mem::take(&mut cx.state.tree);
     let builder = UiBuilder::new().max_rect(area).id_salt("spec_tree");
     ui.scope_builder(builder, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut scroll = ScrollArea::both().id_salt("spec_tree_scroll");
-        let at = reveal.and_then(|n| rows.iter().position(|r| r.node.id == n));
-        if let Some(at) = at {
-            let top = at as f32 * look.s.tree_row - area.height() / 2.0;
-            scroll = scroll.vertical_scroll_offset(top.max(0.0));
+        let at = reveal.and_then(|n| tree.row_of(n));
+        let to = at.and_then(|i| scroll_to(tree.scroll, area.height(), look.s.tree_row, i));
+        if let Some(offset) = to {
+            scroll = scroll.vertical_scroll_offset(offset);
         }
-        scroll.show_rows(ui, look.s.tree_row, rows.len(), |ui, range| {
-            for row in rows.get(range).unwrap_or_default() {
-                draw_row(ui, cx, &tree, row, &selection, &mut events);
+        let shown = scroll.show_rows(ui, look.s.tree_row, tree.row_count(), |ui, range| {
+            for row in range.filter_map(|i| tree.row(i)) {
+                draw_row(ui, cx, &tree, &row, &selection, &mut events);
             }
         });
+        tree.scroll = shown.state.clamped_offset().y;
     });
-    drop(rows);
     cx.state.tree = tree;
     apply(cx, events);
 }
@@ -168,7 +169,7 @@ fn draw_row(
     );
     connectors(ui, &look, row, rect);
 
-    if !data.children.is_empty() {
+    if row.has_children {
         let response = ui.interact(
             toggle,
             Id::unique(("tree_toggle", data.id.0)),
@@ -197,7 +198,7 @@ fn draw_row(
         }
     }
 
-    let response = ui.interact(label, Id::unique(("tree_row", data.id.0)), Sense::click());
+    let response = ui.interact(label, tree_keys::row_id(data.id), Sense::click());
     let selected = selection.contains(&data.id);
     if selected {
         ui.painter()

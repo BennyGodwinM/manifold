@@ -10,6 +10,7 @@ pub mod properties;
 pub mod status;
 pub mod top_bar;
 pub mod tree;
+mod tree_keys;
 
 use mf_cmd::Args;
 

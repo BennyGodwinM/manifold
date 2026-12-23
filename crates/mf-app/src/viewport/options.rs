@@ -90,6 +90,7 @@ pub fn render_settings(s: &Settings, look: &Look, size: [u32; 2]) -> RenderSetti
         highlight_tint: value("render.highlight_tint"),
         lod_pixel_thresholds: vec![value("render.lod_medium_px"), value("render.lod_coarse_px")],
         min_pixel_size: value("render.min_px"),
+        quads_tint_solids: flag(s, "view.plane_tint_solids"),
         grid: GridSettings {
             visible: flag(s, "render.grid"),
             spacing: number(s, "render.grid_spacing"),

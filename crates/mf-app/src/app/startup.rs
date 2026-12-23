@@ -40,6 +40,9 @@ pub fn steps(options: &Options, stress_shapes: i64) -> Result<Vec<Step>, String>
         stress
             .args
             .insert("shapes".to_owned(), Value::from(stress_shapes));
+        if let Some(detail) = options.stress_detail {
+            stress.args.insert("detail".to_owned(), Value::from(detail));
+        }
         out.push(stress);
     }
     // Start with a part, as there is always something to work on.

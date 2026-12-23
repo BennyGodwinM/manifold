@@ -234,10 +234,14 @@ fn recovery_journals_are_offered_recovered_and_discarded() {
 fn a_crash_writes_the_journal_of_unsaved_work() {
     let h = Harness::new();
     h.app.state.journals.flush();
-    let found = h.app.state.session.recoverable_unsaved().unwrap();
+    let options = h.app.state.session.options().clone();
+    // The crash: the program is gone, and with it its hold on the journal.
+    let Harness { app, dir, .. } = h;
+    drop(app);
+    let found = mf_session::Session::new(options).recoverable_unsaved();
+    let found = found.unwrap();
     assert_eq!(found.len(), 1);
-    let folder = h.dir.path().join("recovery");
-    assert!(found[0].starts_with(folder));
+    assert!(found[0].starts_with(dir.path().join("recovery")));
 }
 
 #[test]

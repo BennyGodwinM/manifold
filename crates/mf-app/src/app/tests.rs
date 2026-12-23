@@ -1,7 +1,9 @@
 //! Drives the whole shell headlessly: synthetic input in, widgets found
 //! through the accessibility tree.
 
+mod closing;
 mod documents;
+mod tree;
 mod viewport;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, accesskit};
@@ -103,15 +105,8 @@ impl Harness {
 
     /// The id of the node with this label in the active tree.
     fn id_of(&self, label: &str) -> u64 {
-        let root = self.app.state.tree.root().unwrap();
-        let mut stack = vec![root];
-        while let Some(node) = stack.pop() {
-            if node.label == label {
-                return node.id.0;
-            }
-            stack.extend(&node.children);
-        }
-        panic!("no node {label}");
+        let node = self.app.state.tree.nodes().find(|n| n.label == label);
+        node.unwrap_or_else(|| panic!("no node {label}")).id.0
     }
 
     /// Replaces the text of the field with this name.

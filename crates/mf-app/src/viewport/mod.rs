@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use egui::{Event, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
 use glam::{DVec2, DVec3};
 use mf_doc::NodeId;
-use mf_render::{Bounds, Camera, RenderSettings};
+use mf_render::{Bounds, Camera, FrameStats, RenderSettings};
 
 use crate::layout::Ctx;
 use crate::strings::tr;
@@ -34,6 +34,9 @@ pub trait ViewportHost {
 
     /// True once the picture shows the current scene and nothing is moving.
     fn ready(&self) -> bool;
+
+    /// What the last render did, if there is a graphics device.
+    fn stats(&self) -> Option<FrameStats>;
 
     /// A PNG of the last picture, `width` pixels wide.
     fn capture(&self, width: u32) -> Option<Vec<u8>>;
@@ -362,7 +365,14 @@ impl ViewportHost for View3d {
         }
         self.triad(ui, cx, rect);
         if overlay && let Some(gpu) = &self.gpu {
-            overlay::stats(ui, &look, rect, gpu.stats(), self.renders);
+            overlay::stats(
+                ui,
+                &look,
+                rect,
+                gpu.stats(),
+                cx.state.frame_times,
+                self.renders,
+            );
         }
         if cx.state.view.animating() {
             ui.ctx().request_repaint();
@@ -373,6 +383,10 @@ impl ViewportHost for View3d {
 
     fn ready(&self) -> bool {
         self.ready
+    }
+
+    fn stats(&self) -> Option<FrameStats> {
+        self.gpu.as_ref().map(Gpu::stats)
     }
 
     fn capture(&self, width: u32) -> Option<Vec<u8>> {
