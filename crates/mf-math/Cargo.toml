@@ -9,3 +9,11 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+glam.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+approx.workspace = true
+proptest.workspace = true
+serde_json.workspace = true

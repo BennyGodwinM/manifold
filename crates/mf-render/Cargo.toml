@@ -9,3 +9,15 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+log.workspace = true
+pollster.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+# Not "workspace = true": the workspace entry turns on every backend, and the OpenGL
+# one needs an opengl32 import library that the gnullvm toolchain does not ship.
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "vulkan", "metal", "wgsl"] }
+
+[dev-dependencies]
+image.workspace = true

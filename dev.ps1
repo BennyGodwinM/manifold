@@ -1,10 +1,11 @@
-# Build helper. Usage:  .\dev.ps1 test | lint | run [args] | shot <file.png> | brand
+# Build helper. Usage:  .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny
 #
 #   test    cargo test --workspace
 #   lint    format check, then clippy with warnings as errors
 #   run     starts Manifold; extra arguments go to the program
 #   shot    renders the window to a picture and exits (manifold --shot <file>)
 #   brand   regenerates the logo PNG and ICO files from the SVG sources
+#   deny    licence, advisory, duplicate and source checks (needs cargo-deny)
 param(
     [string]$cmd = "run",
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$rest
@@ -40,8 +41,9 @@ try {
         "run"   { cargo run -p mf-app -- @rest }
         "shot"  { cargo run -p mf-app -- --shot @rest }
         "brand" { cargo run --manifest-path tools/brandgen/Cargo.toml --release }
+        "deny"  { cargo deny check -W unmaintained @rest }
         default {
-            Write-Host "Usage: .\dev.ps1 test | lint | run [args] | shot <file.png> | brand"
+            Write-Host "Usage: .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny"
             exit 2
         }
     }

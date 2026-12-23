@@ -1,0 +1,49 @@
+# Supply-chain policy (docs/ARCHITECTURE.md, "Enterprise bar").
+# Run:  .\dev.ps1 deny     (needs: cargo install cargo-deny --locked)
+
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+include-dev = true
+# Permissive only. Anything not listed, GPL, LGPL and AGPL included, is denied.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "BSL-1.0",
+]
+unused-allowed-license = "allow"
+exceptions = [
+    # File-level copyleft, used unmodified: mf-app -> dirs -> dirs-sys -> option-ext.
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    # egui's built-in fonts are under font licences (mf-app -> eframe -> egui -> epaint).
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
+
+[advisories]
+version = 2
+# Vulnerabilities are always errors. Unmaintained crates are reported for the whole
+# tree; `check -W unmaintained` (CI and dev.ps1) makes them warnings, as cargo-deny
+# has no setting for that here.
+unmaintained = "all"
+unsound = "all"
+yanked = "warn"
+ignore = []
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
