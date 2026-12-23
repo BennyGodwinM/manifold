@@ -16,9 +16,28 @@ Manifold is an independent project and is not affiliated with Dassault Systèmes
 
 ## Status
 
-**Early development: stage 1 of 8 is in progress and nothing has been released.** You cannot
-design parts with it yet. The features below are the plan, not what works today. Windows comes
-first; the code is kept portable.
+**Early development: stage 1 of 8, nothing released yet.** Version 0.1.0 is being prepared. You
+cannot design a real engineering part with it yet. Windows comes first; the code is kept portable.
+
+### What works today
+
+- Parts built from primitive solids (block, cylinder, cone, sphere, torus, extruded prism) and
+  reference planes, with a live-preview panel for new and existing features
+- Specification tree with rename, hide, suppress, delete and undo/redo
+- Mass properties (volume, area, centre of mass, inertia)
+- Products that place parts by instance, including parts in separate files
+- `.mfd` files with atomic save, autosave and crash recovery
+- 3-D view with picking, standard views and two mouse presets; OLED and light themes;
+  settings and key bindings editable in Preferences
+- Command search, scripts, windowless batch mode and macro recording
+
+### What does not work yet
+
+There is no sketcher, pad or pocket, no booleans, fillets or chamfers (solids in one body are
+not merged), no assembly constraints or mechanisms, no drawings, and no import or export of STEP,
+IGES, STL or any other format. There is no installer.
+
+The [guide](docs/index.html) covers use and theory.
 
 ## Roadmap
 
@@ -37,24 +56,61 @@ Details are in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Build and run
 
-You need a current stable [Rust toolchain](https://rustup.rs) (1.90 or newer).
+You need [Rust](https://rustup.rs) 1.95 or newer. With the `x86_64-pc-windows-gnullvm` toolchain,
+first create three import libraries (the MSVC toolchain does not need this):
+
+```powershell
+rustup component add llvm-tools
+powershell -ExecutionPolicy Bypass -File tools\make-import-libs.ps1
+```
+
+Then:
 
 ```powershell
 cargo run -p mf-app          # build and start Manifold
 .\dev.ps1 run                # the same
 .\dev.ps1 test               # run all tests
 .\dev.ps1 lint               # format check and clippy
+.\dev.ps1 site               # check the guide site
 .\dev.ps1 shot window.png    # render the window to a picture
 .\dev.ps1 brand              # regenerate the logo PNG and ICO files
 ```
 
 If PowerShell refuses to run scripts, use the `cargo` commands directly or see Microsoft's
-[execution policy documentation](https://go.microsoft.com/fwlink/?LinkID=135170).
+[execution policy documentation](https://go.microsoft.com/fwlink/?LinkID=135170). The linker
+settings for the `gnullvm` toolchain are in `.cargo/config.toml`, so Visual Studio is not needed
+with it. On Linux, install the packages listed in [the CI workflow](.github/workflows/ci.yml).
 
-On Windows with the `gnullvm` toolchain, `dev.ps1` links with the LLD that ships inside Rust, so
-Visual Studio is not needed; plain `cargo` commands need the same linker settings (see `dev.ps1`)
-unless your setup already provides a linker. On Linux, install the packages listed in
-[the CI workflow](.github/workflows/ci.yml).
+`manifold --help` lists the command-line options. `manifold --batch --script part.jsonl` runs a
+script without a window and prints a JSON report.
+
+## Tests
+
+Tests passing on 2026-12-23 on Windows (`cargo test -p <crate>`):
+
+| Crate | Tests | Crate | Tests |
+|---|---|---|---|
+| `mf-math` | 106 | `mf-feat` | 34 |
+| `mf-geom` | 125 | `mf-session` | 55 |
+| `mf-topo` | 85 | `mf-cmd` | 42 |
+| `mf-ops` | 69 | `mf-diag` | 38 |
+| `mf-tess` | 75 | `mf-render` | 13 |
+| `mf-doc` | 110 | `mf-app` | 69 |
+| | | **Total** | **821** |
+
+## Performance budgets
+
+Measured in release builds on the development PC, as recorded in the
+[roadmap](docs/ROADMAP.md).
+
+| Measure | Budget | Measured |
+|---|---|---|
+| Frame time, 10,000 instances of 100 shapes, 5 million triangles in view | under 16 ms | not yet measured |
+| Open a 10,000-instance product from its display cache | under 2 s | 73 ms |
+| First scene snapshot of that product | under 200 ms | 0.9 ms |
+| Scene update after editing one instance | under 5 ms | 0.02 ms |
+| Tessellate a 500-face body at default quality | under 50 ms | 3.5 ms |
+| `Body::check` on a 500-face prism | under 5 ms | 2.6 ms |
 
 ## Layout
 
@@ -67,14 +123,17 @@ unless your setup already provides a linker. On Linux, install the packages list
 | `crates/mf-tess` | Display meshes from solid bodies |
 | `crates/mf-doc` | Document model, parameters, undo, file format, autosave |
 | `crates/mf-cmd` | Commands, settings, key bindings |
-| `crates/mf-feat` | Feature kinds linking the document to modelling operations |
+| `crates/mf-diag` | Log file, crash reports, string table |
+| `crates/mf-feat` | Feature kinds linking the document to modelling operations; shape and display cache |
+| `crates/mf-session` | Headless core: open documents, every document command, recovery, scene snapshot |
 | `crates/mf-render` | wgpu renderer with picking and camera |
 | `crates/mf-app` | The `manifold` program: shell, workbenches, viewport |
 | `assets/logo` | Logo sources (SVG) and generated PNG and ICO files |
-| `tools/brandgen` | Tool that generates the logo rasters |
-| `docs` | Architecture, roadmap, guide site files |
+| `tools` | Logo generator, import-library script, site checker |
+| `docs` | Architecture, roadmap, guide site |
 
-The design rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The design rules are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). See also
+[CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

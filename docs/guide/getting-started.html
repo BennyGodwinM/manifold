@@ -97,19 +97,22 @@ cargo run --release -p mf-app    # optimised build</code></pre>
 <div class="scroll"><table>
 <thead><tr><th>Option</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>--open &lt;file&gt;</code></td><td>Open a document.<!-- VERIFY-UI --></td></tr>
-<tr><td><code>--script &lt;file.jsonl&gt;</code></td><td>Run a <a href="automation.html">script</a>.<!-- VERIFY-UI --></td></tr>
-<tr><td><code>--batch</code></td><td>Run without a window and print a JSON report.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--open &lt;file&gt;</code></td><td>Open a document.</td></tr>
+<tr><td><code>--script &lt;file.jsonl&gt;</code></td><td>Run a <a href="automation.html">script</a>.</td></tr>
+<tr><td><code>--batch</code></td><td>Run without a window and print a JSON report.</td></tr>
 <tr><td><code>--run &lt;id:{json}&gt;</code></td><td>Run a command; repeatable. Also a comma-separated list of ids.</td></tr>
-<tr><td><code>--demo</code></td><td>Build the demonstration part.<!-- VERIFY-UI --></td></tr>
-<tr><td><code>--demo-stress &lt;n&gt;</code></td><td>Build a product of <var>n</var> instances.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--demo</code></td><td>Build the demonstration part, one of each primitive. Window only.</td></tr>
+<tr><td><code>--demo-stress &lt;n&gt;</code></td><td>Build a test product of <var>n</var> instances (<code>debug.stress_shapes</code> distinct shapes). Window only.</td></tr>
+<tr><td><code>--stress-detail &lt;n&gt;</code></td><td>Make the shapes of <code>--demo-stress</code> <var>n</var> times finer (1 to 64), for heavy rendering checks.</td></tr>
 <tr><td><code>--view &lt;name&gt;</code></td><td><code>front</code>, <code>back</code>, <code>left</code>, <code>right</code>, <code>top</code>, <code>bottom</code> or <code>iso</code>.</td></tr>
 <tr><td><code>--shot &lt;file.png&gt;</code></td><td>Draw the window, save a picture and exit. Settings are not written.</td></tr>
+<tr><td><code>--bench &lt;file.json&gt;</code></td><td>Turn the view, then move the selection down the tree, for <code>debug.bench_frames</code> frames each; save the frame timings and exit.</td></tr>
 <tr><td><code>--size &lt;W&gt;x&lt;H&gt;</code></td><td>Window size.</td></tr>
 <tr><td><code>--theme oled|light</code></td><td>Theme for this run only.</td></tr>
 <tr><td><code>--config &lt;dir&gt;</code></td><td>Folder for settings, logs and crash reports.</td></tr>
 <tr><td><code>--help</code>, <code>-h</code></td><td>Print the options.</td></tr>
 </tbody></table></div>
+<p>Started without <code>--open</code>, <code>--script</code>, <code>--demo</code> or <code>--demo-stress</code>, the window begins with a new empty part. <code>--view</code>, <code>--shot</code>, <code>--size</code> and <code>--theme</code> apply to the window; <code>--batch</code> ignores them, as it does <code>--bench</code> and <code>--stress-detail</code>. See <a href="automation.html">Automation</a> for scripts and batch mode.</p>
 <p>An unknown option or a bad value prints the usage text and exits with code 2. A start-up failure exits with code 1.</p>
 </main>
 </div>

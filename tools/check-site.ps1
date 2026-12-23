@@ -1,6 +1,7 @@
 # Checks the guide site in docs/: every page is well-formed, has a title, a
 # description and the shared navigation, every local link and image exists, no
-# page or style sheet loads anything from outside, and text colours keep a
+# page or style sheet loads anything from outside, no VERIFY-UI marker is left,
+# and text colours keep a
 # contrast of at least 7:1 in both themes. Exits 1 on any failure.
 $ErrorActionPreference = "Stop"
 $docs = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\docs"))
@@ -58,6 +59,7 @@ foreach ($page in $pages) {
 
     foreach ($element in (Get-Nodes $xml "//*[@href or @src]")) {
         $tag = $element.LocalName
+        if ($tag -eq "base") { continue } # the 404 page's address on GitHub Pages
         foreach ($attribute in "href", "src") {
             $value = $element.GetAttribute($attribute)
             if (-not $value) { continue }
@@ -142,7 +144,10 @@ foreach ($theme in "dark", "light") {
             $theme, (($body[1] + 0.05) / ($body[0] + 0.05)), $lowest, $pair)
 }
 
-$unverified = @($pages | Select-String -SimpleMatch "<!-- VERIFY-UI -->")
+$unverified = @($pages | Select-String -SimpleMatch "VERIFY-UI")
+foreach ($marker in $unverified) {
+    Add-Failure $marker.Path.Substring($docs.Length + 1) "VERIFY-UI marker on line $($marker.LineNumber)"
+}
 Write-Host "pages: $($pages.Count), local links and images checked: $links, VERIFY-UI markers: $($unverified.Count)"
 if ($failures.Count) {
     $failures | ForEach-Object { Write-Host "FAIL $_" }

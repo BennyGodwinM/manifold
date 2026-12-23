@@ -113,8 +113,11 @@
 <tr><td><code>view.fit_on_standard</code></td><td>false</td><td>Fit all on standard views</td></tr>
 <tr><td><code>view.hover_highlight</code></td><td>true</td><td>Highlight under the cursor</td></tr>
 <tr><td><code>view.stats_overlay</code></td><td>false</td><td>Show frame statistics</td></tr>
-<tr><td><code>view.plane_min_size</code></td><td>30</td><td>Smallest reference plane half-size, mm (0.001 to 1e9)</td></tr>
-<tr><td><code>view.plane_margin</code></td><td>1.2</td><td>Reference plane size relative to the model (1 to 10)</td></tr>
+<tr><td><code>view.plane_min_size</code></td><td>5</td><td>Smallest reference plane half-size, mm (0.001 to 1e9)</td></tr>
+<tr><td><code>view.plane_size</code></td><td>0.15</td><td>Reference plane half-size as a share of the model's largest side (0 to 10)</td></tr>
+<tr><td><code>view.plane_opacity</code></td><td>0.02</td><td>Reference plane fill opacity (0 to 1)</td></tr>
+<tr><td><code>view.plane_fit_factor</code></td><td>3</td><td>Room around the planes when a part has no solid (1 to 20)</td></tr>
+<tr><td><code>view.plane_tint_solids</code></td><td>false</td><td>Tint solids seen through a reference plane</td></tr>
 <tr><td><code>select.toggle_modifier</code></td><td>ctrl</td><td>Key that adds to the selection: ctrl, shift, alt</td></tr>
 </tbody></table></div>
 <h2>Rendering</h2>
@@ -163,6 +166,7 @@
 <tr><td><code>crash.log_lines</code></td><td>100</td><td>Log lines in a crash report (0 to 500)</td></tr>
 <tr><td><code>crash.keep_reports</code></td><td>20</td><td>Crash reports kept (1 to 1000)</td></tr>
 <tr><td><code>debug.stress_shapes</code></td><td>100</td><td>Shapes in the stress product (1 to 1000)</td></tr>
+<tr><td><code>debug.bench_frames</code></td><td>200</td><td>Frames timed by <code>--bench</code> (1 to 100000)</td></tr>
 </tbody></table></div>
 <h2>Sizes</h2>
 <p>All sizes are in interface points and are multiplied by <code>ui.scale</code>.</p>
@@ -215,7 +219,7 @@
 <tr><td><code>selection</code></td><td>Selection fill</td><td><code>12406eff</code></td><td><code>bfdcffff</code></td></tr>
 <tr><td><code>icon</code></td><td>Icon lines</td><td><code>d5dbe4ff</code></td><td><code>2a3644ff</code></td></tr>
 <tr><td><code>error</code></td><td>Errors</td><td><code>ff5c66ff</code></td><td><code>c42b36ff</code></td></tr>
-<tr><td><code>plane</code></td><td>Reference plane fill</td><td><code>3b9cff14</code></td><td><code>0a66c814</code></td></tr>
+<tr><td><code>plane</code></td><td>Reference plane fill (its opacity is <code>view.plane_opacity</code>)</td><td><code>3b9cffff</code></td><td><code>0a66c8ff</code></td></tr>
 <tr><td><code>plane_edge</code></td><td>Reference plane outline</td><td><code>4a78acff</code></td><td><code>5a86bcff</code></td></tr>
 <tr><td><code>shadow</code></td><td>Shadow</td><td><code>000000b0</code></td><td><code>00000030</code></td></tr>
 <tr><td><code>axis_x</code></td><td>X axis</td><td><code>ff5c66ff</code></td><td><code>c42b36ff</code></td></tr>

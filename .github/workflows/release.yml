@@ -1,0 +1,150 @@
+name: Release
+
+# A pushed tag v<workspace version> builds, tests and publishes a GitHub release.
+# A manual run is a rehearsal: everything except publishing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (windows-x64)
+    runs-on: windows-latest
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustup default stable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Read the version and check the tag
+        shell: pwsh
+        run: |
+          $json = cargo metadata --no-deps --format-version 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (($json | ConvertFrom-Json).packages | Where-Object name -eq 'mf-app').version
+          if (-not $version) { Write-Host '::error::no version found for mf-app'; exit 1 }
+          $workspace = [regex]::Match((Get-Content Cargo.toml -Raw),
+              '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($version -cne $workspace) {
+              Write-Host "::error::mf-app is $version but the workspace version is '$workspace'"
+              exit 1
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "v$version") {
+              Write-Host "::error::tag '$env:GITHUB_REF_NAME' does not match the workspace version: expected 'v$version'"
+              exit 1
+          }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "PACKAGE=manifold-$version-windows-x64.zip" >> $env:GITHUB_ENV
+
+      - name: Write the release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $wanted = '^## \[?' + [regex]::Escape($env:VERSION) + '\]?(\s|$)'
+          $inside = $false
+          $notes = foreach ($line in Get-Content CHANGELOG.md -Encoding utf8) {
+              if ($line -match '^## ') { $inside = $line -match $wanted; continue }
+              if ($inside) { $line }
+          }
+          if (-not ($notes | Where-Object { $_.Trim() })) {
+              Write-Host "::error::CHANGELOG.md has no section for $env:VERSION"
+              exit 1
+          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $notes | Set-Content dist/release-notes.md -Encoding utf8
+
+      - name: Test
+        shell: pwsh
+        run: cargo test --workspace --locked
+
+      - name: Build
+        shell: pwsh
+        env:
+          # The download must run without the Visual C++ redistributable.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          # build.rs embeds the icon with the resource compiler named in MF_RC.
+          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\rc.exe" |
+              Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $rc) { Write-Host '::error::rc.exe not found in the Windows SDK'; exit 1 }
+          $env:MF_RC = $rc.FullName
+          cargo build --release --locked -p mf-app --target $env:TARGET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Check that the icon is embedded and the program runs
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "target/$env:TARGET/release/manifold.exe").Path
+          Add-Type -Namespace Win32 -Name Resources -MemberDefinition @'
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+          public static extern IntPtr LoadLibraryEx(string name, IntPtr file, uint flags);
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+          public static extern IntPtr FindResource(IntPtr module, IntPtr name, IntPtr type);
+          [DllImport("kernel32.dll")]
+          public static extern bool FreeLibrary(IntPtr module);
+          '@
+          # 2 = load as data; resource 1 of type 14 (RT_GROUP_ICON) is the icon build.rs adds.
+          $module = [Win32.Resources]::LoadLibraryEx($exe, [IntPtr]::Zero, 2)
+          if ($module -eq [IntPtr]::Zero) { Write-Host '::error::cannot read manifold.exe'; exit 1 }
+          $icon = [Win32.Resources]::FindResource($module, [IntPtr]1, [IntPtr]14)
+          [void][Win32.Resources]::FreeLibrary($module)
+          if ($icon -eq [IntPtr]::Zero) { Write-Host '::error::manifold.exe has no embedded icon'; exit 1 }
+
+          & $exe --help
+          if ($LASTEXITCODE) { Write-Host '::error::--help failed'; exit 1 }
+          & $exe --config "$env:RUNNER_TEMP/smoke" --batch --run doc.new_part
+          if ($LASTEXITCODE) { Write-Host '::error::batch run failed'; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive -DestinationPath "dist/$env:PACKAGE" -Path `
+              "target/$env:TARGET/release/manifold.exe", README.md, LICENSE, CHANGELOG.md
+          $hash = (Get-FileHash "dist/$env:PACKAGE" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $env:PACKAGE`n" | Set-Content "dist/$env:PACKAGE.sha256" -Encoding ascii -NoNewline
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+
+      - name: Verify the checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum --check ./*.sha256)
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.sha256 \
+            --verify-tag \
+            --title "Manifold ${GITHUB_REF_NAME#v}" \
+            --notes-file dist/release-notes.md

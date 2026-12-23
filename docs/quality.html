@@ -55,11 +55,19 @@
 <h1>Quality</h1>
 <p class="lead">The <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">architecture</a> sets a bar that applies to every crate at every stage. This page says how each row is met today, including what is not yet covered.</p>
 
+<h2>What works today</h2>
+<p>Stage 1: parts built from primitive solids (block, cylinder, cone, sphere, torus, prism) and reference planes; a specification tree with rename, hide, suppress, delete and undo; mass properties; products that place saved parts by instance; <code>.mfd</code> files with autosave and recovery; scripts, batch mode and macro recording.</p>
+<h2>What does not work yet</h2>
+<p>There is no sketcher, no pad or pocket, no booleans, fillets or chamfers, no assembly constraints, no drawings, and no import or export of STEP, IGES, STL or other formats. Solids in one body are not merged.</p>
+
+<h2>Building</h2>
+<p>Rust 1.95 or newer. On the <code>windows-gnullvm</code> toolchain, run <code>rustup component add llvm-tools</code> and then <code>tools\make-import-libs.ps1</code> once; see <a href="guide/getting-started.html">Getting started</a>.</p>
+
 <h2>The bar</h2>
 <div class="scroll"><table>
 <thead><tr><th>Area</th><th>Requirement</th><th>Today</th></tr></thead>
 <tbody>
-<tr><td>Never lose work</td><td>Atomic saves, autosave journal, crash report that leaves the journal, transactional operations</td><td>Saves are atomic, edits are transactions, journals and crash reports exist; tested in the library crates (failed writes, failing evaluators, recovery). Autosave and the recovery offer in the window are being finished.<!-- VERIFY-UI --></td></tr>
+<tr><td>Never lose work</td><td>Atomic saves, autosave journal, crash report that leaves the journal, transactional operations</td><td>Saves are atomic, edits are transactions, the window autosaves and offers recovery, and a crash writes a report and a journal. Tested with failed writes, failing evaluators and recovery, including headless tests of the window</td></tr>
 <tr><td>Files outlive versions</td><td>A golden file per schema version, loaded forever; newer files refused</td><td>Golden files for schema versions 1 and 2 and migration tests</td></tr>
 <tr><td>Hostile input</td><td>No parser panics, hangs or allocates without bound</td><td>Mutation and truncation tests on the container, display cache, mesh format and serialised bodies</td></tr>
 <tr><td>Valid geometry</td><td>Every returned body passes <code>Body::check</code>; closed-form comparisons</td><td>Checked by every builder; primitives compared with exact volume, area, centroid and inertia</td></tr>
@@ -74,7 +82,7 @@
 </tbody></table></div>
 
 <h2>Tests</h2>
-<p>Tests passing on 2026-12-23 on Windows, counted by running <code>cargo test -p</code> for each finished crate. The application crate is still being worked on and is not counted.</p>
+<p>Tests passing on 2026-12-23 on Windows, counted by running <code>cargo test -p</code> for each crate.</p>
 <div class="scroll"><table>
 <thead><tr><th>Crate</th><th>Tests</th></tr></thead>
 <tbody>
@@ -83,13 +91,14 @@
 <tr><td><code>mf-topo</code></td><td>85</td></tr>
 <tr><td><code>mf-ops</code></td><td>69</td></tr>
 <tr><td><code>mf-tess</code></td><td>75</td></tr>
-<tr><td><code>mf-doc</code></td><td>108</td></tr>
+<tr><td><code>mf-doc</code></td><td>110</td></tr>
 <tr><td><code>mf-feat</code></td><td>34</td></tr>
-<tr><td><code>mf-session</code></td><td>53</td></tr>
+<tr><td><code>mf-session</code></td><td>55</td></tr>
 <tr><td><code>mf-cmd</code></td><td>42</td></tr>
 <tr><td><code>mf-diag</code></td><td>38</td></tr>
 <tr><td><code>mf-render</code></td><td>13</td></tr>
-<tr><td><strong>Total</strong></td><td><strong>748</strong></td></tr>
+<tr><td><code>mf-app</code></td><td>69</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>821</strong></td></tr>
 </tbody></table></div>
 <p>Continuous integration runs format, lint and tests on Windows and Linux; GPU tests are skipped on Linux.</p>
 

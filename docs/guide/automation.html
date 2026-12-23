@@ -83,10 +83,10 @@
 <tr><td><code>product.insert_instance</code></td><td>definition or path, placement (16 numbers, column-major), parent, name</td><td>Place a part or definition in a product</td></tr>
 <tr><td><code>product.refresh</code></td><td></td><td>Read referenced files again</td></tr>
 <tr><td><code>measure.mass_properties</code></td><td>node*</td><td>Volume, area, centroid and inertia</td></tr>
-<tr><td><code>debug.stress_product</code></td><td>shapes (100), instances (10000)</td><td>Build a large test product</td></tr>
+<tr><td><code>debug.stress_product</code></td><td>shapes (100), instances (10000), detail (1; up to 64)</td><td>Build a large test product</td></tr>
 </tbody></table></div>
 <p>Feature kinds for <code>feature.insert</code> and their parameters are listed under <a href="part-design.html">Part design</a>. A parameter value is a number for lengths, angles and reals, a whole number, true or false, a string, three numbers for a point or vector, sixteen for a transform, or a list of [x, y] pairs for a prism profile.</p>
-<p>The window adds commands of its own for views, panels and dialogs (for example <code>view.iso</code>, <code>view.fit_all</code>, <code>app.preferences</code>). The command search (<kbd>Ctrl</kbd>+<kbd>F</kbd>) lists what is available. <!-- VERIFY-UI --></p>
+<p>The window adds commands of its own for views, panels, dialogs, editing the selection and macros (for example <code>view.iso</code>, <code>view.fit_all</code>, <code>feature.edit</code>, <code>app.preferences</code>, <code>tools.record_macro</code>). The command search (<kbd>Ctrl</kbd>+<kbd>F</kbd>) finds them. In the window, several document commands can also be run without arguments: they then open a file dialog, act on the selection or open a panel.</p>
 
 <h2>Scripts</h2>
 <p>A script is a text file with one JSON object per line: <code>id</code> and, if needed, <code>args</code>. Blank lines are skipped. A bad line is reported with its number.</p>
@@ -95,19 +95,22 @@
 {"id":"feature.insert","args":{"kind":"prim.cylinder","params":{"radius":8,"height":30}}}
 {"id":"doc.save_as","args":{"path":"bracket.mfd"}}</code></pre>
 <p>A script cannot yet use the result of an earlier line, so commands that need a node id must be given the number.</p>
-<pre><code>manifold --script part.jsonl <!-- VERIFY-UI --></code></pre>
+<pre><code>manifold --script part.jsonl</code></pre>
+<p>In the window, the script runs as soon as the window has its size. The first failing command stops the remaining start-up commands and is shown and logged; the window stays open. Combined with <code>--shot</code>, the picture is still saved and the exit code is 1. A script that cannot be read or parsed stops the program from starting.</p>
 
 <h2>Running commands from the command line</h2>
-<p><code>--run</code> takes a comma-separated list of ids, or one <code>id:{json}</code> with arguments, and may be repeated: <!-- VERIFY-UI --></p>
+<p><code>--run</code> takes a comma-separated list of ids, or one <code>id:{json}</code> with arguments, and may be repeated. These commands run after <code>--open</code> and <code>--script</code>:</p>
 <pre><code>manifold --run view.top
 manifold --run 'feature.insert:{"kind":"prim.block","params":{"dx":20}}'</code></pre>
 
+<p>The quoting above is for a Unix-like shell or PowerShell 7.3 and later. In Windows PowerShell 5.1, also escape the inner quotes: <code>'feature.insert:{\"kind\":\"prim.block\"}'</code>.</p>
+
 <h2>Batch mode</h2>
-<p><code>--batch</code> runs without a window: first <code>--open</code>, then the <code>--script</code> file, then each <code>--run</code>. It prints one JSON report and stops at the first failing command with a non-zero exit code. Only document commands exist in batch mode. <!-- VERIFY-UI --></p>
-<p>On success the report is <code>{"ok":true,"steps":…,"results":[…]}</code>, each result giving the id and the command's report: document, created node, nodes in error and data. On failure it gives <code>ok: false</code>, the file, line, id, error and the number of commands done.</p>
+<p><code>--batch</code> runs without a window: first <code>--open</code>, then the <code>--script</code> file, then each <code>--run</code>. It prints one JSON report and stops at the first failing command with a non-zero exit code. Only document commands exist in batch mode, no part is created for you, and <code>--demo</code>, <code>--demo-stress</code>, <code>--view</code>, <code>--shot</code>, <code>--size</code> and <code>--theme</code> are ignored. The exit code is 0 on success and 1 on failure.</p>
+<p>On success the report is <code>{"ok":true,"steps":…,"results":[…]}</code>, each result giving the id and the command's report: document, created node, nodes in error and data. On failure it gives <code>ok: false</code>, the file, line, id, error and the number of commands done. For a <code>--run</code> command the file is null and the line is its position among the <code>--run</code> commands; a script that cannot be read or parsed reports the file, line and error.</p>
 
 <h2>Macro recording</h2>
-<p><em>Start Recording</em> and <em>Stop Recording</em> write the document commands you run as a script, to a given path or to <code>macros\macro-&lt;time&gt;.jsonl</code> in the settings folder. Only successful commands are recorded. If the document is new and untouched, the script begins with the command that created it. <!-- VERIFY-UI --></p>
+<p>The <em>Record</em> button in the Tools section starts and stops recording; <code>tools.record_start</code> (with an optional <code>path</code>) and <code>tools.record_stop</code> do the same. The document commands you run, including selection, are written as a script to that path or to <code>macros\macro-&lt;time&gt;.jsonl</code> in the settings folder. Only successful commands are recorded, a feature panel records one command when you press OK, and view and window commands are not recorded. If the document is new and untouched, the script begins with the command that created it.</p>
 
 <div class="note"><p>A scripting language, plug-ins and design tables are planned for stage 6.</p></div>
 <p class="source">Source: <code>crates/mf-session/src/commands.rs</code>, <code>crates/mf-app/src/script.rs</code>, <code>batch.rs</code>, <code>cli.rs</code>.</p>

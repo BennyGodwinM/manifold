@@ -53,7 +53,7 @@
 </nav>
 <main id="content">
 <h1>Products</h1>
-<div class="status"><p>A product places parts in space. Assembly constraints, mechanisms and bills of materials are <span class="planned">planned for stage 4</span>. The behaviour below is implemented in the document core; in the window, the Assembly section of the action bar offers New Product, Existing Component and Refresh Links.<!-- VERIFY-UI --></p></div>
+<div class="status"><p>A product places parts in space. Assembly constraints, mechanisms and bills of materials are <span class="planned">planned for stage 4</span>. In the window, the Assembly section of the action bar offers New Product, Existing Component, Refresh Links, Mass Properties, Hide/Show and Delete. <em>Existing Component</em> asks for a file in the product's folder or below it (save the product first) and places it at the origin; to give a placement, use the <code>product.insert_instance</code> command.</p></div>
 
 <h2>Definitions and instances</h2>
 <p>A new product contains a <strong>Definitions</strong> folder. A definition is a part body (or a group) stored there; it is not drawn by itself. An <strong>instance</strong> places something at a rigid transform. Its source is either:</p>
@@ -84,7 +84,7 @@
 
 <h2>Stress test</h2>
 <p><code>debug.stress_product</code> creates an unsaved product named "Stress": by default 100 distinct shapes (1 to 1,000) and 10,000 instances on a square grid with 40 mm spacing. A product may expand to at most 1,000,000 instances (<code>product.max_instances</code>).</p>
-<p><code>manifold --demo-stress 10000</code> builds such a product at start-up.<!-- VERIFY-UI --></p>
+<p><code>manifold --demo-stress 10000</code> builds such a product at start-up.</p>
 <figure>
 <img src="../assets/shots/view-stress.png" width="1600" height="900" data-final="s1-product" alt="A square grid of ten thousand small coloured solids with a statistics box: 10000 of 10000 instances, 6 draw calls, 5,421,340 triangles." />
 <figcaption>An earlier demonstration scene of 10,000 copies, with the statistics overlay: 10,000 instances, 5,421,340 triangles, 6 draw calls. The frame time shown is CPU time only.</figcaption>

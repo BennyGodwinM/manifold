@@ -53,7 +53,7 @@
 </nav>
 <main id="content">
 <h1>Part design</h1>
-<div class="status"><p>Stage 1 offers primitive solids only. Sketches, pads, pockets, fillets and booleans are <span class="planned">planned for stage 2</span>. In the window, choose a primitive in the Model section of the action bar, set its values in the panel and press OK; double-click it in the tree to change it.<!-- VERIFY-UI --> The same operations are commands, listed under <a href="automation.html">Automation</a>.</p></div>
+<div class="status"><p>Stage 1 offers primitive solids only. Sketches, pads, pockets, fillets and booleans are <span class="planned">planned for stage 2</span>. In the window, choose a primitive in the Model section of the action bar, set its values in the panel and press OK; double-click it in the tree to change it. The same operations are commands, listed under <a href="automation.html">Automation</a>.</p></div>
 
 <h2>A new part</h2>
 <p>A new part holds three reference planes and one body, <strong>PartBody</strong>.</p>
@@ -108,7 +108,7 @@
 <tr><td>Rename</td><td><code>feature.rename</code></td><td>Renaming the root renames the document.</td></tr>
 <tr><td>Hide or show</td><td><code>node.set_visible</code></td><td>Display only; geometry is untouched.</td></tr>
 <tr><td>Suppress</td><td><code>feature.suppress</code></td><td>The feature is left out of the rebuild and of its body; it can be switched back on.</td></tr>
-<tr><td>Delete</td><td><code>feature.delete</code>, <code>feature.delete_many</code></td><td>Removes the node and everything below it. The command refuses while another node uses it: <em>'X' is used by 'Y'</em>. The <kbd>Delete</kbd> key in the window instead offers to delete the users too.<!-- VERIFY-UI --></td></tr>
+<tr><td>Delete</td><td><code>feature.delete</code>, <code>feature.delete_many</code></td><td>Removes the node and everything below it. The command refuses while another node uses it: <em>'X' is used by 'Y'</em>. In the window, <kbd>Delete</kbd> instead lists everything that would go and asks first when the selection has children or is used by other nodes.</td></tr>
 <tr><td>Undo, redo</td><td><code>edit.undo</code>, <code>edit.redo</code></td><td>100 steps by default. A new edit clears the redo list. Selection changes are not undo steps.</td></tr>
 </tbody></table></div>
 
@@ -121,7 +121,7 @@
 </figure>
 
 <h2>Mass properties</h2>
-<p>The <em>Mass Properties</em> command (<code>measure.mass_properties</code>) reports volume, surface area, centroid and the inertia tensor about the centroid for unit density, for the selected node or, with nothing selected, the whole document.<!-- VERIFY-UI --> For a body or an assembly the contributions are combined. The method and its accuracy are described in <a href="../theory/mass-properties.html">Mass properties</a>.</p>
+<p>The <em>Mass Properties</em> command (<code>measure.mass_properties</code>) reports volume, surface area, centroid and the inertia tensor about the centroid for unit density, for the selected node or, with nothing selected, the whole document. The window shows them in a panel, in the document's units, and measures again after an edit. For a body or an assembly the contributions are combined. The method and its accuracy are described in <a href="../theory/mass-properties.html">Mass properties</a>.</p>
 <figure>
 <img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-props" alt="Demonstration solids with the cylinder selected and tinted orange." />
 <figcaption>A selected solid. This picture does not show the mass-properties panel.</figcaption>

@@ -89,10 +89,11 @@
 <ul>
 <li>A journal is a complete copy of the document, written atomically: <code>name.mfd.recover</code> beside the file, or, for a document never saved, a file in the recovery folder.</li>
 <li>A clean save or close removes the journal.</li>
+<li>While a program writes a journal it holds a lock on <code>&lt;journal&gt;.lock</code>. A second running copy neither offers nor discards a locked journal.</li>
 <li>Opening a file reports a journal that is at least as new as the file. <code>doc.recover</code> loads it.</li>
 <li>A journal left by an earlier run is never overwritten: it is set aside as <code>name.mfd.recover.keptN</code>. The newest 5 are kept (<code>files.kept_recoveries</code>).</li>
 </ul>
-<p>The window journals changed documents every <code>files.autosave_seconds</code> seconds (default 60; 0 is off) and offers to recover, open the saved file or discard.<!-- VERIFY-UI --></p>
+<p>The window journals changed documents every <code>files.autosave_seconds</code> seconds (default 60; 0 is off), and a crash writes a journal of unsaved work as the program goes down. At the next start, and when you open a file that has a newer journal, it offers to <em>Recover</em>, <em>Open saved</em> (for documents that have a file) or <em>Discard</em>. Closing that window without choosing leaves the journals, and you are asked again at the next start.</p>
 
 <h2>Versions and the compatibility promise</h2>
 <p>The current schema version is 2 (version 2 added point lists). Every schema version that has been released keeps loading: each has a migration to the next, and a <em>golden file</em> saved with that version is committed to the repository and opened by the tests on every run. Golden files are never regenerated or edited. A newer file is refused by an older program.</p>
