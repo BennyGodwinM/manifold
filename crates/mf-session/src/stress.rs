@@ -1,0 +1,113 @@
+//! A large product for performance checks.
+
+use mf_doc::product::{DEFINITIONS_KIND, SourceNode, translation};
+use mf_doc::{DocKind, Document, NodeId, NodeSpec, Value};
+use mf_feat::{FeatureRegistry, kinds};
+
+use crate::document::Mode;
+use crate::error::{SessionError, failed};
+use crate::session::{Report, Session};
+
+const MAX_SHAPES: usize = 1000;
+const SPACING: f64 = 40.0;
+
+/// Kind and lengths of the `i`-th distinct shape.
+fn shape(i: usize) -> (&'static str, Vec<(&'static str, f64)>) {
+    // Unique for every index, small enough to keep the grid spacing.
+    let s = i as f64 * 0.01;
+    match i % 6 {
+        0 => (
+            kinds::BLOCK,
+            vec![("dx", 8.0 + s), ("dy", 6.0), ("dz", 4.0)],
+        ),
+        1 => (kinds::CYLINDER, vec![("radius", 3.0 + s), ("height", 9.0)]),
+        2 => (
+            kinds::CONE,
+            vec![
+                ("bottom_radius", 5.0 + s),
+                ("top_radius", 2.0),
+                ("height", 8.0),
+            ],
+        ),
+        3 => (kinds::SPHERE, vec![("radius", 4.0 + s)]),
+        4 => (
+            kinds::TORUS,
+            vec![("major_radius", 7.0 + s), ("minor_radius", 2.0)],
+        ),
+        _ => (kinds::PRISM, vec![("height", 5.0 + s)]),
+    }
+}
+
+fn product(
+    features: &FeatureRegistry,
+    shapes: usize,
+    instances: usize,
+) -> mf_doc::Result<Document> {
+    let mut doc = Document::new(DocKind::Product, "Stress");
+    let root = doc.root();
+    doc.transact("stress product", |tx| {
+        let definitions = tx.add(root, NodeSpec::new(DEFINITIONS_KIND, "Definitions"))?;
+        let mut parts: Vec<NodeId> = Vec::with_capacity(shapes);
+        for i in 0..shapes {
+            let body = tx.add(
+                definitions,
+                NodeSpec::new(kinds::PART_BODY, format!("Part.{}", i + 1)),
+            )?;
+            let (kind, lengths) = shape(i);
+            let mut spec = NodeSpec::new(kind, format!("Shape.{}", i + 1));
+            for p in features.schema(kind).into_iter().flat_map(|s| &s.params) {
+                let value = lengths
+                    .iter()
+                    .find(|(n, _)| *n == p.name)
+                    .map_or_else(|| p.default.clone(), |&(_, v)| Value::Length(v));
+                spec = spec.with_param(p.name.clone(), value);
+            }
+            let feature = tx.add(body, spec)?;
+            tx.set_param(body, kinds::MEMBERS, Value::RefList(vec![feature]))?;
+            parts.push(body);
+        }
+        let side = instances.isqrt().max(1);
+        for i in 0..instances {
+            tx.add_instance(
+                root,
+                format!("Instance.{}", i + 1),
+                "",
+                SourceNode::Embedded(parts[i % shapes]),
+                translation(
+                    (i % side) as f64 * SPACING,
+                    (i / side) as f64 * SPACING,
+                    0.0,
+                ),
+            )?;
+        }
+        Ok(())
+    })?;
+    doc.clear_history();
+    Ok(doc)
+}
+
+impl Session {
+    /// A new product of `instances` instances of `shapes` distinct parts.
+    ///
+    /// # Errors
+    /// The counts are out of range.
+    pub fn stress_product(
+        &mut self,
+        shapes: usize,
+        instances: usize,
+    ) -> Result<Report, SessionError> {
+        if !(1..=MAX_SHAPES).contains(&shapes) || instances > self.options.max_instances {
+            return Err(failed(format!(
+                "need 1 to {MAX_SHAPES} shapes and at most {} instances",
+                self.options.max_instances
+            )));
+        }
+        let doc = product(&self.features, shapes, instances)?;
+        let id = self.adopt(doc, Mode::Lightweight);
+        if let Some(open) = self.documents.get_mut(&id) {
+            open.saved_revision = None;
+            open.ensure_design(&self.features, self.options.spare_shapes);
+        }
+        Ok(self.report())
+    }
+}

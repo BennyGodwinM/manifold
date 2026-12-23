@@ -9,3 +9,17 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-math = { path = "../mf-math" }
+mf-topo = { path = "../mf-topo" }
+mf-ops = { path = "../mf-ops" }
+mf-tess = { path = "../mf-tess" }
+mf-doc = { path = "../mf-doc" }
+mf-diag = { path = "../mf-diag" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rayon.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
