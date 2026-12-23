@@ -17,7 +17,7 @@ Read this first in a new session, then `docs/ARCHITECTURE.md`.
 | Logo | Solid with a cut: isometric block with a pocket and one filleted edge, blue edges on black |
 | Platforms | Windows first, portable code |
 | Model scale | Full product, 10,000+ parts |
-| Publishing | Public MIT repository `BennyGodwinM/manifold` with a GitHub Pages guide; each release needs its own go-ahead |
+| Publishing | Public MIT repository `BennyGodwinM/manifold` with a GitHub Pages guide. On 2026-12-22, before going to sleep, the user said: "You have full admin right to publish, create and manage and merge PRs etc", after "No need to stop other than handoff, keep going till completion". Lead session's reading: for this repository, creating it, pushing, opening and merging PRs, enabling Pages and publishing releases need no further go-ahead. A release is still only cut when its stage passes every gate, and the README states honestly what works |
 | Run length | Keep going stage after stage; hand off to a new session at about 300K context. "You need to automatically hand over sessions": start the follow-on session without asking, briefed from this file |
 | Method | "Effective use": lead session plans and verifies, Sonnet medium-effort workers build |
 

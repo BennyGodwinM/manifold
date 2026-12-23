@@ -74,6 +74,23 @@ detail, LZ4), `THMB` thumbnail (PNG). Unknown sections are preserved on save. Sa
 (write to temp file, flush, rename). Every schema version has a migration to the next.
 Autosave writes a journal beside the file; on start a newer journal offers recovery.
 
+## Enterprise bar (binding on every crate, checked at every stage)
+
+| Area | Requirement | How it is checked |
+|---|---|---|
+| Never lose work | Atomic saves; autosave journal; a crash writes a report and leaves the journal intact; every modelling operation is transactional (failure leaves the model unchanged) | Tests that kill a save midway, inject evaluator failures, and trigger the panic hook |
+| Files outlive versions | Every schema version ever released keeps loading: a golden file per version lives in `tests/golden/` and is loaded in CI forever. A newer file is refused with a clear message, never half-read | Golden-file tests; migration chain tests |
+| Hostile input | No parser (container now; STEP, IGES, scripts later) may panic, hang or allocate without bound on malformed input. Length fields are validated against the real file size before allocating | Property tests feeding mutated and truncated files |
+| Valid geometry | Every body an operation returns passes `Body::check`; results are compared with closed-form answers | Checker call in every test; analytic comparisons |
+| Determinism | Same inputs give bit-identical results whatever the thread count (ordered parallel reductions, no hash-order dependence in output) | Tests run with 1 and N threads and compare |
+| Performance | Budgets in `docs/ROADMAP.md` are measured by benchmarks; a regression past budget fails the stage | `cargo bench` / stress examples, numbers recorded |
+| Supply chain | Permissive licences only (MIT, Apache-2.0, BSD, Zlib, ISC, Unicode); no GPL/LGPL; no known advisories; `Cargo.lock` committed; few dependencies | `cargo deny check` in CI (`deny.toml`) |
+| Diagnostics | Rotating log file with user-set level; errors carry context (which node, which operation, why); nothing fails silently | Review; tests assert error messages name the failing node |
+| Automation parity | Anything the UI can do is a registered command callable with arguments | Test enumerates UI buttons and asserts each maps to a command |
+| Reach | All user-visible text goes through one string table (translation-ready); every control has an accessible name and is keyboard reachable | Review; AccessKit names used by UI tests |
+| Untrusted files | Opening a file never runs code or touches paths outside the document's folder without the user asking | Review; path-traversal tests on references |
+| Honest status | README and guide state what works and what does not | Review each release |
+
 ## Quality gates (every stage)
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
