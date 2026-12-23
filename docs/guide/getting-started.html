@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Stage 1 of 8, not released</span>
+<span class="tag">Version 0.1.0, stage 1 of 8</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -53,7 +53,10 @@
 </nav>
 <main id="content">
 <h1>Getting started</h1>
-<p class="lead">Manifold is built from source. There is no installer or release yet.</p>
+<p class="lead">On Windows, download the zip from the releases page and run <code>manifold.exe</code>. On other systems, or to work on the code, build from source.</p>
+
+<h2>Download (Windows)</h2>
+<p>Each release on the <a href="https://github.com/BennyGodwinM/manifold/releases">releases page</a> has a file <code>manifold-&lt;version&gt;-windows-x64.zip</code> and a <code>.sha256</code> file with its checksum. Unzip it anywhere and run <code>manifold.exe</code>; there is no installer. The program is not code-signed, so Windows may show a warning before the first run. To check the download in PowerShell, compare the output of <code>Get-FileHash</code> on the zip with the checksum file.</p>
 
 <h2>Prerequisites</h2>
 <ul>

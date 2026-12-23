@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-23
 
 First stage: the foundation. This version builds simple parts from primitive solids and places
 them in products. It is not yet a tool for designing real engineering parts.

@@ -16,8 +16,9 @@ Manifold is an independent project and is not affiliated with Dassault Systèmes
 
 ## Status
 
-**Early development: stage 1 of 8, nothing released yet.** Version 0.1.0 is being prepared. You
-cannot design a real engineering part with it yet. Windows comes first; the code is kept portable.
+**Early development: stage 1 of 8.** Version 0.1.0 is the first release: a Windows zip on the
+[releases page](https://github.com/BennyGodwinM/manifold/releases). You cannot design a real
+engineering part with it yet. Windows comes first; the code is kept portable.
 
 ### What works today
 
