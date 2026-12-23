@@ -73,3 +73,60 @@ fn a_pick_in_the_view_reveals_its_row() {
     h.run("edit.select", serde_json::json!({ "id": pick.unwrap() }));
     assert!(h.find("Instance.400").is_some());
 }
+
+/// Opens the context menu of a row and picks an entry.
+fn menu(h: &mut Harness, row: &str, entry: &str) {
+    let at = h.find(row).unwrap_or_default();
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Secondary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![Event::PointerMoved(at)]);
+    h.frame(vec![button(true)]);
+    h.frame(vec![button(false)]);
+    h.settle();
+    h.click_on(entry);
+}
+
+#[test]
+fn the_context_menu_sets_the_in_work_object_and_moves_features() {
+    let mut h = Harness::empty();
+    h.run("doc.new_part", serde_json::json!({}));
+    for kind in ["prim.block", "prim.cylinder", "prim.sphere"] {
+        h.run("feature.insert", serde_json::json!({ "kind": kind }));
+    }
+    let entry = |h: &Harness, label: &str| {
+        let node = h.app.state.tree.nodes().find(|n| n.label == label);
+        node.map(|n| (n.active, n.in_work)).unwrap_or_default()
+    };
+    menu(&mut h, "Cylinder.1", "Define In Work Object");
+    assert_eq!(entry(&h, "Cylinder.1"), (true, true));
+    assert_eq!(entry(&h, "Sphere.1"), (false, false));
+    assert_eq!(items(&h), 2);
+    menu(&mut h, "PartBody", "Define In Work Object");
+    assert_eq!(entry(&h, "Sphere.1"), (true, false));
+    assert_eq!(items(&h), 3);
+
+    let labels = |h: &Harness| {
+        let body = h.id_of("PartBody");
+        let doc = h.app.state.session.active().map(|d| d.document());
+        let body = doc.and_then(|d| d.node(mf_doc::NodeId(body)).map(|n| (d, n)));
+        body.map(|(d, b)| {
+            let names = b.children.iter().filter_map(|&c| d.node(c));
+            names.map(|n| n.name.clone()).collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+    };
+    menu(&mut h, "Sphere.1", "Move Up");
+    assert_eq!(labels(&h), ["Block.1", "Sphere.1", "Cylinder.1"]);
+    menu(&mut h, "Block.1", "Move Down");
+    assert_eq!(labels(&h), ["Sphere.1", "Block.1", "Cylinder.1"]);
+}
+
+/// Items the view draws.
+fn items(h: &Harness) -> usize {
+    let source: &dyn crate::viewport::source::SceneSource = &h.app.state.scene;
+    source.instances().len()
+}

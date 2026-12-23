@@ -19,6 +19,8 @@ mf-doc = { path = "../mf-doc" }
 mf-feat = { path = "../mf-feat" }
 mf-session = { path = "../mf-session" }
 mf-math = { path = "../mf-math" }
+mf-geom = { path = "../mf-geom" }
+mf-sketch = { path = "../mf-sketch" }
 mf-ops = { path = "../mf-ops" }
 mf-render = { path = "../mf-render" }
 mf-tess = { path = "../mf-tess" }

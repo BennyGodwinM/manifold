@@ -36,6 +36,9 @@ pub struct SceneView {
     /// Nodes under the pointer in the tree or the view.
     pub hovered: HashSet<NodeId>,
     next_key: u64,
+    /// The sketch being edited, drawn by the Sketcher instead.
+    sketching: Option<NodeId>,
+    hide_planes: bool,
 }
 
 fn convert(key: u64, meshes: &ShapeMeshes) -> SceneShape {
@@ -65,6 +68,15 @@ impl SceneView {
         self.bounds = None;
     }
 
+    /// Leaves out the sketch being edited and, unless shown, the planes.
+    pub fn set_sketching(&mut self, sketch: Option<NodeId>, planes: bool) {
+        self.sketching = sketch;
+        self.hide_planes = sketch.is_some() && !planes;
+        // Take the whole scene again.
+        self.document = None;
+        self.clear();
+    }
+
     /// Redraws the planes after the pointer moved.
     pub fn hover(&mut self, session: &Session, hovered: HashSet<NodeId>) {
         if hovered == self.hovered {
@@ -76,7 +88,8 @@ impl SceneView {
 
     /// Rebuilds the planes; true if they changed.
     fn refresh_quads(&mut self, session: &Session) -> bool {
-        let quads = session.active().map_or_else(Vec::new, |open| {
+        let shown = session.active().filter(|_| !self.hide_planes);
+        let quads = shown.map_or_else(Vec::new, |open| {
             planes::quads(open, self.bounds, &self.style, &self.hovered)
         });
         let changed = quads != self.quads;
@@ -164,7 +177,7 @@ impl SceneView {
                 transform: DMat4::from_cols_array(&placed.transform),
                 color: placed.color,
                 pick_id: placed.pick_id,
-                visible: placed.visible,
+                visible: placed.visible && Some(placed.node) != self.sketching,
                 selected: placed.selected,
             };
             match self.by_pick.get(&placed.pick_id) {

@@ -40,6 +40,9 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             let node = args.get("node").and_then(Value::as_u64).map(NodeId);
             let node = node.or_else(|| s.selection().first().copied());
             match node {
+                Some(node) if crate::doc::node_kind(&s.session, node) == mf_feat::SKETCH => {
+                    crate::sketcher::enter(s, node).map_err(failed)
+                }
                 Some(node) => crate::panel::open_edit(s, node).map_err(failed),
                 None => Err(failed(tr("ui.error.select_first"))),
             }
@@ -114,6 +117,8 @@ pub fn select_nodes(s: &mut AppState, nodes: &[u64]) -> Result<(), String> {
 fn deselect(s: &mut AppState) -> Result<(), String> {
     if s.panel.is_some() {
         crate::panel::cancel(s);
+    } else if s.sketch.is_some() || s.sketch_pick {
+        crate::sketcher::escape(s);
     } else if s.properties.take().is_none() && !s.selection().is_empty() {
         select_nodes(s, &[])?;
     }

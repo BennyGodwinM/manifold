@@ -36,6 +36,8 @@ fn opening_runs_no_evaluator_and_keeps_the_mesh_bytes() {
     assert_eq!(torus_entry.state, TreeState::Error);
     assert!(torus_entry.message.as_ref().unwrap().contains("Torus.1"));
     assert_eq!(find(&tree, "Block.1").unwrap().state, TreeState::Ok);
+    // What builds on the torus failed with it.
+    assert_eq!(find(&tree, "Prism.1").unwrap().state, TreeState::Error);
     assert_eq!(s.features().evaluation_count(), 0);
     assert_eq!(s.active().unwrap().shapes().tessellations(), 0);
     assert_eq!(s.active().unwrap().mode(), Mode::Lightweight);
@@ -55,12 +57,13 @@ fn opening_runs_no_evaluator_and_keeps_the_mesh_bytes() {
             .iter()
             .filter(|i| i.visible)
             .count(),
-        4
+        3
     );
     run(&mut s, "doc.save", json!({}));
     assert_eq!(s.features().evaluation_count(), 0);
 
-    // Editing builds the geometry, without tessellating cached shapes again.
+    // Editing builds the geometry: the body is meshed as it was, then as it
+    // became.
     run(
         &mut s,
         "feature.set_param",
@@ -68,10 +71,11 @@ fn opening_runs_no_evaluator_and_keeps_the_mesh_bytes() {
     );
     assert_eq!(s.active().unwrap().mode(), Mode::Design);
     assert!(s.features().evaluation_count() > 0);
-    assert_eq!(s.active().unwrap().shapes().tessellations(), 1);
-    assert_eq!(s.scene().unwrap().instances.len(), 6);
-    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.active().unwrap().shapes().tessellations(), 2);
+    // Six features, one of them hidden.
     assert_eq!(s.scene().unwrap().instances.len(), 5);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.scene().unwrap().instances.len(), 3);
 }
 
 fn save_block(path: &std::path::Path) {

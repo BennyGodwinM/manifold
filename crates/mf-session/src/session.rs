@@ -36,6 +36,8 @@ pub struct Report {
     pub node: Option<NodeId>,
     /// Nodes in error in that document.
     pub errors: Vec<NodeError>,
+    /// Nodes with a warning, such as a re-attached reference.
+    pub warnings: Vec<NodeError>,
     /// Command-specific results.
     pub data: Json,
 }
@@ -53,10 +55,17 @@ pub struct Session {
 impl Session {
     /// A session with these options and the built-in feature kinds.
     pub fn new(options: SessionOptions) -> Self {
-        Self {
+        let session = Self {
             options,
             ..Self::default()
-        }
+        };
+        session
+            .features
+            .set_reference_margin(session.options.reference_margin);
+        session
+            .features
+            .set_boolean_options(session.options.boolean);
+        session
     }
 
     /// The options.
@@ -135,7 +144,8 @@ impl Session {
         self.next_document += 1;
         let id = DocId(self.next_document);
         document.set_undo_depth(self.options.undo_depth);
-        let cache = ShapeCache::new(self.options.lods.clone());
+        let mut cache = ShapeCache::new(self.options.lods.clone());
+        cache.set_sketch_dash(self.options.sketch_dash);
         let open = OpenDocument {
             id,
             lod_fingerprint: lod_fingerprint(cache.lods()).unwrap_or_default(),
@@ -155,6 +165,7 @@ impl Session {
             owner: None,
             pending_recovery: false,
             preview: None,
+            warnings: BTreeMap::new(),
         };
         self.documents.insert(id, open);
         self.active = Some(id);
@@ -211,6 +222,7 @@ impl Session {
             cache: &mut open.cache,
             externals: &mut open.externals,
             need_bodies: false,
+            units: false,
             stack: open.path.clone().into_iter().collect(),
         };
         let flat = loader.flatten(
@@ -261,8 +273,14 @@ impl Session {
     pub fn tree(&mut self) -> Result<TreeNode, SessionError> {
         self.update_scene()?;
         let open = self.open_ref()?;
-        tree::build(open, &self.features, open.document.root(), 0)
-            .ok_or_else(|| failed("the document has no root"))
+        tree::build(
+            open,
+            &self.features,
+            open.document.root(),
+            0,
+            Default::default(),
+        )
+        .ok_or_else(|| failed("the document has no root"))
     }
 
     /// A report for the active document listing nodes in error.
@@ -270,23 +288,32 @@ impl Session {
         let Some(open) = self.active() else {
             return Report::default();
         };
-        let errors = open
-            .document
-            .nodes()
-            .filter_map(|n| {
-                let message = open
-                    .node_error(n.id)
-                    .or_else(|| open.scene.errors.get(&n.id).map(String::as_str))?;
+        let mut errors = crate::knowledge::formula_errors(open);
+        errors.extend(open.document.nodes().filter_map(|n| {
+            let message = open
+                .build_error(n.id)
+                .or_else(|| open.scene.errors.get(&n.id).map(String::as_str))?;
+            Some(NodeError {
+                node: n.id,
+                name: n.name.clone(),
+                message: message.to_owned(),
+            })
+        }));
+        let warnings = open
+            .warnings
+            .iter()
+            .filter_map(|(&node, message)| {
                 Some(NodeError {
-                    node: n.id,
-                    name: n.name.clone(),
-                    message: message.to_owned(),
+                    node,
+                    name: open.document.node(node)?.name.clone(),
+                    message: message.clone(),
                 })
             })
             .collect();
         Report {
             document: Some(open.id),
             errors,
+            warnings,
             ..Report::default()
         }
     }

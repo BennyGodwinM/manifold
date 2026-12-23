@@ -38,6 +38,14 @@ pub enum DocError {
         /// Nodes outside the removed set that reference it.
         dependents: Vec<NodeId>,
     },
+    /// Something formulas use cannot be removed.
+    #[error("'{what}' is used by the formula of {}", users.join(", "))]
+    Referenced {
+        /// Node or parameter that was to be removed.
+        what: String,
+        /// Paths of the parameters whose formulas use it.
+        users: Vec<String>,
+    },
     /// A node cannot be moved below itself.
     #[error("node {0} cannot be moved into its own subtree")]
     InvalidMove(NodeId),

@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Scripting sketches and features - Manifold</title>
+<meta name="description" content="A runnable walk-through from parameters to a measured part, with a reference of sketch operations and commands." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html" aria-current="page">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Scripting sketches and features</h1>
+<p class="lead">Everything in these pages can be done from a text file: one command per line, run without a window. That makes a design repeatable and testable.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>In short</h2>
+<p>A script is a list of commands in JSON. Each command creates or changes something in the model, the same commands the interface uses. Run it and Manifold prints a report of every step.</p>
+
+<h2>Running a script</h2>
+<pre><code>manifold --batch --script bracket.jsonl</code></pre>
+<p>Each line is <code>{"id":"command","args":{…}}</code>. With <code>--batch</code> no window opens; one JSON document is printed, and the exit code is 0 on success or 1 at the first command that fails. A command can succeed and still report errors on the model (a conflicting sketch, a failed feature): read the <code>errors</code> in each report. See <a href="automation.html">Automation</a> for the options.</p>
+<p>Nodes are addressed by number. In a new part the PartBody is node 5 and the xy plane is node 2; each new node takes the next number (the first parameter also creates a "Parameters" node). Each report carries the <code>node</code> it made.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 130" role="img" aria-label="Flow of the walk-through: parameters drive a sketch, the sketch makes a pad, a second sketch on the pad's end cap makes a pocket, and the result is measured.">
+<rect class="fill" x="10" y="45" width="100" height="36" /><text x="24" y="68">parameters</text>
+<rect class="fill" x="145" y="45" width="90" height="36" /><text x="165" y="68">sketch 7</text>
+<rect class="fill" x="270" y="45" width="80" height="36" /><text x="290" y="68">pad 8</text>
+<rect class="fill" x="385" y="45" width="110" height="36" /><text x="395" y="68">sketch 9 on cap</text>
+<rect class="fill" x="530" y="45" width="100" height="36" /><text x="548" y="68">pocket 10</text>
+<path class="accent" d="M110 63 H145 M235 63 H270 M350 63 H385 M495 63 H530" />
+<text x="150" y="112">formulas carry a changed Width through every step</text>
+</svg>
+</figure>
+
+<h2>Worked example: a bored plate</h2>
+<p>Parameters, a roughly drawn rectangle that the constraints pull into shape, formulas on its dimensions, a pad, a second sketch on its end cap, a bore, then a change of one number. Save as <code>bracket.jsonl</code>:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Bracket"}}
+{"id":"param.create","args":{"name":"Width","type":"length","value":"60mm"}}
+{"id":"param.create","args":{"name":"Depth","type":"length","formula":"Width / 2"}}
+{"id":"param.create","args":{"name":"Thickness","type":"length","value":"8mm","min":"2mm","max":"30mm"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":7,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[55,1]},{"op":"add_point","at":[54,28]},{"op":"add_point","at":[1,27]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"add_constraint","kind":{"Horizontal":{"line":4}}},{"op":"add_constraint","kind":{"Vertical":{"line":5}}},{"op":"add_constraint","kind":{"Horizontal":{"line":6}}},{"op":"add_constraint","kind":{"Vertical":{"line":7}}},{"op":"add_constraint","kind":{"Fix":{"entity":0,"values":[]}}},{"op":"add_constraint","kind":{"Length":{"line":4,"value":50}}},{"op":"add_constraint","kind":{"Length":{"line":5,"value":20}}}]}}
+{"id":"sketch.name_dimension","args":{"node":7,"constraint":5,"name":"wide"}}
+{"id":"sketch.name_dimension","args":{"node":7,"constraint":6,"name":"deep"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":"wide","formula":"Width"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":"deep","formula":"Depth"}}
+{"id":"sketch.measure","args":{"node":7}}
+{"id":"feature.insert","args":{"kind":"part.pad","params":{"profile":7,"length":5}}}
+{"id":"feature.set_formula","args":{"node":8,"param":"length","formula":"Thickness"}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"sketch.create","args":{"support":{"node":8,"face":{"role":"end_cap"}}}}
+{"id":"sketch.measure","args":{"node":9}}
+{"id":"sketch.edit","args":{"node":9,"ops":[{"op":"add_point","at":[30,15]},{"op":"add_circle","center":0,"radius":5},{"op":"add_constraint","kind":{"Fix":{"entity":0,"values":[30,15]}}},{"op":"add_constraint","kind":{"Diameter":{"curve":1,"value":12}}}]}}
+{"id":"sketch.name_dimension","args":{"node":9,"constraint":1,"name":"bore"}}
+{"id":"sketch.set_formula","args":{"node":9,"constraint":"bore","formula":"round(Width / 5, 1mm)"}}
+{"id":"feature.insert","args":{"kind":"part.pocket","params":{"profile":9,"length":50}}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"param.set","args":{"name":"Width","value":"80mm"}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"edit.undo"}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"edit.redo"}
+{"id":"param.list"}
+{"id":"relations.list","args":{"part":1}}</code></pre>
+<p>What the run reports:</p>
+<div class="scroll"><table>
+<thead><tr><th>Step</th><th>Report</th></tr></thead>
+<tbody>
+<tr><td>first <code>sketch.measure</code></td><td>0 degrees of freedom, one profile of 1800 mm² (60 × 30)</td></tr>
+<tr><td>after the pad formula</td><td>volume 14400 mm³ (60 × 30 × 8, not the 5 first typed)</td></tr>
+<tr><td>sketch on the end cap</td><td>origin (0, 0, 8), normal (0, 0, 1)</td></tr>
+<tr><td>after the pocket</td><td>13495.22 mm³ (14400 − π × 6² × 8)</td></tr>
+<tr><td>after <code>Width</code> = 80 mm</td><td>23991.50 mm³ (80 × 40 × 8 − π × 8² × 8)</td></tr>
+<tr><td>after undo</td><td>13495.22 mm³ again</td></tr>
+<tr><td><code>relations.list</code></td><td>Depth, the dimensions <code>wide</code> and <code>deep</code>, the pad length and <code>bore</code> (16 mm), all <code>ok</code></td></tr>
+</tbody></table></div>
+<p>Note what did <em>not</em> follow: the bore's centre is fixed at (30, 15), so it is no longer central in the wider plate. To keep it central, dimension its centre with formulas such as <code>Width / 2</code> instead of fixing it.</p>
+
+<h2>Sketch operations</h2>
+<p><code>sketch.edit</code> takes <code>node</code> and a list <code>ops</code>, applies them in order, solves once and makes one undo step. If an operation fails, nothing changes and the message names it. Unknown fields are refused. Angles are in radians; points are <code>[x, y]</code> in sketch coordinates.</p>
+<div class="scroll"><table>
+<thead><tr><th><code>op</code></th><th>Arguments (defaults)</th></tr></thead>
+<tbody>
+<tr><td><code>add_point</code></td><td><code>at</code></td></tr>
+<tr><td><code>add_line</code></td><td><code>start</code>, <code>end</code> (point ids)</td></tr>
+<tr><td><code>add_circle</code></td><td><code>center</code>, <code>radius</code></td></tr>
+<tr><td><code>add_arc</code></td><td><code>center</code>, <code>start</code>, <code>end</code>, <code>ccw</code> (true)</td></tr>
+<tr><td><code>add_ellipse</code></td><td><code>center</code>, <code>radius_x</code>, <code>radius_y</code>, <code>angle</code> (0)</td></tr>
+<tr><td><code>add_spline</code></td><td><code>points</code></td></tr>
+<tr><td><code>add_constraint</code></td><td><code>kind</code>, <code>driving</code> (true); kinds in <a href="sketch-constraints.html">the constraint table</a></td></tr>
+<tr><td><code>set_value</code></td><td><code>constraint</code>, <code>value</code></td></tr>
+<tr><td><code>set_driving</code></td><td><code>constraint</code>, <code>driving</code></td></tr>
+<tr><td><code>set_construction</code></td><td><code>entity</code>, <code>on</code></td></tr>
+<tr><td><code>remove</code></td><td><code>entity</code> or <code>constraint</code></td></tr>
+<tr><td><code>drag</code></td><td><code>point</code>, <code>to</code></td></tr>
+<tr><td><code>trim</code></td><td><code>entity</code>, <code>pick</code></td></tr>
+<tr><td><code>extend</code></td><td><code>entity</code>, <code>end</code> (<code>"start"</code> or <code>"end"</code>)</td></tr>
+<tr><td><code>break</code></td><td><code>entity</code>, <code>at</code></td></tr>
+<tr><td><code>break_piece</code></td><td><code>entity</code>, <code>pick</code></td></tr>
+<tr><td><code>trim_corner</code></td><td><code>a</code>, <code>pick_a</code>, <code>b</code>, <code>pick_b</code>, <code>both</code> (true)</td></tr>
+<tr><td><code>fillet</code></td><td><code>a</code>, <code>b</code>, <code>radius</code>, <code>trim</code> (<code>"all"</code>; or <code>"first"</code>, <code>"neither"</code>)</td></tr>
+<tr><td><code>chamfer</code></td><td><code>a</code>, <code>b</code>, <code>d1</code>, <code>d2</code></td></tr>
+<tr><td><code>offset</code></td><td><code>entities</code>, <code>distance</code>, <code>side</code>, <code>join</code> (<code>"extend"</code>)</td></tr>
+<tr><td><code>mirror</code></td><td><code>entities</code>, <code>axis</code> (line id), <code>keep_symmetry</code> (false)</td></tr>
+<tr><td><code>translate_copy</code></td><td><code>entities</code>, <code>by</code></td></tr>
+<tr><td><code>rotate_copy</code></td><td><code>entities</code>, <code>center</code>, <code>count</code>, <code>angle</code></td></tr>
+<tr><td><code>scale_copy</code></td><td><code>entities</code>, <code>center</code>, <code>factor</code></td></tr>
+<tr><td><code>translate</code></td><td><code>entities</code>, <code>by</code></td></tr>
+<tr><td><code>rotate</code></td><td><code>entities</code>, <code>center</code>, <code>angle</code></td></tr>
+<tr><td><code>scale</code></td><td><code>entities</code>, <code>center</code>, <code>factor</code></td></tr>
+<tr><td><code>mirror_move</code></td><td><code>entities</code>, <code>axis</code></td></tr>
+<tr><td><code>close_arc</code>, <code>complement_arc</code></td><td><code>entity</code></td></tr>
+</tbody></table></div>
+
+<h2>Commands</h2>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>Arguments</th></tr></thead>
+<tbody>
+<tr><td><code>sketch.create</code></td><td><code>support</code> (a plane's node or a face reference), optional <code>parent</code>, <code>name</code></td></tr>
+<tr><td><code>sketch.edit</code></td><td><code>node</code>, <code>ops</code></td></tr>
+<tr><td><code>sketch.measure</code></td><td><code>node</code>: solve status, degrees of freedom, per-entity status, profiles and areas, problems, frame</td></tr>
+<tr><td><code>sketch.frame</code></td><td><code>node</code></td></tr>
+<tr><td><code>sketch.support_at</code></td><td><code>node</code>, <code>origin</code>, <code>direction</code></td></tr>
+<tr><td><code>sketch.name_dimension</code></td><td><code>node</code>, <code>constraint</code>, <code>name</code> (omit to remove)</td></tr>
+<tr><td><code>sketch.set_formula</code></td><td><code>node</code>, <code>constraint</code> (id or name), <code>formula</code> (omit to clear)</td></tr>
+<tr><td><code>sketch.check_formula</code></td><td><code>node</code>, <code>constraint</code>, <code>formula</code></td></tr>
+<tr><td><code>sketch.annotate</code></td><td><code>node</code>, <code>ops</code>, <code>place</code>, <code>clear_formulas</code></td></tr>
+<tr><td><code>feature.set_formula</code></td><td><code>node</code>, <code>name</code> or <code>param</code>, <code>formula</code></td></tr>
+<tr><td><code>feature.clear_formula</code></td><td><code>node</code>, <code>name</code> or <code>param</code></td></tr>
+<tr><td><code>param.create</code></td><td><code>name</code>, <code>type</code>, one of <code>value</code> or <code>formula</code>, optional <code>min</code>, <code>max</code>, <code>comment</code></td></tr>
+<tr><td><code>param.set</code></td><td><code>name</code>, and <code>value</code>, <code>formula</code>, <code>min</code>, <code>max</code> or <code>comment</code></td></tr>
+<tr><td><code>param.rename</code></td><td><code>name</code>, <code>to</code></td></tr>
+<tr><td><code>param.delete</code></td><td><code>name</code></td></tr>
+<tr><td><code>param.list</code></td><td>none</td></tr>
+<tr><td><code>relations.list</code></td><td><code>part</code>: every formula with its owner, value and state</td></tr>
+</tbody></table></div>
+
+<h2>Check yourself</h2>
+<p>In the walk-through, why is the volume after <code>feature.set_formula</code> based on a length of 8 although the pad was inserted with 5?</p>
+<details><summary>Answer</summary><p>The formula <code>Thickness</code> drives the length from then on; the typed value is replaced by the formula's result, 8 mm. Typing over it is refused until the formula is cleared or changed.</p></details>
+
+<h2>Limits</h2>
+<ul>
+<li>Scripts have no variables or loops, so node numbers are written out. A step added early changes the numbers that follow.</li>
+<li>There is no operation that adds an elliptical arc or a control-point spline.</li>
+<li><code>sketch.measure</code> does not report point coordinates.</li>
+<li>One <code>sketch.edit</code> is limited in the number of operations and the sketch in the number of entities.</li>
+</ul>
+<p>See also: <a href="formulas.html">Parameters and formulas</a>, <a href="persistent-names.html">Persistent names</a>, <a href="automation.html">Automation</a>.</p>
+<p class="source">Source: <code>crates/mf-session/src/commands.rs</code>, <code>sketch_ops.rs</code>, <code>crates/mf-session/tests/scripts</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

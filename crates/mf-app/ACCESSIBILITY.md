@@ -67,6 +67,59 @@ Standard views are Ctrl+1 to Ctrl+7, fit all is F, rotate is Alt+arrows and
 zoom is Alt+Equals and Alt+Minus, all without the viewport having focus. The
 step sizes are the settings `view.key_rotate_deg` and `view.key_zoom_step`.
 
+## Sketcher
+
+| Element | Role | Name from | State reported | Reach and activate |
+|---|---|---|---|---|
+| Sketcher tool buttons, Exit Workbench | Button | command label | selected (active tool, Construction on) | As other action buttons; also command search. Exit is also Ctrl+E |
+| Tool field bar | TextInput | string table `sketch.field.*` with the unit | value | Typing a digit starts the first field; Tab moves on; Enter places the point; Escape cancels the tool |
+| Tangent Arc switch in the field bar | Button | command label | selected | Tab; Enter |
+| Status line: sketch name and degrees of freedom | live region | string table `sketch.status` | - | Announced |
+| Prompt of the tool stage | live region | string table `sketch.prompt.*` | - | Announced |
+| Constraint, operation and geometric constraint buttons | Button | command label | selected (active tool) | As other action buttons; also command search |
+| Operation choices and options in the field bar | Button, CheckBox | string table `sketch.corner.trim.*`, `sketch.chamfer.mode.*`, `sketch.option.*` | selected, checked | Tab; Enter or Space |
+| Constraint Definition window | Window of CheckBox, OK, Cancel | string table `sketch.geo.*` | checked, disabled | Tab; Space; Escape closes |
+| Dimension field | TextInput | `sketch.editor.name` | value; refusal shown beneath | `sketch.edit_dimension` on a selected dimension; Enter stores, Escape closes |
+| Over-constraint question | Modal dialog | command labels | - | Tab; Enter; Escape leaves the sketch unchanged |
+| Sketch Analysis window | Window of Button rows | row text | - | Tab; Enter selects the row's elements |
+
+Keyboard: enter a sketch (select a plane or sketch in the tree, then Sketch in
+the action bar, or Enter on a sketch row), choose tools, type every point as H
+and V (lines also as length and angle, rectangles as width and height, circles
+and arcs as radius), finish a spline with Enter while the viewport or nothing has
+focus, Escape out of a tool and then the selection, delete a selection, undo, and
+exit. Selected geometry is nudged by `sketch.nudge_step` with Ctrl+arrows
+(Fix and other constraints still hold), the last tool is started again with
+Ctrl+R, geometric constraints and operations apply to the selection from their
+buttons or command search, and Sketch Analysis selects elements and constraints
+from its rows, after which `sketch.edit_dimension`, `sketch.reference` and
+Delete work on them.
+
+Not reachable by keyboard:
+
+- Picking arbitrary geometry in the sketch (click, Ctrl+click, rectangle
+  selection). Sketch Analysis rows select only what they name; `sketch.select`
+  and `sketch.select_constraints` take ids for scripts and macros. Dragging
+  geometry and dimension values needs a pointer (geometry can be nudged).
+- The picks and placements of the Constraint tool and of the operation tools;
+  their typed values (radius, lengths, distance, angle, factor, copies) are
+  fields. The right-click alternatives are also commands (`sketch.dim.*`).
+- The drawn geometry, constraint glyphs and dimension values are not in the
+  accessibility tree; the degrees of freedom are.
+- Repeat mode, which is a double click on the tool button (Ctrl+R also starts
+  the last tool in repeat mode).
+- A profile cannot be ended without a pointer except by Escape, which keeps the
+  segments already placed.
+- Snapping follows the pointer; typed values are not snapped.
+- Picking a planar face as support (planes can be selected in the tree).
+
+State is not by colour alone for construction geometry (dashed) or selection
+(thicker lines, larger points). Fully, over- and inconsistently constrained
+geometry differ by colour; the degrees of freedom are in the status line, and
+constraint glyphs take the same colour; Sketch Analysis names them in words and
+the status line counts them. A reference dimension is in brackets and a formula
+driven one is marked "f(x)".
+
 ## Without colour
 
 The focus is a ring; selected rows, tabs and buttons have an outline or a bar;

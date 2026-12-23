@@ -26,6 +26,7 @@ pub mod autosave;
 pub mod container;
 pub mod document;
 pub mod error;
+pub mod formula;
 mod graph;
 pub mod history;
 pub mod migrations;
@@ -33,6 +34,7 @@ pub mod node;
 mod owner;
 pub mod product;
 pub mod rebuild;
+pub mod sequence;
 pub mod units;
 pub mod value;
 
@@ -47,6 +49,10 @@ pub use container::{
 };
 pub use document::{DocKind, Document, Tolerance};
 pub use error::{DocError, Result};
+pub use formula::{
+    FormulaHost, MEMBER_NAME_PREFIX, MEMBER_PREFIX, Member, PARAMETERS_KIND, Relation, expr_value,
+    param_type,
+};
 pub use history::{DEFAULT_UNDO_DEPTH, Transaction};
 pub use migrations::{CURRENT_SCHEMA_VERSION, Migration, Migrations};
 pub use node::{Node, NodeId, NodeSpec, NodeState, ParamMap};
@@ -55,5 +61,6 @@ pub use product::{
     Instance, InstanceIter, InstanceSource, SourceNode, resolve_source_path, validate_source_path,
 };
 pub use rebuild::{Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
+pub use sequence::IN_WORK;
 pub use units::{AngleUnit, LengthUnit, Units};
-pub use value::{IDENTITY, MAX_POINTS, Param, Value};
+pub use value::{IDENTITY, MAX_POINTS, MAX_SUB_NAME, Param, SubRef, Value};

@@ -76,6 +76,45 @@ pub const NAMES: &[&str] = &[
     "assembly",
     "definitions",
     "axis-system",
+    "parameters",
+    "sk_point",
+    "sk_line",
+    "sk_profile",
+    "sk_rect",
+    "sk_rect_c",
+    "sk_circle",
+    "sk_circle3",
+    "sk_arc",
+    "sk_arc3",
+    "sk_ellipse",
+    "sk_spline",
+    "sk_construction",
+    "sk_tangent_arc",
+    "sk_exit",
+    "sk_constraint",
+    "sk_dialog",
+    "sk_analysis",
+    "sk_horizontal",
+    "sk_vertical",
+    "sk_coincidence",
+    "sk_concentric",
+    "sk_tangency",
+    "sk_parallel",
+    "sk_perpendicular",
+    "sk_fix",
+    "sk_equal",
+    "sk_corner",
+    "sk_chamfer",
+    "sk_trim",
+    "sk_quick_trim",
+    "sk_break",
+    "sk_extend",
+    "sk_offset",
+    "sk_mirror",
+    "sk_symmetry",
+    "sk_translate",
+    "sk_rotate",
+    "sk_scale",
 ];
 
 const DOC: Prim = Line(&[
@@ -104,6 +143,14 @@ const RIGHT: Prim = Fill(&[(12.0, 12.0), (20.0, 8.0), (20.0, 16.0), (12.0, 20.0)
 /// Primitives of an icon; unknown names give a plain box.
 pub fn glyph(name: &str) -> &'static [Prim] {
     match name {
+        "parameters" => &[
+            Line(&[(5.0, 7.0), (19.0, 7.0)]),
+            Line(&[(5.0, 12.0), (19.0, 12.0)]),
+            Line(&[(5.0, 17.0), (19.0, 17.0)]),
+            Mark(&[(9.0, 5.0), (9.0, 9.0)]),
+            Mark(&[(15.0, 10.0), (15.0, 14.0)]),
+            Mark(&[(11.0, 15.0), (11.0, 19.0)]),
+        ],
         "new" => &[
             DOC,
             Mark(&[(9.0, 14.0), (15.0, 14.0)]),
@@ -257,6 +304,6 @@ pub fn glyph(name: &str) -> &'static [Prim] {
             Fill(&[(4.0, 16.0), (12.0, 20.0), (20.0, 16.0), (12.0, 13.0)]),
         ],
         "view_iso" => &[TOP, LEFT, RIGHT],
-        _ => super::model::glyph(name),
+        _ => super::sketch::glyph(name).unwrap_or_else(|| super::model::glyph(name)),
     }
 }

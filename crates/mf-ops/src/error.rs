@@ -15,6 +15,22 @@ pub enum OpsError {
         /// What is wrong.
         reason: String,
     },
+    /// The request is valid but this case is not implemented.
+    #[error("{operation}: not supported: {reason}")]
+    Unsupported {
+        /// Operation that declined it.
+        operation: &'static str,
+        /// What is not supported.
+        reason: String,
+    },
+    /// The result of the operation would hold no material.
+    #[error("{operation}: empty result: {reason}")]
+    EmptyResult {
+        /// Operation that produced nothing.
+        operation: &'static str,
+        /// Why.
+        reason: String,
+    },
     /// Building or querying the body failed.
     #[error("{operation}: {source}")]
     Topology {

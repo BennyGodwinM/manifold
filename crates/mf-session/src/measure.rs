@@ -1,19 +1,19 @@
 //! Mass properties of a node: a feature, body, instance, definition or the
 //! whole product, at unit density.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use mf_doc::product::{DEFINITIONS_KIND, INSTANCE_KIND, SOURCE_NODE};
-use mf_doc::{NodeId, Value};
-use mf_feat::{FeatureOutput, ShapeKey};
+use mf_doc::{Document, NodeId, Value};
+use mf_feat::ShapeKey;
 use mf_math::{DMat3, DMat4, DVec3, Tol, Transform};
 use mf_ops::{MassProps, mass_properties};
 use mf_topo::Body;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::document::OpenDocument;
+use crate::display;
 use crate::error::{SessionError, failed};
 use crate::model::{Loader, placement_of};
 use crate::session::{Report, Session};
@@ -54,14 +54,14 @@ fn combine(parts: &[(MassProps, DMat4)]) -> Mass {
     }
 }
 
-/// The shapes of a definition: its own features and what its instances
-/// show, placed relative to it.
+/// The solids of a definition: its own bodies and what its instances show,
+/// placed relative to it.
 fn definition_shapes(
-    open: &OpenDocument,
+    doc: &Document,
+    solids: &HashMap<NodeId, ShapeKey>,
     start: NodeId,
     limit: usize,
 ) -> Result<Vec<(ShapeKey, DMat4)>, SessionError> {
-    let doc = &open.document;
     let mut out = Vec::new();
     let mut stack = vec![(start, DMat4::IDENTITY)];
     let mut steps = 0;
@@ -80,8 +80,9 @@ fn definition_shapes(
                 _ => return Err(failed(format!("measure '{}' in its own file", node.name))),
             }
         }
-        if let Some(shown) = open.shown.get(&id) {
-            out.extend(shown.entry.keys.iter().map(|&k| (k, at)));
+        if let Some(&key) = solids.get(&id) {
+            out.push((key, at));
+            continue;
         }
         stack.extend(node.children.iter().rev().map(|&c| (c, at)));
     }
@@ -89,6 +90,16 @@ fn definition_shapes(
 }
 
 impl Session {
+    /// Whether measuring `node` gives the body as it is after that feature.
+    fn measures_cumulative(&self, node: NodeId) -> bool {
+        self.active().is_some_and(|open| {
+            let doc = &open.document;
+            doc.node(node)
+                .is_some_and(|n| !display::is_body(&self.features, n))
+                && display::enclosing_body(doc, &self.features, node).is_some()
+        })
+    }
+
     /// The bodies below `node` with their placements.
     fn solids_of(
         &mut self,
@@ -103,26 +114,42 @@ impl Session {
             .ok_or(SessionError::UnknownDocument(id))?;
         let doc = &open.document;
         let target = doc.get(node)?;
+        let (solids, mut bodies) = display::solids(doc, &self.features);
+        // Inside a body, a feature stands for the body as it is after it.
+        if display::enclosing_body(doc, &self.features, node).is_some() {
+            return solids
+                .get(&node)
+                .and_then(|key| bodies.get(key).map(|b| (b.clone(), *key, DMat4::IDENTITY)))
+                .map(|found| Ok(vec![found]))
+                .unwrap_or_else(|| Ok(Vec::new()));
+        }
         let mut defined = false;
         let mut at = Some(target.id);
         while let Some(n) = at.and_then(|a| doc.node(a)) {
             defined |= n.kind == DEFINITIONS_KIND;
             at = n.parent;
         }
-        let mut bodies: BTreeMap<ShapeKey, Arc<Body>> = BTreeMap::new();
-        for (&n, shown) in &open.shown {
-            if let Some(output) = doc.output_as::<FeatureOutput>(n) {
-                for (&key, body) in shown.entry.keys.iter().zip(output.solids()) {
-                    bodies.insert(key, body.clone());
-                }
-            }
-        }
         // A definition is measured once, not once per use.
         let wanted: Vec<(ShapeKey, DMat4)> = if defined {
-            definition_shapes(open, node, self.options.max_instances)?
+            definition_shapes(doc, &solids, node, self.options.max_instances)?
         } else {
-            open.scene
-                .items()
+            let folder = open
+                .path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .map(ToOwned::to_owned);
+            let mut loader = Loader {
+                features: &self.features,
+                options: &self.options,
+                cache: &mut open.cache,
+                externals: &mut open.externals,
+                need_bodies: true,
+                units: true,
+                stack: open.path.clone().into_iter().collect(),
+            };
+            let keys = |id| solids.get(&id).copied().into_iter().collect();
+            let flat = loader.numbered(doc, &keys, folder.as_deref());
+            flat.items
                 .iter()
                 .filter(|item| {
                     item.chain
@@ -142,35 +169,8 @@ impl Session {
                 .map(|i| (i.shape, DMat4::from_cols_array(&i.world)))
                 .collect()
         };
-        if wanted.iter().any(|(k, _)| !bodies.contains_key(k)) {
-            // Referenced files: build them to get their bodies.
-            let folder = open
-                .path
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(ToOwned::to_owned);
-            let paths: Vec<String> = doc
-                .instances()
-                .with_limit(self.options.max_instances)
-                .filter_map(Result::ok)
-                .filter(|i| !i.source.path.is_empty())
-                .map(|i| i.source.path.to_owned())
-                .collect();
-            let mut loader = Loader {
-                features: &self.features,
-                options: &self.options,
-                cache: &mut open.cache,
-                externals: &mut open.externals,
-                need_bodies: true,
-                stack: open.path.clone().into_iter().collect(),
-            };
-            if let Some(folder) = folder {
-                for path in paths {
-                    if let Ok(model) = loader.external(&folder, &path) {
-                        bodies.extend(model.bodies.iter().map(|(k, b)| (*k, b.clone())));
-                    }
-                }
-            }
+        for model in open.externals.values().flatten() {
+            bodies.extend(model.bodies.iter().map(|(k, b)| (*k, b.clone())));
         }
         wanted
             .into_iter()
@@ -224,8 +224,12 @@ impl Session {
     /// As [`Session::mass_of`].
     pub fn measure(&mut self, node: NodeId) -> Result<Report, SessionError> {
         let mass = self.mass_of(node)?;
+        let mut data = json!(mass);
+        if self.measures_cumulative(node) {
+            data["cumulative"] = json!(true);
+        }
         Ok(Report {
-            data: json!(mass),
+            data,
             ..self.report()
         })
     }

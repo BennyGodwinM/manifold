@@ -16,6 +16,7 @@ use mf_feat::{
 };
 use mf_topo::Body;
 
+use crate::display;
 use crate::options::SessionOptions;
 
 /// One placed shape.
@@ -52,8 +53,11 @@ pub(crate) struct ExternalItem {
 /// A referenced file, flattened.
 #[derive(Debug, Default)]
 pub(crate) struct ExternalModel {
+    /// What is drawn.
     pub(crate) items: Vec<ExternalItem>,
-    /// Bodies by shape, when the file had to be or was asked to be built.
+    /// The solids to measure; only when the file was asked to be built.
+    pub(crate) units: Option<Vec<ExternalItem>>,
+    /// Bodies of `units` by shape.
     pub(crate) bodies: BTreeMap<ShapeKey, Arc<Body>>,
     pub(crate) errors: Vec<String>,
 }
@@ -76,6 +80,9 @@ pub(crate) struct Loader<'a> {
     pub(crate) externals: &'a mut BTreeMap<PathBuf, Result<Arc<ExternalModel>, String>>,
     /// Build referenced files so that bodies are available.
     pub(crate) need_bodies: bool,
+    /// Flatten into solids to measure rather than shapes to draw: whole
+    /// results, hidden features included.
+    pub(crate) units: bool,
     pub(crate) stack: Vec<PathBuf>,
 }
 
@@ -95,11 +102,13 @@ pub(crate) fn placement_of(node: &Node) -> [f64; 16] {
 }
 
 /// Shown features of a subtree, not entering definitions or instances below
-/// `start`, with their visibility relative to it.
+/// `start`, with their visibility relative to it. With `outermost`, nothing
+/// below a shown node is listed.
 pub(crate) fn features_under(
     doc: &Document,
     shown: &dyn Fn(NodeId) -> bool,
     start: NodeId,
+    outermost: bool,
 ) -> Vec<(NodeId, bool)> {
     let mut out = Vec::new();
     let mut stack = vec![(start, true)];
@@ -113,6 +122,9 @@ pub(crate) fn features_under(
         let visible = above && node.visible;
         if shown(id) {
             out.push((id, visible));
+            if outermost {
+                continue;
+            }
         }
         stack.extend(node.children.iter().rev().map(|&c| (c, visible)));
     }
@@ -120,6 +132,21 @@ pub(crate) fn features_under(
 }
 
 impl Loader<'_> {
+    /// The features below `start` to list, with their visibility. A hidden
+    /// feature of a body contributes nothing to what is drawn.
+    fn listed(
+        &self,
+        doc: &Document,
+        has: &dyn Fn(NodeId) -> bool,
+        start: NodeId,
+    ) -> Vec<(NodeId, bool)> {
+        let mut out = features_under(doc, has, start, self.units);
+        if !self.units {
+            out.retain(|&(id, _)| !display::hidden_in_body(doc, self.features, id));
+        }
+        out
+    }
+
     /// Flattens `doc`, whose node shapes are `keys`, resolving references
     /// from `folder`. `occurrence` numbers an instance within its parent.
     pub(crate) fn flatten(
@@ -131,7 +158,7 @@ impl Loader<'_> {
     ) -> Flat {
         let mut flat = Flat::default();
         let has = |id| !keys(id).is_empty();
-        for (feature, visible) in features_under(doc, &has, doc.root()) {
+        for (feature, visible) in self.listed(doc, &has, doc.root()) {
             let color = doc.node(feature).and_then(node_color);
             for (index, shape) in keys(feature).into_iter().enumerate() {
                 flat.items.push(Item {
@@ -204,7 +231,7 @@ impl Loader<'_> {
                 while let Some(id) = target.filter(|&id| visited.insert(id)) {
                     let features = definitions
                         .entry(id)
-                        .or_insert_with(|| features_under(doc, &has, id));
+                        .or_insert_with(|| self.listed(doc, &has, id));
                     for &(feature, local_visible) in features.iter() {
                         let color = doc.node(feature).and_then(node_color).or(base.color);
                         for (index, shape) in keys(feature).into_iter().enumerate() {
@@ -245,8 +272,12 @@ impl Loader<'_> {
                     Some(SourceNode::External(n)) if NodeId(n) != root => Some(NodeId(n)),
                     _ => None,
                 };
-                let matching = external
-                    .items
+                let items = if self.units {
+                    external.units.as_deref().unwrap_or_default()
+                } else {
+                    &external.items
+                };
+                let matching = items
                     .iter()
                     .filter(|i| wanted.is_none_or(|w| i.ancestors.contains(&w)));
                 for (index, item) in matching.enumerate() {
@@ -279,10 +310,7 @@ impl Loader<'_> {
     ) -> Result<Arc<ExternalModel>, String> {
         let path = resolve_source_path(folder, relative).map_err(|e| e.to_string())?;
         if let Some(known) = self.externals.get(&path) {
-            let usable = !self.need_bodies
-                || known
-                    .as_ref()
-                    .is_ok_and(|m| m.items.iter().all(|i| m.bodies.contains_key(&i.shape)));
+            let usable = !self.need_bodies || known.as_ref().is_ok_and(|m| m.units.is_some());
             if usable {
                 return known.clone();
             }
@@ -312,7 +340,6 @@ impl Loader<'_> {
             .find(|s| s.tag() == DISP_TAG)
             .and_then(|s| DisplayCache::from_section(s).ok())
             .filter(|c| !self.need_bodies && is_fresh(&doc, self.features, self.cache, c));
-        let mut bodies = BTreeMap::new();
         let shown: BTreeMap<NodeId, NodeDisplay> = match cached {
             Some(cache) => {
                 for (key, meshes) in cache.shapes {
@@ -321,80 +348,80 @@ impl Loader<'_> {
                 cache.nodes
             }
             None => {
+                self.features
+                    .prepare(&mut doc)
+                    .map_err(|e| format!("cannot open '{relative}': {e}"))?;
                 doc.rebuild(&self.features.evaluators());
-                let mut shown = BTreeMap::new();
-                for node in doc.nodes() {
-                    let solid = self
-                        .features
-                        .schema(&node.kind)
-                        .is_some_and(|s| s.produces == Produces::Solid);
-                    let Some(output) = doc
-                        .output_as::<mf_feat::FeatureOutput>(node.id)
-                        .filter(|_| solid)
-                    else {
-                        continue;
-                    };
-                    let mut entry = NodeDisplay::default();
-                    for (body, key) in output
-                        .solids()
-                        .iter()
-                        .zip(self.cache.ensure(output.solids()))
-                    {
-                        if let Ok(key) = key {
-                            bodies.insert(key, body.clone());
-                            entry.keys.push(key);
-                        }
-                    }
-                    shown.insert(node.id, entry);
-                }
-                shown
+                display::refresh(&doc, self.features, self.cache, BTreeMap::new())
+                    .into_iter()
+                    .map(|(id, s)| (id, s.entry))
+                    .collect()
             }
         };
         let keys = |id| shown.get(&id).map(|s| s.keys.clone()).unwrap_or_default();
-        let mut next = 0;
-        let flat = self.flatten(&doc, &keys, path.parent(), &mut |_, _| {
-            next += 1;
-            next
-        });
-        for item in &flat.items {
+        let outer = std::mem::replace(&mut self.units, false);
+        let flat = self.numbered(&doc, &keys, path.parent());
+        let items = external_items(&doc, &flat.items);
+        let mut bodies = BTreeMap::new();
+        let mut units = None;
+        if self.need_bodies {
+            let (solids, own) = display::solids(&doc, self.features);
+            let keys = |id| solids.get(&id).copied().into_iter().collect();
+            self.units = true;
+            let measured = self.numbered(&doc, &keys, path.parent());
+            units = Some(external_items(&doc, &measured.items));
+            bodies = own;
             // Bodies of files nested below this one.
-            if !bodies.contains_key(&item.shape)
-                && let Some(body) = self
-                    .externals
-                    .values()
-                    .flatten()
-                    .find_map(|m| m.bodies.get(&item.shape))
-            {
-                bodies.insert(item.shape, body.clone());
+            for nested in self.externals.values().flatten() {
+                bodies.extend(nested.bodies.iter().map(|(k, b)| (*k, b.clone())));
             }
         }
-        let items = flat
-            .items
-            .iter()
-            .map(|item| {
-                let mut ancestors = item.chain.clone();
-                for &from in item.chain.iter().chain(std::iter::once(&item.feature)) {
-                    let mut at = Some(from);
-                    while let Some(id) = at {
-                        ancestors.push(id);
-                        at = doc.node(id).and_then(|n| n.parent);
-                    }
-                }
-                ExternalItem {
-                    shape: item.shape,
-                    world: item.world,
-                    visible: item.visible,
-                    color: item.color,
-                    ancestors,
-                }
-            })
-            .collect();
+        self.units = outer;
         Ok(ExternalModel {
             items,
+            units,
             bodies,
             errors: flat.errors.into_values().collect(),
         })
     }
+
+    /// [`Loader::flatten`] with occurrences numbered in order.
+    pub(crate) fn numbered(
+        &mut self,
+        doc: &Document,
+        keys: &dyn Fn(NodeId) -> Vec<ShapeKey>,
+        folder: Option<&Path>,
+    ) -> Flat {
+        let mut next = 0;
+        self.flatten(doc, keys, folder, &mut |_, _| {
+            next += 1;
+            next
+        })
+    }
+}
+
+/// The items of a flattened referenced file, with the nodes containing each.
+fn external_items(doc: &Document, items: &[Item]) -> Vec<ExternalItem> {
+    items
+        .iter()
+        .map(|item| {
+            let mut ancestors = item.chain.clone();
+            for &from in item.chain.iter().chain(std::iter::once(&item.feature)) {
+                let mut at = Some(from);
+                while let Some(id) = at {
+                    ancestors.push(id);
+                    at = doc.node(id).and_then(|n| n.parent);
+                }
+            }
+            ExternalItem {
+                shape: item.shape,
+                world: item.world,
+                visible: item.visible,
+                color: item.color,
+                ancestors,
+            }
+        })
+        .collect()
 }
 
 /// Whether a display cache matches the document and the current settings.
@@ -406,14 +433,21 @@ pub(crate) fn is_fresh(
 ) -> bool {
     lod_fingerprint(cache.lods()).is_ok_and(|f| f == display.lod_fingerprint)
         && doc.nodes().all(|node| {
-            let shown = features
-                .schema(&node.kind)
-                .is_some_and(|s| s.produces == Produces::Solid);
-            if !shown || node.is_suppressed() {
+            let kind = display::produces(features, node);
+            if node.is_suppressed() {
                 return true;
             }
-            display.nodes.get(&node.id).is_some_and(|entry| {
-                node_fingerprint(node, doc.tolerance()).is_ok_and(|f| f == entry.fingerprint)
-            })
+            let entry = display.nodes.get(&node.id);
+            match kind {
+                Some(Produces::Solid) => entry.is_some_and(|entry| {
+                    node_fingerprint(node, doc.tolerance()).is_ok_and(|f| f == entry.fingerprint)
+                }),
+                // Caches written before schema 3 have no entry for a body:
+                // its shapes then follow from its features alone.
+                Some(Produces::Body) => entry.is_none_or(|entry| {
+                    entry.fingerprint == display::body_fingerprint(doc, node.id)
+                }),
+                _ => true,
+            }
         })
 }

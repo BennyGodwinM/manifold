@@ -8,32 +8,34 @@ use mf_doc::{
     Document, Evaluator, EvaluatorRegistry, Inputs, Node, NodeId, Output, Tolerance, Value,
 };
 use mf_math::{Frame, Tol};
+use mf_ops::BooleanOptions;
 use mf_topo::Body;
 
+use crate::context::Context;
 use crate::error::FeatError;
 use crate::hash::hash_json;
-use crate::schema::{FeatureSchema, ValueType, profile_points};
+use crate::schema::{FeatureSchema, Produces, ValueType, profile_points};
+use crate::sketch::SketchOutput;
 
 /// Result of evaluating a feature.
 #[derive(Debug, Clone)]
 pub enum FeatureOutput {
-    /// One solid.
+    /// A solid: for a feature of a body, the body after that feature.
     Solid(Arc<Body>),
-    /// Several solids.
-    Solids(Vec<Arc<Body>>),
     /// A reference frame.
     Frame(Frame),
+    /// A solved sketch.
+    Sketch(Arc<SketchOutput>),
     /// Nothing.
     None,
 }
 
 impl FeatureOutput {
-    /// The solids of the result, if any.
+    /// The solid of the result, if any, as a list of at most one.
     pub fn solids(&self) -> &[Arc<Body>] {
         match self {
             Self::Solid(b) => std::slice::from_ref(b),
-            Self::Solids(b) => b,
-            Self::Frame(_) | Self::None => &[],
+            Self::Frame(_) | Self::Sketch(_) | Self::None => &[],
         }
     }
 }
@@ -52,6 +54,7 @@ pub struct FeatureRegistry {
     schemas: BTreeMap<String, FeatureSchema>,
     evals: BTreeMap<String, Arc<dyn FeatureEval>>,
     calls: Arc<AtomicUsize>,
+    context: Arc<Context>,
 }
 
 impl std::fmt::Debug for FeatureRegistry {
@@ -66,8 +69,10 @@ impl Default for FeatureRegistry {
             schemas: BTreeMap::new(),
             evals: BTreeMap::new(),
             calls: Arc::default(),
+            context: Arc::default(),
         };
-        crate::kinds::register_builtins(&mut registry);
+        let context = registry.context.clone();
+        crate::register::register_builtins(&mut registry, &context);
         registry
     }
 }
@@ -96,6 +101,26 @@ impl FeatureRegistry {
     /// The built-in kinds.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The re-attach ratio of sub-shape references (see [`crate::refs`]).
+    pub fn reference_margin(&self) -> f64 {
+        self.context.reference_margin()
+    }
+
+    /// Sets the re-attach ratio; values below 1 count as 1.
+    pub fn set_reference_margin(&self, margin: f64) {
+        self.context.set_reference_margin(margin);
+    }
+
+    /// The options every boolean operation of a rebuild uses.
+    pub fn boolean_options(&self) -> BooleanOptions {
+        self.context.boolean()
+    }
+
+    /// Sets the options of boolean operations for later rebuilds.
+    pub fn set_boolean_options(&self, options: BooleanOptions) {
+        self.context.set_boolean(options);
     }
 
     /// Adds a kind with its English strings. A kind without an evaluator is a
@@ -128,6 +153,30 @@ impl FeatureRegistry {
     /// All schemas in kind order.
     pub fn schemas(&self) -> impl Iterator<Item = &FeatureSchema> {
         self.schemas.values()
+    }
+
+    /// Declares to `doc` which kinds are bodies and which are features of a
+    /// body, so that they depend on each other in tree order. Needed once for
+    /// a new or loaded document; a document that already knows is unchanged.
+    ///
+    /// # Errors
+    /// The document's references contradict the order of its features.
+    pub fn prepare(&self, doc: &mut Document) -> Result<(), FeatError> {
+        let features: Vec<&str> = self
+            .schemas
+            .values()
+            .filter(|s| s.order_dependent)
+            .map(|s| s.kind.as_str())
+            .collect();
+        for body in self
+            .schemas
+            .values()
+            .filter(|s| s.produces == Produces::Body)
+        {
+            doc.mark_sequence(&body.kind, features.iter().copied())?;
+        }
+        doc.set_formula_host(Arc::new(crate::knowledge::SketchDimensions));
+        Ok(())
     }
 
     /// The evaluator table. Each evaluation uses the tolerance of the

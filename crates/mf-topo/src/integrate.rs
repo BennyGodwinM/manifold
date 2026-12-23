@@ -246,7 +246,8 @@ pub fn integrate_face<const N: usize>(
 /// Signed volume enclosed by a shell: positive when the face normals point away
 /// from the enclosed region.
 pub fn shell_volume(body: &Body, shell: ShellId) -> Result<f64, TopoError> {
-    let b = body.bounding_box();
+    // The shell's own box: other lumps must not loosen the accuracy.
+    let b = body.shell_bounding_box(shell);
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
     let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);

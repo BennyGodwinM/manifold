@@ -10,7 +10,7 @@ use crate::ids::{CoedgeId, Entity, FaceId};
 impl Body {
     /// The body moved by a rigid motion, uniform scale or mirror, checked
     /// against `tol`. Under a mirror every loop is turned round so that the
-    /// winding conventions still hold; ids and tags are preserved.
+    /// winding conventions still hold; ids and names are preserved.
     pub fn transformed(&self, t: &Transform, tol: &Tol) -> Result<Body, TopoError> {
         if !t.is_uniform_scale(tol) {
             return Err(TopoError::NotSimilarity);

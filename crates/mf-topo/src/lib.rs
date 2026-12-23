@@ -36,20 +36,28 @@
 //!   shift by a whole period; see [`Body::loop_uv`].
 //! * **Euler-Poincare.** Per closed shell `V - E + 2F - L = 2 - 2G`, where `L`
 //!   counts loops and `G` is the genus.
+//! * **Lumps.** A body may have several shells that are not voids; each is a
+//!   separate lump (see [`Body::merge`]).
+//! * **Names.** Faces carry persistent names; see [`name`].
 
 mod body;
 mod builder;
 mod check;
 mod check_loops;
+mod compose;
 mod entity;
 mod error;
 mod ids;
 pub mod integrate;
+pub mod name;
 mod transform;
 
 pub use body::{Body, BodyData};
 pub use builder::{BodyBuilder, CoedgeSpec};
 pub use check::{Defect, DefectKind};
-pub use entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Tag, Vertex};
+pub use entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 pub use error::TopoError;
 pub use ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+pub use name::{
+    EdgeName, FaceName, NameIndex, Origin, Resolution, Role, SubShapeId, SubShapeName, VertexName,
+};

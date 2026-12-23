@@ -1,7 +1,8 @@
 //! Primitive solids.
 //!
-//! Every primitive is a checked solid built in `frame`. Faces are tagged with
-//! feature 0 and the index listed on each function, for a caller to relabel.
+//! Every primitive is a checked solid built in `frame`. Every face is named
+//! with feature 0 (set it with [`Body::with_feature`]), role
+//! [`Role::Primitive`] and the element index listed on each function.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -9,21 +10,21 @@ use mf_geom::{
     Circle2, Circle3, Cone, Curve2, Curve3, Cylinder, Line2, Line3, Plane, Sphere, Surface, Torus,
 };
 use mf_math::{DVec2, DVec3, Frame, Interval, Sign, Tol, orient2d};
-use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, Tag, VertexId};
+use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, FaceName, Role, VertexId};
 
 use crate::error::OpsError;
 
 /// Most vertices accepted for a prism polygon.
 pub const MAX_POLYGON: usize = 10_000;
 
-fn bad(operation: &'static str, reason: impl Into<String>) -> OpsError {
+pub(crate) fn bad(operation: &'static str, reason: impl Into<String>) -> OpsError {
     OpsError::InvalidInput {
         operation,
         reason: reason.into(),
     }
 }
 
-fn geom<T>(op: &'static str, r: Result<T, mf_geom::GeomError>) -> Result<T, OpsError> {
+pub(crate) fn geom<T>(op: &'static str, r: Result<T, mf_geom::GeomError>) -> Result<T, OpsError> {
     r.map_err(|source| OpsError::Geometry {
         operation: op,
         source,
@@ -32,7 +33,7 @@ fn geom<T>(op: &'static str, r: Result<T, mf_geom::GeomError>) -> Result<T, OpsE
 
 /// Validates a frame and returns it orthonormal to rounding, so that the
 /// geometry built in it survives reloading bit for bit.
-fn check_frame(op: &'static str, f: &Frame, tol: &Tol) -> Result<Frame, OpsError> {
+pub(crate) fn check_frame(op: &'static str, f: &Frame, tol: &Tol) -> Result<Frame, OpsError> {
     if !(tol.linear > 0.0 && tol.angular > 0.0) {
         return Err(bad(op, "tolerances must be positive"));
     }
@@ -61,24 +62,22 @@ fn size(op: &'static str, name: &str, x: f64, tol: &Tol) -> Result<(), OpsError>
     }
 }
 
-fn tag(index: usize) -> Option<Tag> {
-    Some(Tag {
-        feature: 0,
-        index: u32::try_from(index).unwrap_or(u32::MAX),
-    })
+fn name(element: usize) -> Option<FaceName> {
+    let element = u64::try_from(element).unwrap_or(u64::MAX);
+    Some(FaceName::new(0, Role::Primitive, element))
 }
 
-fn span(lo: f64, hi: f64) -> Interval {
+pub(crate) fn span(lo: f64, hi: f64) -> Interval {
     Interval { lo, hi }
 }
 
 /// Straight pcurve from `a` to `b` with length as parameter.
-fn line2(op: &'static str, a: DVec2, b: DVec2) -> Result<(Curve2, Interval), OpsError> {
+pub(crate) fn line2(op: &'static str, a: DVec2, b: DVec2) -> Result<(Curve2, Interval), OpsError> {
     let l = geom(op, Line2::through(a, b))?;
     Ok((Curve2::Line(l), span(0.0, a.distance(b))))
 }
 
-fn line3(
+pub(crate) fn line3(
     op: &'static str,
     b: &mut BodyBuilder,
     (va, a): (VertexId, DVec3),
@@ -88,7 +87,11 @@ fn line3(
     Ok(b.edge(Curve3::Line(line), span(0.0, a.distance(z)), va, vb))
 }
 
-fn use_edge(edge: EdgeId, reversed: bool, (pcurve, range): (Curve2, Interval)) -> CoedgeSpec {
+pub(crate) fn use_edge(
+    edge: EdgeId,
+    reversed: bool,
+    (pcurve, range): (Curve2, Interval),
+) -> CoedgeSpec {
     CoedgeSpec::Edge {
         edge,
         reversed,
@@ -97,7 +100,7 @@ fn use_edge(edge: EdgeId, reversed: bool, (pcurve, range): (Curve2, Interval)) -
     }
 }
 
-fn degenerate(vertex: VertexId, (pcurve, range): (Curve2, Interval)) -> CoedgeSpec {
+pub(crate) fn degenerate(vertex: VertexId, (pcurve, range): (Curve2, Interval)) -> CoedgeSpec {
     CoedgeSpec::Degenerate {
         vertex,
         pcurve,
@@ -105,7 +108,7 @@ fn degenerate(vertex: VertexId, (pcurve, range): (Curve2, Interval)) -> CoedgeSp
     }
 }
 
-fn finish(op: &'static str, b: BodyBuilder, tol: &Tol) -> Result<Body, OpsError> {
+pub(crate) fn finish(op: &'static str, b: BodyBuilder, tol: &Tol) -> Result<Body, OpsError> {
     b.build(tol).map_err(|source| OpsError::Topology {
         operation: op,
         source,
@@ -113,7 +116,8 @@ fn finish(op: &'static str, b: BodyBuilder, tol: &Tol) -> Result<Body, OpsError>
 }
 
 /// Box with one corner at the frame origin, extending along the axes. Face
-/// tags: 0 bottom, 1 top, then the sides at `-y`, `+x`, `+y`, `-x`.
+/// elements, by outward normal in the frame: 0 `-x`, 1 `+x`, 2 `-y`, 3 `+y`,
+/// 4 `-z`, 5 `+z`.
 pub fn block(frame: Frame, dx: f64, dy: f64, dz: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "block";
     size(OP, "dx", dx, tol)?;
@@ -125,18 +129,24 @@ pub fn block(frame: Frame, dx: f64, dy: f64, dz: f64, tol: &Tol) -> Result<Body,
         DVec2::new(dx, dy),
         DVec2::new(0.0, dy),
     ];
-    extrude(OP, frame, &rect, dz, tol)
+    // Bottom, top, then the sides in the order of the rectangle's edges.
+    extrude(OP, frame, &rect, dz, &[4, 5, 2, 1, 3, 0], tol)
 }
 
 /// Prism of a simple polygon in the frame's `xy` plane, extruded along `+z`.
-/// Either winding is accepted. Face tags: 0 bottom, 1 top, `2 + i` the side on
-/// polygon edge `i` of the counter-clockwise polygon.
+/// Either winding is accepted. Face elements: 0 bottom, 1 top, `2 + i` the side
+/// on polygon edge `i` (from `polygon[i]` to the next point, as given).
 pub fn prism(frame: Frame, polygon: &[DVec2], height: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "prism";
     let frame = check_frame(OP, &frame, tol)?;
     size(OP, "height", height, tol)?;
     let ccw = simple_polygon(OP, polygon, tol)?;
-    extrude(OP, frame, &ccw, height, tol)
+    let n = ccw.len();
+    let turned = ccw.first() != polygon.first();
+    // Edge `k` of a turned polygon is edge `2n - 2 - k` (mod n) as given.
+    let sides = (0..n).map(|k| 2 + if turned { (2 * n - 2 - k) % n } else { k });
+    let elements: Vec<usize> = [0, 1].into_iter().chain(sides).collect();
+    extrude(OP, frame, &ccw, height, &elements, tol)
 }
 
 /// Validates a polygon and returns it counter-clockwise.
@@ -205,6 +215,8 @@ fn extrude(
     frame: Frame,
     polygon: &[DVec2],
     height: f64,
+    // Name elements of the bottom, the top, then the side on each edge.
+    elements: &[usize],
     tol: &Tol,
 ) -> Result<Body, OpsError> {
     let frame = check_frame(op, &frame, tol)?;
@@ -241,7 +253,11 @@ fn extrude(
         (0, bottom_frame, &low, &bottom, true),
         (1, top_frame, &high, &top, false),
     ] {
-        let face = b.face(Surface::Plane(Plane::new(plane)), false, tag(rank));
+        let face = b.face(
+            Surface::Plane(Plane::new(plane)),
+            false,
+            name(elements[rank]),
+        );
         let mut loop_ = Vec::with_capacity(n);
         for k in 0..n {
             let i = if reversed { n - 1 - k } else { k };
@@ -266,7 +282,11 @@ fn extrude(
             y: frame.z,
             z: along.cross(frame.z),
         };
-        let face = b.face(Surface::Plane(Plane::new(side)), false, tag(2 + i));
+        let face = b.face(
+            Surface::Plane(Plane::new(side)),
+            false,
+            name(elements[2 + i]),
+        );
         let w = low[i].distance(low[j]);
         let c = [
             DVec2::ZERO,
@@ -286,7 +306,7 @@ fn extrude(
 }
 
 /// Solid cylinder with its base centred at the frame origin and axis `z`.
-/// Face tags: 0 side, 1 bottom, 2 top.
+/// Face elements: 0 side, 1 bottom, 2 top.
 pub fn cylinder(frame: Frame, radius: f64, height: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "cylinder";
     let frame = check_frame(OP, &frame, tol)?;
@@ -298,7 +318,8 @@ pub fn cylinder(frame: Frame, radius: f64, height: f64, tol: &Tol) -> Result<Bod
 
 /// Frustum with radius `r_bottom` at the frame origin and `r_top` at `height`
 /// along `z`. Either radius may be zero, giving an apex; equal radii give a
-/// cylinder. Face tags: 0 side, 1 bottom, 2 top.
+/// cylinder. Face elements: 0 side, 1 bottom, 2 top (a cap at
+/// an apex is absent).
 pub fn cone(
     frame: Frame,
     r_bottom: f64,
@@ -352,7 +373,7 @@ fn revolved(
     }
     let seam = line3(op, &mut b, (v[0], points[0]), (v[1], points[1]))?;
 
-    let face = b.face(side, false, tag(0));
+    let face = b.face(side, false, name(0));
     let at = |u: f64, i: usize| DVec2::new(u, heights[i]);
     let bottom = line2(op, at(0.0, 0), at(TAU, 0))?;
     let top = line2(op, at(TAU, 1), at(0.0, 1))?;
@@ -384,7 +405,7 @@ fn revolved(
         } else {
             rim_frames[i]
         };
-        let face = b.face(Surface::Plane(Plane::new(plane)), false, tag(1 + i));
+        let face = b.face(Surface::Plane(Plane::new(plane)), false, name(1 + i));
         let circle = geom(op, Circle2::new(DVec2::ZERO, DVec2::X, radii[i], false))?;
         b.add_loop(
             face,
@@ -399,7 +420,7 @@ fn revolved(
 }
 
 /// Solid sphere centred at the frame origin with its poles on the `z` axis.
-/// Face tag: 0.
+/// Face element: 0.
 pub fn sphere(frame: Frame, radius: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "sphere";
     let frame = check_frame(OP, &frame, tol)?;
@@ -421,7 +442,7 @@ pub fn sphere(frame: Frame, radius: f64, tol: &Tol) -> Result<Body, OpsError> {
         south,
         north,
     );
-    let face = b.face(surface, false, tag(0));
+    let face = b.face(surface, false, name(0));
     // Seam pcurves use latitude as their parameter (negated going down).
     let up = geom(OP, Line2::new(DVec2::new(TAU, 0.0), DVec2::Y))?;
     let down = geom(OP, Line2::new(DVec2::ZERO, -DVec2::Y))?;
@@ -442,7 +463,7 @@ pub fn sphere(frame: Frame, radius: f64, tol: &Tol) -> Result<Body, OpsError> {
     finish(OP, b, tol)
 }
 
-/// Solid ring torus about the frame `z` axis. Face tag: 0.
+/// Solid ring torus about the frame `z` axis. Face element: 0.
 pub fn torus(frame: Frame, major: f64, minor: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "torus";
     let frame = check_frame(OP, &frame, tol)?;
@@ -462,7 +483,7 @@ pub fn torus(frame: Frame, major: f64, minor: f64, tol: &Tol) -> Result<Body, Op
     let tube = geom(OP, Circle3::new(tube_frame, minor))?;
     let eu = b.edge(Curve3::Circle(equator), span(0.0, TAU), v, v);
     let ev = b.edge(Curve3::Circle(tube), span(0.0, TAU), v, v);
-    let face = b.face(surface, false, tag(0));
+    let face = b.face(surface, false, name(0));
     let c = [
         DVec2::ZERO,
         DVec2::new(TAU, 0.0),

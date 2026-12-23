@@ -53,6 +53,7 @@ impl Session {
         // to hold what the number says.
         open.journaled_revision = None;
         if open.mode == Mode::Design {
+            open.follow_references(&self.features, false);
             open.refresh_shapes(&self.features, spare);
         }
         open.prune_selection();
@@ -90,8 +91,10 @@ impl Session {
         node: NodeId,
         params: &Map<String, Json>,
     ) -> Result<Report, SessionError> {
+        self.ensure_design_mode()?;
         let doc = &self.open_ref()?.document;
         let kind = doc.get(node)?.kind.clone();
+        let mut consumed = Vec::new();
         let mut values = Vec::with_capacity(params.len());
         for (name, json) in params {
             let spec = self
@@ -100,15 +103,25 @@ impl Session {
                 .and_then(|s| s.param(name))
                 .ok_or_else(|| failed(format!("{kind} has no parameter '{name}'")))?;
             let value = spec
-                .parse_json(json)
+                .parse_json(&crate::refs::complete(doc, spec, json)?)
                 .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
+            // An unchanged value keeps its formula; a new one is refused.
+            let param = doc.get(node)?.params.get(name);
+            if param.is_some_and(|p| p.expr.is_some() && p.value == value) {
+                continue;
+            }
+            crate::knowledge::check_not_driven(doc, node, name)?;
             crate::edit::check_rigid(doc, &value)?;
+            consumed.extend(crate::edit::consumed_by(doc, name, &value));
             values.push((name.clone(), value));
         }
         self.apply("set parameter", None, true, |tx, _| {
             values
                 .into_iter()
-                .try_for_each(|(name, value)| tx.set_param(node, &name, value))
+                .try_for_each(|(name, value)| tx.set_param(node, &name, value))?;
+            consumed
+                .into_iter()
+                .try_for_each(|s| tx.set_visible(s, false))
         })?;
         Ok(self.report())
     }
@@ -120,27 +133,10 @@ impl Session {
     /// The root, an unknown node, or a node that a remaining node uses.
     pub fn delete_many(&mut self, nodes: &[NodeId]) -> Result<Report, SessionError> {
         let doc = &self.open_ref()?.document;
-        let mut parents = Vec::new();
         for &node in nodes {
-            parents.push(doc.get(node)?.parent);
+            doc.get(node)?;
         }
-        let gone = nodes.to_vec();
-        self.apply("delete", None, true, |tx, features| {
-            for &parent in &parents {
-                for &node in &gone {
-                    if tx.document().node(node).is_some_and(|n| n.parent == parent) {
-                        crate::edit::sync_members(tx, features, parent, Some(node))?;
-                    }
-                }
-            }
-            tx.remove_many(&gone)?;
-            for &parent in &parents {
-                if parent.is_some_and(|p| tx.document().node(p).is_some()) {
-                    crate::edit::sync_members(tx, features, parent, None)?;
-                }
-            }
-            Ok(())
-        })?;
+        self.apply("delete", None, true, |tx, _| tx.remove_many(nodes))?;
         Ok(self.report())
     }
 }

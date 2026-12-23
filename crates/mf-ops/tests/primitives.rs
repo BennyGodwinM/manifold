@@ -23,7 +23,7 @@ fn expect(b: &Body, counts: (usize, usize, usize, usize), genus: u32) {
     assert_eq!(b.shell_euler(s), 2 - 2 * i64::from(genus));
     assert_eq!(b.shell_genus(s), Some(genus));
     for f in b.face_ids() {
-        assert!(b.face(f).unwrap().tag.is_some());
+        assert!(b.face(f).unwrap().name.is_some());
     }
 }
 

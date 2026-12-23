@@ -86,7 +86,8 @@ fn compass(ui: &mut Ui, cx: &mut Ctx) {
     cx.state.focus.region(Region::TopBar, response.id);
     Popup::menu(&response).show(|ui| {
         ui.label(egui::RichText::new(tr("ui.workbenches")).color(look.c.text_dim));
-        for bench in &cx.state.config.layout.workbenches {
+        let workbenches = cx.state.config.layout.workbenches.iter();
+        for bench in workbenches.filter(|b| b.id != crate::defaults::SKETCHER) {
             let active = bench.id == cx.state.workbench;
             let entry = ui.selectable_label(active, tr(&format!("bench.{}", bench.id)));
             node::edit(&entry, |n| n.set_selected(active));

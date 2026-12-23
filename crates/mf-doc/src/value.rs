@@ -57,6 +57,22 @@ pub const IDENTITY: [f64; 16] = [
     0.0, 0.0, 0.0, 1.0,
 ];
 
+/// Longest persistent name a [`SubRef`] may hold, in bytes.
+pub const MAX_SUB_NAME: usize = 16 * 1024;
+
+/// A reference to a sub-shape (face, edge or vertex) of the result of another
+/// node. The document model does not interpret the name; the feature layer
+/// resolves it against the node's current result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubRef {
+    /// The node whose result carries the sub-shape; creates a dependency.
+    pub node: NodeId,
+    /// The persistent name, as text.
+    pub name: String,
+    /// A point on the sub-shape when it was last seen, in millimetres.
+    pub hint: [f64; 3],
+}
+
 /// A typed parameter value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "v")]
@@ -73,6 +89,14 @@ pub enum Value {
     Bool(bool),
     /// Free text.
     Text(String),
+    /// Any other physical quantity (mass, area, volume, density) in internal
+    /// units: mm, rad, kg, s.
+    Quantity {
+        /// The number.
+        number: f64,
+        /// Exponents of length, angle, mass and time.
+        dimension: [i8; 4],
+    },
     /// Position in millimetres.
     Point([f64; 3]),
     /// Direction or displacement.
@@ -88,6 +112,12 @@ pub enum Value {
     Ref(NodeId),
     /// References to several nodes; each creates a dependency.
     RefList(Vec<NodeId>),
+    /// Reference to a face, edge or vertex of a node's result; depends on the
+    /// node.
+    SubShape(SubRef),
+    /// Structured data owned by one feature kind, such as a sketch. It holds
+    /// no references to nodes.
+    Data(serde_json::Value),
 }
 
 impl Value {
@@ -96,6 +126,7 @@ impl Value {
         match self {
             Value::Ref(id) => std::slice::from_ref(id),
             Value::RefList(ids) => ids,
+            Value::SubShape(r) => std::slice::from_ref(&r.node),
             _ => &[],
         }
     }
@@ -104,6 +135,7 @@ impl Value {
     pub fn as_number(&self) -> Option<f64> {
         match *self {
             Value::Length(v) | Value::Angle(v) | Value::Real(v) => Some(v),
+            Value::Quantity { number, .. } => Some(number),
             Value::Int(v) => Some(v as f64),
             _ => None,
         }
@@ -113,10 +145,12 @@ impl Value {
     pub fn is_finite(&self) -> bool {
         match self {
             Value::Length(v) | Value::Angle(v) | Value::Real(v) => v.is_finite(),
+            Value::Quantity { number, .. } => number.is_finite(),
             Value::Point(p) | Value::Vector(p) => p.iter().all(|v| v.is_finite()),
             Value::Transform(m) => m.iter().all(|v| v.is_finite()),
             Value::Points2(p) => p.iter().flatten().all(|v| v.is_finite()),
             Value::Points3(p) => p.iter().flatten().all(|v| v.is_finite()),
+            Value::SubShape(r) => r.hint.iter().all(|v| v.is_finite()),
             _ => true,
         }
     }
@@ -142,7 +176,7 @@ impl Value {
 pub struct Param {
     /// Current value.
     pub value: Value,
-    /// Formula text; stored now, evaluated in a later stage.
+    /// Formula text; when present, `value` is its last good result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expr: Option<String>,
     /// Lower limit for numeric values, in internal units.
@@ -151,6 +185,9 @@ pub struct Param {
     /// Upper limit for numeric values, in internal units.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<f64>,
+    /// Free text about the parameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 impl Param {
@@ -161,6 +198,7 @@ impl Param {
             expr: None,
             min: None,
             max: None,
+            comment: None,
         }
     }
 
@@ -196,6 +234,11 @@ impl Param {
             return Err(DocError::InvalidValue(format!(
                 "a point list holds at most {MAX_POINTS} points"
             )));
+        }
+        if let Value::SubShape(r) = &self.value
+            && r.name.len() > MAX_SUB_NAME
+        {
+            return Err(DocError::InvalidValue("sub-shape name is too long".into()));
         }
         let limits = [self.min, self.max];
         if limits.iter().flatten().any(|v| !v.is_finite()) {

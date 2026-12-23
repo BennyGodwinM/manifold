@@ -2,7 +2,7 @@
 
 use mf_doc::product::{DEFINITIONS_KIND, SourceNode, translation};
 use mf_doc::{DocKind, Document, NodeId, NodeSpec, Value};
-use mf_feat::{FeatureRegistry, ShapeCache, kinds, lod_fingerprint};
+use mf_feat::{ASSEMBLE, FeatureRegistry, ShapeCache, kinds, lod_fingerprint};
 use mf_tess::{LodSet, TessOptions};
 
 use crate::document::Mode;
@@ -76,10 +76,12 @@ fn product(
         for i in 0..shapes {
             let body = tx.add(
                 definitions,
-                NodeSpec::new(kinds::PART_BODY, format!("Part.{}", i + 1)),
+                NodeSpec::new(kinds::PART_BODY, format!("Part.{}", i + 1))
+                    .with_param(ASSEMBLE, Value::Bool(false)),
             )?;
             let (kind, lengths) = shape(i);
-            let mut spec = NodeSpec::new(kind, format!("Shape.{}", i + 1));
+            let mut spec = NodeSpec::new(kind, format!("Shape.{}", i + 1))
+                .with_param(ASSEMBLE, Value::Bool(false));
             for p in features.schema(kind).into_iter().flat_map(|s| &s.params) {
                 let value = lengths
                     .iter()
@@ -87,8 +89,7 @@ fn product(
                     .map_or_else(|| p.default.clone(), |&(_, v)| Value::Length(v));
                 spec = spec.with_param(p.name.clone(), value);
             }
-            let feature = tx.add(body, spec)?;
-            tx.set_param(body, kinds::MEMBERS, Value::RefList(vec![feature]))?;
+            tx.add(body, spec)?;
             parts.push(body);
         }
         let side = instances.isqrt().max(1);
@@ -144,7 +145,8 @@ impl Session {
                 self.options.max_instances
             )));
         }
-        let doc = product(&self.features, shapes, instances)?;
+        let mut doc = product(&self.features, shapes, instances)?;
+        self.features.prepare(&mut doc)?;
         let id = self.adopt(doc, Mode::Lightweight);
         if let Some(open) = self.documents.get_mut(&id) {
             open.saved_revision = None;

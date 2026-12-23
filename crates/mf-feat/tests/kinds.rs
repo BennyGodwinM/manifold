@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 
 use mf_doc::{DocKind, Document, NodeId, NodeSpec, NodeState, Tolerance, Value};
 use mf_feat::{
-    FeatError, FeatureOutput, FeatureRegistry, Produces, ShapeKey, ValueType, kinds,
-    new_part_template, new_product_template, node_fingerprint, profile_points,
+    CombineMode, FeatError, FeatureOutput, FeatureRegistry, Produces, ShapeKey, ValueType, combine,
+    kinds, new_part_template, new_product_template, node_fingerprint, profile_points,
 };
 use mf_math::Tol;
 use mf_ops::mass_properties;
@@ -233,22 +233,92 @@ fn plug_ins_add_kinds_once() {
     ));
 }
 
-#[test]
-fn body_collects_members_and_counts_evaluations() {
+/// A new part with a block and a sphere in its body, built.
+fn two_features() -> (FeatureRegistry, Document, NodeId, [NodeId; 2]) {
     let registry = FeatureRegistry::new();
     let mut doc = new_part_template("p").unwrap();
     let body = doc.nodes().find(|n| n.kind == kinds::PART_BODY).unwrap().id;
-    doc.transact("add", |tx| {
-        let a = tx.add(body, NodeSpec::new(kinds::BLOCK, "Block.1"))?;
-        let b = tx.add(body, NodeSpec::new(kinds::SPHERE, "Sphere.1"))?;
-        tx.set_param(body, kinds::MEMBERS, Value::RefList(vec![a, b]))
-    })
-    .unwrap();
+    let ids = doc
+        .transact("add", |tx| {
+            let a = tx.add(body, block_spec("Block.1"))?;
+            let b = tx.add(body, block_spec("Block.2"))?;
+            // Twice as long, so it sticks out of the first block.
+            tx.set_param(b, "dx", Value::Length(20.0))?;
+            Ok([a, b])
+        })
+        .unwrap();
     doc.rebuild(&registry.evaluators());
-    let out = doc.output_as::<FeatureOutput>(body).unwrap();
-    assert_eq!(out.solids().len(), 2);
-    // three planes, two primitives, one body
+    (registry, doc, body, ids)
+}
+
+/// A unit cube with every parameter.
+fn block_spec(name: &str) -> NodeSpec {
+    let registry = FeatureRegistry::new();
+    // As a command makes it: it fuses.
+    let mut spec =
+        NodeSpec::new(kinds::BLOCK, name).with_param(mf_feat::ASSEMBLE, Value::Bool(false));
+    for p in &registry.schema(kinds::BLOCK).unwrap().params {
+        spec = spec.with_param(p.name.clone(), p.default.clone());
+    }
+    spec
+}
+
+fn solid(doc: &Document, id: NodeId) -> std::sync::Arc<mf_topo::Body> {
+    doc.output_as::<FeatureOutput>(id).unwrap().solids()[0].clone()
+}
+
+fn features_in(body: &mf_topo::Body) -> std::collections::BTreeSet<u64> {
+    body.face_ids()
+        .map(|f| body.face(f).unwrap().name.unwrap().origin.feature)
+        .collect()
+}
+
+#[test]
+fn features_build_on_each_other_and_name_their_faces() {
+    let (registry, doc, body, [a, b]) = two_features();
+    // three planes, two features, one body
     assert_eq!(registry.evaluation_count(), 6);
+    assert_eq!(doc.inputs_of(b), [a]);
+    assert_eq!(doc.inputs_of(body), [b]);
+    assert_eq!(features_in(&solid(&doc, a)), [a.0].into());
+    assert_eq!(features_in(&solid(&doc, b)), [a.0, b.0].into());
+    let fused = solid(&doc, b);
+    assert!(fused.check(&Tol::default()).is_empty());
+    assert_eq!(fused.shell_ids().len(), 1);
+    let volume = mf_ops::mass_properties(&fused, 1e-10).unwrap().volume;
+    assert!((volume - 2_000.0).abs() < 1e-9, "{volume}");
+    assert!(std::sync::Arc::ptr_eq(&solid(&doc, body), &solid(&doc, b)));
+}
+
+#[test]
+fn removing_and_intersecting_use_booleans() {
+    let (_, doc, _, [a, _]) = two_features();
+    let tol = Tol::default();
+    let options = mf_ops::BooleanOptions::default();
+    let first = solid(&doc, a);
+    let alone = combine(None, first.clone(), CombineMode::Add, &tol, &options).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&alone, &first));
+    for mode in [CombineMode::Remove, CombineMode::Intersect] {
+        let message = combine(None, first.clone(), mode, &tol, &options).unwrap_err();
+        assert!(message.contains("there is no solid"), "{message}");
+    }
+    // The same cube again: nothing is left when it is removed, all of it when
+    // intersected, and adding it changes nothing.
+    let gone = combine(
+        Some(&first),
+        first.clone(),
+        CombineMode::Remove,
+        &tol,
+        &options,
+    );
+    assert!(gone.unwrap_err().contains("whole solid"));
+    for mode in [CombineMode::Add, CombineMode::Intersect] {
+        let same = combine(Some(&first), first.clone(), mode, &tol, &options).unwrap();
+        assert!(same.check(&tol).is_empty());
+        assert_eq!(same.face_ids().len(), 6);
+        let volume = mf_ops::mass_properties(&same, 1e-10).unwrap().volume;
+        assert!((volume - 1_000.0).abs() < 1e-9, "{volume}");
+    }
 }
 
 #[test]
@@ -332,4 +402,28 @@ fn legacy_profile_text_gives_the_same_body_and_is_upgraded() {
         .unwrap();
     assert!(registry.upgrade_legacy(&mut doc).unwrap().is_empty());
     assert_eq!(doc.node(id).unwrap().params.value("profile"), Some(&junk));
+}
+
+/// Features as files from before boolean operations hold them: no `assemble`
+/// parameter. Also what `upgrade_legacy` leaves.
+#[test]
+fn features_without_the_flag_are_assembled() {
+    let registry = FeatureRegistry::new();
+    let mut doc = new_part_template("p").unwrap();
+    let body = doc.nodes().find(|n| n.kind == kinds::PART_BODY).unwrap().id;
+    let second = doc
+        .transact("add", |tx| {
+            tx.add(body, block_spec("Block.1"))?;
+            let b = tx.add(body, block_spec("Block.2"))?;
+            tx.remove_param(b, mf_feat::ASSEMBLE)?;
+            Ok(b)
+        })
+        .unwrap();
+    doc.rebuild(&registry.evaluators());
+    let both = solid(&doc, second);
+    // Two coincident cubes, each with its own shell; the volumes add.
+    assert_eq!(both.shell_ids().len(), 2);
+    assert_eq!(both.face_ids().len(), 12);
+    let volume = mf_ops::mass_properties(&both, 1e-10).unwrap().volume;
+    assert!((volume - 2_000.0).abs() < 1e-9, "{volume}");
 }

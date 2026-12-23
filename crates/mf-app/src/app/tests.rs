@@ -4,6 +4,7 @@
 mod access;
 mod closing;
 mod documents;
+mod sketch;
 mod tree;
 mod viewport;
 
@@ -307,6 +308,9 @@ fn preferences_pages_render_and_bindings_can_be_captured() {
     ] {
         h.click_on(page);
     }
+    // The list is long; search rather than rely on where a command lands.
+    h.app.prefs.search("doc.open");
+    h.settle();
     h.click_on("Key for Open: Ctrl+O");
     assert!(h.app.prefs.capturing());
     h.key(Key::J, Modifiers::ALT);

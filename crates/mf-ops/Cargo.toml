@@ -15,5 +15,6 @@ mf-topo = { path = "../mf-topo" }
 thiserror.workspace = true
 
 [dev-dependencies]
+mf-tess = { path = "../mf-tess" }
 proptest.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }

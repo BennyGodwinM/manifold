@@ -20,6 +20,7 @@ mod platform;
 mod prefs;
 mod script;
 mod shot;
+mod sketcher;
 mod state;
 mod strings;
 #[cfg(test)]

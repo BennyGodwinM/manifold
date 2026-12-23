@@ -7,11 +7,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use mf_doc::{Document, JournalOwner, NodeId, NodeState, Output, Section};
-use mf_feat::{
-    FeatureOutput, FeatureRegistry, NodeDisplay, Produces, ShapeCache, node_fingerprint,
-};
+use mf_feat::{FeatureRegistry, NodeDisplay, ShapeCache, ShapeKey};
 use serde::Serialize;
 
+use crate::display;
 use crate::model::ExternalModel;
 use crate::scene::SceneState;
 
@@ -39,14 +38,8 @@ pub enum Mode {
 pub(crate) struct Shown {
     pub(crate) entry: NodeDisplay,
     pub(crate) source: Option<Output>,
-}
-
-fn same(a: Option<&Output>, b: Option<&Output>) -> bool {
-    match (a, b) {
-        (Some(a), Some(b)) => std::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b)),
-        (None, None) => true,
-        _ => false,
-    }
+    /// For a body: the shapes of its solid by the feature they show.
+    pub(crate) groups: Vec<(NodeId, ShapeKey)>,
 }
 
 /// An open part or product.
@@ -75,6 +68,8 @@ pub struct OpenDocument {
     pub(crate) pending_recovery: bool,
     /// The document before a preview began.
     pub(crate) preview: Option<Box<Document>>,
+    /// Warnings of the last rebuild.
+    pub(crate) warnings: BTreeMap<NodeId, String>,
 }
 
 impl OpenDocument {
@@ -113,8 +108,18 @@ impl OpenDocument {
         &self.cache
     }
 
-    /// The error shown on a node, if any.
+    /// The error shown on a node, if any: a failed formula, else a failed
+    /// rebuild.
     pub fn node_error(&self, id: NodeId) -> Option<&str> {
+        let formula = self
+            .document
+            .node_formula_error(id)
+            .filter(|_| !self.document.node(id).is_some_and(|n| n.is_suppressed()));
+        formula.or_else(|| self.build_error(id))
+    }
+
+    /// The error of building a node, if any.
+    pub(crate) fn build_error(&self, id: NodeId) -> Option<&str> {
         let node = self.document.node(id)?;
         match (&node.state, self.mode) {
             (NodeState::Suppressed, _) => None,
@@ -125,81 +130,42 @@ impl OpenDocument {
         }
     }
 
+    /// The warning shown on a node, if any.
+    pub fn node_warning(&self, id: NodeId) -> Option<&str> {
+        self.warnings.get(&id).map(String::as_str)
+    }
+
+    /// After a rebuild: collects the warnings of re-attached references and
+    /// moves their hints along. With `join_last_step` the new hints are undone
+    /// with the edit that caused them.
+    pub(crate) fn follow_references(&mut self, features: &FeatureRegistry, join_last_step: bool) {
+        let followed =
+            mf_feat::refs::follow_references(&self.document, features.reference_margin());
+        self.warnings.clear();
+        let mut hints = Vec::new();
+        for f in followed {
+            if let Some(warning) = f.warning {
+                self.warnings.insert(f.node, warning);
+            }
+            if let Some(hint) = f.hint {
+                hints.push((f.node, f.param, hint));
+            }
+        }
+        self.document.refresh_hints(&hints, join_last_step);
+    }
+
     /// Brings `shown` in line with the results of the last rebuild,
     /// tessellating bodies that are new.
     pub(crate) fn refresh_shapes(&mut self, features: &FeatureRegistry, spare: usize) {
-        let tolerance = self.document.tolerance();
-        let mut old = std::mem::take(&mut self.shown);
-        let mut fresh = Vec::new();
-        let mut bodies = Vec::new();
-        for node in self.document.nodes() {
-            if node.is_suppressed() {
-                continue;
-            }
-            let fingerprint = || node_fingerprint(node, tolerance).unwrap_or_default();
-            let Some(schema) = features.schema(&node.kind) else {
-                // A plug-in kind that is not loaded keeps its cached shapes.
-                if let Some(s) = old.remove(&node.id)
-                    && s.entry.fingerprint == fingerprint()
-                {
-                    self.shown.insert(node.id, s);
-                }
-                continue;
-            };
-            let error = match &node.state {
-                NodeState::Error(e) => Some(e.clone()),
-                _ => None,
-            };
-            if schema.produces != Produces::Solid && error.is_none() {
-                continue;
-            }
-            let output = self.document.output(node.id);
-            if let Some(s) = old.remove(&node.id)
-                && output.is_some()
-                && same(s.source.as_ref(), output)
-            {
-                self.shown.insert(node.id, s);
-                continue;
-            }
-            let solids = output
-                .filter(|_| schema.produces == Produces::Solid)
-                .and_then(|o| o.downcast_ref::<FeatureOutput>())
-                .map(FeatureOutput::solids)
-                .unwrap_or_default();
-            fresh.push((node.id, bodies.len(), solids.len()));
-            bodies.extend_from_slice(solids);
-            let entry = NodeDisplay {
-                fingerprint: fingerprint(),
-                keys: Vec::new(),
-                error,
-            };
-            self.shown.insert(
-                node.id,
-                Shown {
-                    entry,
-                    source: output.cloned(),
-                },
-            );
-        }
-        let mut keys = self.cache.ensure(&bodies).into_iter();
-        for (id, _, count) in fresh {
-            for key in keys.by_ref().take(count) {
-                let Some(shown) = self.shown.get_mut(&id) else {
-                    continue;
-                };
-                match key {
-                    Ok(key) => shown.entry.keys.push(key),
-                    Err(e) => {
-                        let name = self.document.node(id).map_or("", |n| n.name.as_str());
-                        shown.entry.error = Some(format!("{name}: {e}"));
-                    }
-                }
-            }
-        }
+        let old = std::mem::take(&mut self.shown);
+        self.shown = display::refresh(&self.document, features, &mut self.cache, old);
         let mut used: BTreeSet<_> = self
             .shown
             .values()
-            .flat_map(|s| s.entry.keys.iter().copied())
+            .flat_map(|s| {
+                let groups = s.groups.iter().map(|g| g.1);
+                s.entry.keys.iter().copied().chain(groups)
+            })
             .collect();
         for external in self.externals.values().flatten() {
             used.extend(external.items.iter().map(|i| i.shape));
@@ -213,6 +179,7 @@ impl OpenDocument {
             return;
         }
         self.document.rebuild(&features.evaluators());
+        self.follow_references(features, false);
         self.mode = Mode::Design;
         self.refresh_shapes(features, spare);
         self.scene.invalidate();

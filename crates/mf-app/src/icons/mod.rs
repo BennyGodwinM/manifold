@@ -2,6 +2,7 @@
 
 mod glyphs;
 mod model;
+mod sketch;
 
 use egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2};
 

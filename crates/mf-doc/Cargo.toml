@@ -9,6 +9,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-expr = { path = "../mf-expr" }
 serde = { workspace = true }
 # float_roundtrip: saved f64 values must load bit-for-bit.
 serde_json = { workspace = true, features = ["float_roundtrip"] }

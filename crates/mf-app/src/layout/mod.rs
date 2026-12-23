@@ -12,6 +12,7 @@ pub mod top_bar;
 pub mod tree;
 mod tree_access;
 mod tree_keys;
+mod tree_menu;
 
 use mf_cmd::Args;
 
@@ -80,6 +81,8 @@ pub fn available(state: &AppState, command: &str) -> bool {
         "product.insert_instance" | "product.refresh" => {
             document.is_some_and(|d| d.document().kind() == mf_doc::DocKind::Product)
         }
+        // Bodies also occur among a product's definitions.
+        "part.define_in_work" => document.is_some(),
         c if c.starts_with("part.") => {
             document.is_some_and(|d| d.document().kind() == mf_doc::DocKind::Part)
         }

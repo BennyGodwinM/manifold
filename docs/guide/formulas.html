@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Parameters and formulas - Manifold</title>
+<meta name="description" content="User parameters, types and units, the formula language, names and paths, and errors, with worked examples." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html" aria-current="page">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Parameters and formulas</h1>
+<p class="lead">A parameter is a named value. A formula computes one value from others, so that changing one number updates everything that depends on it.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>In short</h2>
+<p>Create a parameter such as <code>Width</code>, then give a sketch dimension or a feature length the formula <code>Width / 2</code>. Manifold checks that the units make sense, computes in dependency order, and records the change and everything it caused as one undo step.</p>
+
+<h2>Types and units</h2>
+<p>Parameter types: <code>length</code>, <code>angle</code>, <code>real</code>, <code>integer</code>, <code>boolean</code>, <code>string</code>, <code>mass</code>, <code>area</code>, <code>volume</code>, <code>density</code>. A parameter can have a minimum, a maximum and a comment. Units you can write after a number:</p>
+<div class="scroll"><table>
+<thead><tr><th>Quantity</th><th>Units</th></tr></thead>
+<tbody>
+<tr><td>length</td><td><code>mm cm m um µm in ft</code> (1 in = 25.4 mm, 1 ft = 304.8 mm)</td></tr>
+<tr><td>angle</td><td><code>rad deg grad turn</code></td></tr>
+<tr><td>mass</td><td><code>kg g t lb</code></td></tr>
+<tr><td>time</td><td><code>s min h</code></td></tr>
+</tbody></table></div>
+<p>Compound units are written without spaces: <code>5kg/m3</code>, <code>5mm^2</code> (square millimetres), <code>(5mm)^2</code> (25 mm²). Internally everything is mm, rad, kg and s.</p>
+<p>Angle is a dimension of its own. An arc length is therefore radius × (angle / 1rad).</p>
+
+<h2>The language</h2>
+<p>From loosest to tightest binding:</p>
+<div class="scroll"><table>
+<thead><tr><th>Operators</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>or</code></td><td rowspan="3">on true/false values; <code>and</code> and <code>or</code> stop as soon as the answer is known</td></tr>
+<tr><td><code>and</code></td></tr>
+<tr><td><code>not</code></td></tr>
+<tr><td><code>&lt; &lt;= &gt; &gt;= == !=</code></td><td>cannot be chained</td></tr>
+<tr><td><code>+ -</code></td><td>both sides the same dimension</td></tr>
+<tr><td><code>* /</code></td><td>dimensions multiply and divide</td></tr>
+<tr><td>unary <code>-</code></td><td><code>-2^2</code> is −4</td></tr>
+<tr><td><code>^</code></td><td>right to left</td></tr>
+</tbody></table></div>
+<p>Also: numbers (with a point, never a comma), strings, <code>true</code>, <code>false</code>, <code>pi</code>, <code>e</code>, parameter names and brackets.</p>
+<div class="scroll"><table>
+<thead><tr><th>Functions</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>if(c, a, b)</code></td><td>only the chosen branch is computed; both are checked for units</td></tr>
+<tr><td><code>min max abs sqrt hypot</code></td><td><code>min</code> and <code>max</code> take two or more; the square root of an area is a length</td></tr>
+<tr><td><code>sin cos tan</code></td><td>need an angle</td></tr>
+<tr><td><code>asin acos atan atan2</code></td><td>give an angle</td></tr>
+<tr><td><code>exp ln log10</code></td><td>plain numbers</td></tr>
+<tr><td><code>round floor ceil</code></td><td>a length or angle needs a step: <code>round(x, 1mm)</code></td></tr>
+<tr><td><code>mod(a, b)</code></td><td>takes the sign of b</td></tr>
+</tbody></table></div>
+<p>Dimension exponents stay whole numbers. A formula may be up to 65,536 bytes and 200 levels deep.</p>
+
+<h2>Names and paths</h2>
+<p>A user parameter is named by itself (<code>Width</code>). A feature parameter is a path through the tree, such as <code>PartBody\Pad.1\length</code>; leading parts may be left out while the rest is unique (<code>Pad.1\length</code>). A sketch dimension is named by its sketch and either a name you give it with <code>sketch.name_dimension</code> or its constraint id. A name with spaces is written between backquotes. An ambiguous name is an error. Renaming a parameter rewrites the formulas that use it, and a parameter in use cannot be deleted.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 170" role="img" aria-label="Dependency graph: parameter Width feeds Wall and Outer; Outer feeds Holes, which feeds Pitch. A change flows left to right.">
+<rect class="fill" x="20" y="65" width="90" height="36" /><text x="47" y="88">Bore</text>
+<rect class="fill" x="170" y="20" width="90" height="36" /><text x="200" y="43">Wall</text>
+<rect class="fill" x="300" y="65" width="90" height="36" /><text x="327" y="88">Outer</text>
+<rect class="fill" x="420" y="65" width="90" height="36" /><text x="448" y="88">Holes</text>
+<rect class="fill" x="540" y="65" width="90" height="36" /><text x="568" y="88">Pitch</text>
+<path class="accent" d="M110 75 L170 43 M110 90 H300 M260 43 L300 72 M390 83 H420 M510 83 H540" />
+<text x="20" y="145">Formulas are computed in dependency order; a cycle is an error.</text>
+</svg>
+</figure>
+
+<h2>Errors</h2>
+<p>A formula that cannot be <em>read</em> makes the command fail. A formula that reads but cannot be <em>computed</em> is stored: the parameter keeps its last good value (zero if it never had one), shows state <code>error</code>, and anything depending on it says so. These messages are from real runs, with <code>Bore</code> = 24 mm:</p>
+<div class="scroll"><table>
+<thead><tr><th>Formula</th><th>Message</th></tr></thead>
+<tbody>
+<tr><td><code>Bore + 30deg</code></td><td>+: cannot combine a length and an angle</td></tr>
+<tr><td><code>Bore * Bore</code> (for a length)</td><td>Bad2 expects a length, the formula gives an area</td></tr>
+<tr><td><code>sin(30)</code></td><td>sin: needs an angle, not a number; write a unit, as in 30deg or 0.5rad</td></tr>
+<tr><td><code>Nope + 1mm</code></td><td>unknown parameter Nope</td></tr>
+<tr><td><code>Bore / 0</code></td><td>/: division by zero</td></tr>
+<tr><td><code>Bore / 7mm</code> (for an integer)</td><td>Bad8 expects a whole number, the formula gives 3.4285714285714284; round it with round(), floor() or ceil()</td></tr>
+<tr><td><code>round(Bore)</code></td><td>round: give the step to round a length to, as in round(x, 1mm)</td></tr>
+<tr><td><code>B + 1mm</code> where B uses A</td><td>circular definition: A -&gt; B -&gt; A</td></tr>
+<tr><td><code>Bore = 3</code> (command fails)</td><td>use '==' to compare</td></tr>
+<tr><td><code>1,5mm</code> (command fails)</td><td>unexpected ','; write decimals with '.', as in 1.5</td></tr>
+<tr><td><code>1 &lt; 2 &lt; 3</code> (command fails)</td><td>comparisons cannot be chained; join them with 'and'</td></tr>
+</tbody></table></div>
+<p>A driven feature length or dimension cannot be typed over (<code>'PartBody\Pad.1\length' is driven by the formula 'T'; clear or change the formula instead</code>). Giving a user parameter a plain <code>value</code> with <code>param.set</code> replaces its formula.</p>
+
+<h2>Worked example</h2>
+<p>Each line below is a <code>param.create</code> with the type and formula shown; <code>Bore</code> is a length of <code>24mm</code>. For example:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Formulas"}}
+{"id":"param.create","args":{"name":"Bore","type":"length","value":"24mm"}}
+{"id":"param.create","args":{"name":"Wall","type":"length","formula":"max(2mm, Bore / 8)"}}
+{"id":"param.create","args":{"name":"Outer","type":"length","formula":"Bore + 2 * Wall"}}
+{"id":"param.create","args":{"name":"Holes","type":"integer","formula":"if(Outer &gt; 40mm, 6, 4)"}}
+{"id":"param.create","args":{"name":"Pitch","type":"angle","formula":"360deg / Holes"}}
+{"id":"param.create","args":{"name":"Chord","type":"length","formula":"Outer * sin(Pitch / 2)"}}
+{"id":"param.list"}</code></pre>
+<div class="scroll"><table>
+<thead><tr><th>Name (type)</th><th>Formula</th><th>Value shown</th></tr></thead>
+<tbody>
+<tr><td>Wall (length)</td><td><code>max(2mm, Bore / 8)</code></td><td>3.000 mm</td></tr>
+<tr><td>Outer (length)</td><td><code>Bore + 2 * Wall</code></td><td>30.000 mm</td></tr>
+<tr><td>Holes (integer)</td><td><code>if(Outer &gt; 40mm, 6, 4)</code></td><td>4</td></tr>
+<tr><td>Pitch (angle)</td><td><code>360deg / Holes</code></td><td>90.00 deg</td></tr>
+<tr><td>Chord (length)</td><td><code>Outer * sin(Pitch / 2)</code></td><td>21.213 mm</td></tr>
+<tr><td>Inch (length)</td><td><code>1in + 2.5mm</code></td><td>27.900 mm</td></tr>
+<tr><td>Area (area)</td><td><code>pi * (Outer / 2)^2</code></td><td>706.858 mm^2</td></tr>
+<tr><td>Side (length)</td><td><code>sqrt(Area)</code></td><td>26.587 mm</td></tr>
+<tr><td>Turn (angle)</td><td><code>mod(-30deg, 360deg)</code></td><td>330.00 deg</td></tr>
+<tr><td>Arc (length)</td><td><code>Outer / 2 * (90deg / 1rad)</code></td><td>23.562 mm</td></tr>
+<tr><td>Big (boolean)</td><td><code>Outer &gt; 1in and not (Holes == 6)</code></td><td>true</td></tr>
+</tbody></table></div>
+
+<h2>Check yourself</h2>
+<p><code>Bore</code> is changed to 40 mm. What are <code>Wall</code>, <code>Outer</code> and <code>Holes</code>?</p>
+<details><summary>Answer</summary><p>Wall = max(2, 40/8) = 5 mm; Outer = 40 + 10 = 50 mm; 50 &gt; 40, so Holes = 6 (by hand).</p></details>
+
+<h2>Limits</h2>
+<ul>
+<li>Text parameters that a formula produces are limited to 4096 bytes.</li>
+<li>A reference dimension cannot be driven by a formula.</li>
+<li>There are no tables, lists or loops, and you cannot define your own functions.</li>
+</ul>
+<p>See also: <a href="scripting.html">Scripting sketches and features</a>, <a href="../theory/document-model.html">Document model</a>.</p>
+<p class="source">Source: <code>crates/mf-expr</code>, <code>crates/mf-doc/src/formula</code>, <code>crates/mf-session/src/knowledge.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

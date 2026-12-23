@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Intersections - Manifold</title>
+<meta name="description" content="Curve with curve, curve with surface and surface with surface: closed forms, the general method, tangency, overlaps and undecided cases." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html" aria-current="page">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Intersections</h1>
+<p class="lead">Almost everything that changes a shape first has to find where two things meet. Manifold uses exact formulas where they exist, a careful search where they do not, and says so when it cannot be sure.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>In short</h2>
+<p>Two curves meet in points or along stretches; two surfaces meet in curves, points or whole patches. "Meet" means: closer than the model tolerance (10<sup>−5</sup> mm by default). An answer is complete or it is an error. A partial list is never returned.</p>
+
+<h2>Kinds of contact</h2>
+<ul>
+<li><strong>Transversal</strong>: they cross at a definite angle.</li>
+<li><strong>Tangent</strong>: they touch, or cross so flatly that at this tolerance crossing and touching cannot be told apart.</li>
+<li><strong>Overlap</strong> (curves) or <strong>coincidence</strong> (surfaces): they run together over a stretch or a region; a coincidence also records whether the two surfaces face the same way.</li>
+</ul>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" role="img" aria-label="A circle and three horizontal lines: one crosses it at two points, one touches it at one point, one passes clear of it.">
+<circle class="line" cx="250" cy="105" r="65" /><circle class="dot" cx="250" cy="105" r="3" />
+<path class="line" d="M100 66 H400" /><circle class="dot" cx="198" cy="66" r="5" /><circle class="dot" cx="302" cy="66" r="5" /><text x="410" y="70">h &lt; r: two crossings</text>
+<path class="accent" d="M100 40 H400" /><circle class="dot" cx="250" cy="40" r="5" /><text x="410" y="44">h = r: one tangent contact</text>
+<path class="faint" d="M100 14 H400" /><text x="410" y="18">h &gt; r: no contact</text>
+<path class="faint" d="M250 105 V66" /><text x="256" y="90">h</text><text x="300" y="148">r</text><path class="faint" d="M250 105 L296 151" />
+</svg>
+</figure>
+
+<h2>Closed forms</h2>
+<div class="scroll"><table>
+<thead><tr><th>Pair</th><th>Solved by formula</th></tr></thead>
+<tbody>
+<tr><td>curve–curve (2D and 3D)</td><td>lines, circles and ellipses (conics when in a common plane)</td></tr>
+<tr><td>curve–surface</td><td>lines with planes, cylinders, cones, spheres and tori; circles and ellipses with planes and spheres</td></tr>
+<tr><td>surface–surface</td><td>a plane with a plane, cylinder, cone, sphere or torus; spheres; coaxial surfaces of revolution; cylinders with parallel axes</td></tr>
+</tbody></table></div>
+<p>For a line p + t d (d of unit length) and a circle of centre c and radius r, put m = p − c:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>t</mi><mo>=</mo><mo>−</mo><mi>m</mi><mo>·</mo><mi>d</mi><mo>±</mo><msqrt><mrow><msup><mi>r</mi><mn>2</mn></msup><mo>−</mo><msup><mi>h</mi><mn>2</mn></msup></mrow></msqrt><mo>,</mo><mspace width="1.5em" /><msup><mi>h</mi><mn>2</mn></msup><mo>=</mo><mi>m</mi><mo>·</mo><mi>m</mi><mo>−</mo><msup><mrow><mo>(</mo><mi>m</mi><mo>·</mo><mi>d</mi><mo>)</mo></mrow><mn>2</mn></msup></mrow></math>
+<p>h is the distance from the centre to the line. Two conics lead to a trigonometric polynomial of degree two in the angle, whose roots are found as a quartic.</p>
+
+<h2>The general method</h2>
+<p>Everything else, including all NURBS, is found by subdivision: split the two objects until each piece is either provably apart (bounds do not overlap), or simple enough (small turning of tangents or normals) for Newton's method to finish. For surface pairs, points found on the intersection are then traced by marching along it, branch points are handled, and the result is fitted with cubic pieces: the curve in space and its image in each surface's parameters, sharing the same knots. Lines, circles, ellipses and rational curves stay exact where the closed form gives them.</p>
+
+<h2>Undecided</h2>
+<p>Subdivision has limits on cells, depth and steps. When one is reached the call fails with <code>Undecided</code> and a reason, for example "surfaces touch too flatly to resolve", "marching step collapsed" or "curve fitting did not converge". It means "I could not prove the answer", not "they do not meet". The operation that asked (a boolean, a profile check) then fails or reports the doubt, and your model is unchanged.</p>
+
+<h2>Worked example: a line and a circle</h2>
+<p>A circle of radius 5 at the origin and the line y = 3: h = 3, so t = ±√(25 − 9) = ±4 and the crossings are (±4, 3). The profile check reports intersections, so a sketch shows this directly:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"X"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_circle","center":0,"radius":5},{"op":"add_point","at":[-10,3]},{"op":"add_point","at":[10,3]},{"op":"add_line","start":2,"end":3}]}}
+{"id":"sketch.measure","args":{"node":6}}</code></pre>
+<p>Repeating it with other heights of the line gave:</p>
+<div class="scroll"><table>
+<thead><tr><th>Line</th><th>Reported</th></tr></thead>
+<tbody>
+<tr><td>y = 3</td><td><code>Crossing</code> at (4, 3) and (−4, 3)</td></tr>
+<tr><td>y = 5</td><td><code>Tangent</code> at (0, 5)</td></tr>
+<tr><td>y = 5.00000005</td><td><code>Tangent</code>: a gap of 5 × 10<sup>−8</sup> mm is within tolerance</td></tr>
+<tr><td>y = 5.001</td><td>no contact; the circle alone is a profile of area 78.540 mm²</td></tr>
+</tbody></table></div>
+
+<h2>Check yourself</h2>
+<p>Two cylinders of the same radius with the same axis overlap in length. What kind of result is that, and why can a list of curves not describe it?</p>
+<details><summary>Answer</summary><p>A coincidence: the surfaces share a whole band, not just curves. It is reported as such, with whether the two face the same way, and the <a href="booleans.html">boolean</a> treats the shared region specially.</p></details>
+
+<h2>Limits</h2>
+<ul>
+<li>Near-tangent contacts are inherently uncertain: within tolerance they are called tangent, and very flat contacts between general surfaces can end undecided.</li>
+<li>The <code>_general</code> variants of these functions always subdivide; they exist mainly to test the closed forms against.</li>
+<li>There is no script command that intersects two objects directly. You see intersections through profiles and booleans.</li>
+</ul>
+<p>See also: <a href="../theory/tolerances.html">Tolerances</a>, <a href="../theory/predicates.html">Predicates</a>, <a href="../theory/curves-surfaces.html">Curves and surfaces</a>.</p>
+<p class="source">Source: <code>crates/mf-geom/src/intersect</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

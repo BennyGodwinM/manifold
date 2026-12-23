@@ -7,6 +7,8 @@ pub mod flows;
 mod interface;
 pub mod parts;
 mod session;
+pub mod sketch;
+mod sketch_edit;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -14,6 +16,7 @@ mod view;
 use mf_cmd::{ActionBarLayout, Args, CommandError, CommandMeta, CommandRegistry, SettingValue};
 use serde_json::Value;
 
+use crate::defaults::{SKETCHER, sketcher_bench};
 use crate::state::AppState;
 use crate::strings::{self, tr, tr_args};
 
@@ -30,6 +33,8 @@ pub fn registry(layout: &ActionBarLayout) -> Result<Registry, CommandError> {
     parts::register(&mut r)?;
     view::register(&mut r)?;
     editing::register(&mut r)?;
+    sketch::register(&mut r)?;
+    sketch_edit::register(&mut r)?;
     interface::register(&mut r)?;
     workbenches(&mut r, layout)?;
     Ok(r)
@@ -61,13 +66,22 @@ fn text_arg<'a>(args: &'a Args, name: &str) -> Option<&'a str> {
 }
 
 fn workbenches(r: &mut Registry, layout: &ActionBarLayout) -> Result<(), CommandError> {
-    for bench in &layout.workbenches {
+    // A saved arrangement may not know the Sketcher yet.
+    let mut benches = layout.workbenches.clone();
+    if !benches.iter().any(|b| b.id == SKETCHER) {
+        benches.push(sketcher_bench());
+    }
+    for bench in &benches {
         strings::register(&format!("bench.{}", bench.id), &bench.label);
         for section in &bench.sections {
             strings::register(
                 &format!("section.{}.{}", bench.id, section.id),
                 &section.label,
             );
+        }
+        // The Sketcher is entered through a sketch, not from the compass.
+        if bench.id == SKETCHER {
+            continue;
         }
         let id = bench.id.clone();
         let name = tr(&format!("bench.{id}"));

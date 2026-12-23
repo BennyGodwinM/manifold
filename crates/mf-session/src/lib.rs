@@ -24,16 +24,26 @@
 
 mod args;
 mod commands;
+mod display;
 mod document;
 mod edit;
 mod error;
 mod files;
+mod insert;
+mod knowledge;
 mod measure;
 mod model;
 mod options;
+mod part;
 mod preview;
+mod refs;
 mod scene;
 mod session;
+mod sketch;
+mod sketch_annotate;
+mod sketch_driven;
+mod sketch_ops;
+mod sketch_support;
 mod stress;
 mod tree;
 
@@ -45,6 +55,7 @@ pub use measure::Mass;
 pub use options::SessionOptions;
 pub use scene::{SceneDelta, SceneInstance, SceneSnapshot, ShapeMap};
 pub use session::{NodeError, Report, Session};
+pub use sketch_annotate::{PLACE_PREFIX, preview_sketch_ops};
 pub use tree::{TreeNode, TreeState};
 
 pub use mf_cmd::Args;

@@ -36,12 +36,6 @@ pub const PLANNED: &[(&str, &str, &str, Row)] = &[
         "part_design",
         "model",
         "Model",
-        ("part.sketch", "Sketch", "Draw a sketch (planned)", "sketch"),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
         ("part.pad", "Pad", "Extrude a profile (planned)", "pad"),
     ),
     (

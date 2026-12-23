@@ -13,19 +13,34 @@
 //!   running a single evaluator.
 #![warn(missing_docs)]
 
+mod combine;
+mod context;
 mod disp;
 mod error;
 pub mod hash;
 pub mod kinds;
+pub mod knowledge;
+mod reference_json;
+pub mod refs;
+mod register;
 mod registry;
 mod schema;
 mod shape;
+pub mod sketch;
+mod split;
+pub mod sweeps;
 mod template;
 
+pub use combine::{ASSEMBLE, CombineMode, combine};
 pub use disp::{DISP_TAG, DISP_VERSION, DisplayCache, MAX_DISP_BYTES, NodeDisplay};
 pub use error::FeatError;
+pub use knowledge::{SketchDimensions, dimension_key, dimension_value};
 pub use registry::{FeatureEval, FeatureOutput, FeatureRegistry, node_fingerprint};
 pub use schema::{FeatureSchema, MAX_COORDINATE, MAX_PROFILE_POINTS, ParamSpec, Produces};
 pub use schema::{UnitKind, ValueType, profile_points};
-pub use shape::{ShapeCache, ShapeKey, ShapeMeshes, lod_fingerprint};
+pub use shape::{
+    DEFAULT_SKETCH_DASH, FeatureShapes, ShapeCache, ShapeKey, ShapeMeshes, lod_fingerprint,
+};
+pub use sketch::SKETCH;
+pub use sketch::{SketchOutput, read_sketch, sketch_value};
 pub use template::{new_part_template, new_product_template};

@@ -16,7 +16,9 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             "fit_all",
         ),
         |s, _| {
-            s.view.request(Request::FitAll);
+            if !crate::sketcher::look_at_sketch(s) {
+                s.view.request(Request::FitAll);
+            }
             Ok(())
         },
     )?;

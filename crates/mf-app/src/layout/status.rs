@@ -26,6 +26,10 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
             ui.label(dim(units));
             ui.separator();
             crate::a11y::node::announce(&ui.label(dim(selected)));
+            if let Some(sketch) = crate::sketcher::status(cx.state) {
+                ui.separator();
+                crate::a11y::node::announce(&ui.label(egui::RichText::new(sketch).strong()));
+            }
             if loading {
                 ui.separator();
                 ui.spinner();

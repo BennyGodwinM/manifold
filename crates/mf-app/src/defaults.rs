@@ -7,6 +7,7 @@ use mf_cmd::{
 
 pub mod demo;
 mod documents;
+mod sketcher;
 pub mod viewport;
 
 use crate::strings;
@@ -64,6 +65,76 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
     ("hover3d", "Hovered part", 0x40a6ffff, 0x1c86f0ff),
     ("grid", "Grid lines", 0x1f2126ff, 0xb6c0ceff),
     ("grid_major", "Grid major lines", 0x383d47ff, 0x8f9bacff),
+    (
+        "sketch_under",
+        "Sketch: under-constrained",
+        0xf2f4f8ff,
+        0x1b2430ff,
+    ),
+    (
+        "sketch_fixed",
+        "Sketch: fully constrained",
+        0x3ddc68ff,
+        0x12813bff,
+    ),
+    (
+        "sketch_over",
+        "Sketch: over-constrained",
+        0xc47bffff,
+        0x8128c4ff,
+    ),
+    (
+        "sketch_conflict",
+        "Sketch: inconsistent",
+        0xff4d55ff,
+        0xc71f2bff,
+    ),
+    (
+        "sketch_construction",
+        "Sketch: construction",
+        0x8e99a8ff,
+        0x6b7685ff,
+    ),
+    (
+        "sketch_selected",
+        "Sketch: selected",
+        0xff9a1fff,
+        0xd96a00ff,
+    ),
+    ("sketch_hover", "Sketch: hovered", 0x4cb0ffff, 0x1c7fe0ff),
+    (
+        "sketch_preview",
+        "Sketch: tool preview",
+        0x3b9cffff,
+        0x0a66c8ff,
+    ),
+    ("sketch_snap", "Sketch: snap glyph", 0xffd23fff, 0x9a5b00ff),
+    (
+        "sketch_guide",
+        "Sketch: guide lines",
+        0xb89a3cff,
+        0xa8741aff,
+    ),
+    (
+        "sketch_glyph",
+        "Sketch: constraint glyphs",
+        0x5fd0d8ff,
+        0x0b7c86ff,
+    ),
+    (
+        "sketch_dimension",
+        "Sketch: dimensions",
+        0x9fc4f0ff,
+        0x1d4f86ff,
+    ),
+    ("sketch_grid", "Sketch: grid lines", 0x17191eff, 0xdfe4ecff),
+    (
+        "sketch_grid_major",
+        "Sketch: grid major lines",
+        0x2b2f38ff,
+        0xc3ccd9ff,
+    ),
+    ("sketch_axis", "Sketch: axes", 0x4a5566ff, 0x96a3b5ff),
 ];
 
 /// `(id, label, default, min, max)` of every size, in points.
@@ -149,6 +220,24 @@ const SIZES: &[(&str, &str, f64, f64, f64)] = &[
         1200.0,
     ),
     ("size.focus_ring", "Focus ring width", 2.0, 1.0, 8.0),
+    ("size.sketch_line", "Sketch line width", 1.8, 0.5, 8.0),
+    ("size.sketch_point", "Sketch point size", 2.8, 1.0, 12.0),
+    (
+        "size.sketch_pick",
+        "Sketch picking distance",
+        7.0,
+        2.0,
+        30.0,
+    ),
+    ("size.sketch_glyph", "Sketch glyph size", 13.0, 6.0, 40.0),
+    ("size.sketch_dash", "Sketch dash length", 7.0, 2.0, 40.0),
+    (
+        "size.sketch_dim_offset",
+        "Dimension line distance",
+        26.0,
+        6.0,
+        120.0,
+    ),
     (
         "size.contrast_line",
         "Border width in high contrast",
@@ -200,6 +289,12 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("view.rotate_down", "Alt+Down"),
     ("view.zoom_in", "Alt+Equals"),
     ("view.zoom_out", "Alt+Minus"),
+    ("sketch.exit", "Ctrl+E"),
+    ("sketch.repeat", "Ctrl+R"),
+    ("sketch.nudge.left", "Ctrl+Left"),
+    ("sketch.nudge.right", "Ctrl+Right"),
+    ("sketch.nudge.up", "Ctrl+Up"),
+    ("sketch.nudge.down", "Ctrl+Down"),
 ];
 
 fn rgba(value: u32) -> [u8; 4] {
@@ -290,6 +385,7 @@ pub fn settings() -> Result<Settings, SettingError> {
     }
     viewport::define(&mut s)?;
     documents::define(&mut s)?;
+    sketcher::define(&mut s)?;
     mf_session::SessionOptions::define_settings(&mut s)?;
     register_strings(&s);
     Ok(s)
@@ -351,9 +447,11 @@ const MODEL: &[&str] = &[
     "part.torus",
     "part.prism",
     "part.plane",
+    "part.sketch",
 ];
 const REVIEW: &[&str] = &[
     "measure.mass_properties",
+    "part.define_in_work",
     "node.set_visible",
     "feature.suppress",
     "feature.delete",
@@ -367,6 +465,82 @@ const ASSEMBLY: &[&str] = &[
     "node.set_visible",
     "feature.delete",
 ];
+
+/// Id of the workbench shown while a sketch is edited.
+pub const SKETCHER: &str = "sketcher";
+
+/// The sections of the Sketcher workbench.
+pub fn sketcher_bench() -> Workbench {
+    const SKETCH: &[&str] = &[
+        "sketch.exit",
+        "sketch.tool.point",
+        "sketch.tool.line",
+        "sketch.tool.profile",
+        "sketch.tool.rectangle",
+        "sketch.tool.centred_rectangle",
+        "sketch.tool.circle",
+        "sketch.tool.circle3",
+        "sketch.tool.arc",
+        "sketch.tool.arc3",
+        "sketch.tool.ellipse",
+        "sketch.tool.spline",
+        "sketch.tool.constraint",
+        "sketch.constraints_dialog",
+        "sketch.construction",
+    ];
+    const CONSTRAINT: &[&str] = &[
+        "sketch.exit",
+        "sketch.tool.constraint",
+        "sketch.constraints_dialog",
+        "sketch.constrain.horizontal",
+        "sketch.constrain.vertical",
+        "sketch.constrain.coincidence",
+        "sketch.constrain.concentricity",
+        "sketch.constrain.tangency",
+        "sketch.constrain.parallel",
+        "sketch.constrain.perpendicular",
+        "sketch.constrain.fix",
+        "sketch.constrain.equal",
+        "sketch.analysis",
+    ];
+    const OPERATION: &[&str] = &[
+        "sketch.exit",
+        "sketch.op.corner",
+        "sketch.op.chamfer",
+        "sketch.op.trim",
+        "sketch.op.quick_trim",
+        "sketch.op.break",
+        "sketch.op.extend",
+        "sketch.op.offset",
+        "sketch.op.mirror",
+        "sketch.op.symmetry",
+        "sketch.op.translate",
+        "sketch.op.rotate",
+        "sketch.op.scale",
+        "sketch.close_arc",
+        "sketch.complement_arc",
+    ];
+    const EDIT: &[&str] = &[
+        "sketch.exit",
+        "sketch.construction",
+        "sketch.tangent_arc",
+        "sketch.delete",
+        "edit.undo",
+        "edit.redo",
+    ];
+    Workbench {
+        id: SKETCHER.into(),
+        label: "Sketcher".into(),
+        sections: vec![
+            Section::new("sketch", "Sketch", SKETCH),
+            Section::new("constraint", "Constraints", CONSTRAINT),
+            Section::new("operation", "Operations", OPERATION),
+            Section::new("edit", "Edit", EDIT),
+            Section::new("view", "View", VIEW),
+            Section::new("tools", "Tools", TOOLS),
+        ],
+    }
+}
 
 /// The factory action-bar arrangement. It holds only commands that work.
 pub fn action_bar() -> ActionBarLayout {
@@ -392,7 +566,7 @@ pub fn action_bar() -> ActionBarLayout {
         ],
     };
     ActionBarLayout {
-        workbenches: vec![part, assembly],
+        workbenches: vec![part, assembly, sketcher_bench()],
     }
 }
 

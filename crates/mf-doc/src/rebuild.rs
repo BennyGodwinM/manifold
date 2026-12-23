@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+/// Start of the message of a node blocked by a failed input.
+const BLOCKED: &str = "depends on failed node";
+
 /// Immutable result of evaluating a node.
 pub type Output = Arc<dyn Any + Send + Sync>;
 
@@ -17,6 +20,7 @@ pub type Output = Arc<dyn Any + Send + Sync>;
 pub struct Inputs {
     entries: Vec<(NodeId, Option<Output>)>,
     previous: Option<NodeId>,
+    result: Option<NodeId>,
     tolerance: Tolerance,
     units: Units,
 }
@@ -26,6 +30,7 @@ impl fmt::Debug for Inputs {
         f.debug_struct("Inputs")
             .field("ids", &self.ids().collect::<Vec<_>>())
             .field("previous", &self.previous)
+            .field("result", &self.result)
             .finish()
     }
 }
@@ -42,7 +47,8 @@ impl Inputs {
         self.units
     }
 
-    /// Input node ids: order predecessor first, then references.
+    /// Input node ids: order predecessor first, then the result feature,
+    /// then references.
     pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.entries.iter().map(|(id, _)| *id)
     }
@@ -63,6 +69,11 @@ impl Inputs {
     /// The preceding feature, for order-dependent kinds.
     pub fn previous(&self) -> Option<NodeId> {
         self.previous
+    }
+
+    /// The result feature, for sequence containers.
+    pub fn result(&self) -> Option<NodeId> {
+        self.result
     }
 }
 
@@ -125,9 +136,11 @@ impl Document {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
+            let deps = self.graph.deps(id);
             let mut inputs = Inputs {
                 entries: Vec::new(),
-                previous: self.graph.deps(id).and_then(|d| d.previous),
+                previous: deps.and_then(|d| d.previous),
+                result: deps.and_then(|d| d.result),
                 tolerance: self.tolerance,
                 units: self.units,
             };
@@ -137,9 +150,17 @@ impl Document {
                     blocked = Some(format!("depends on missing node {input}"));
                     break;
                 };
-                match source.state {
+                match &source.state {
+                    // Along a feature chain the message keeps naming the
+                    // feature that failed first.
+                    NodeState::Error(cause)
+                        if cause.starts_with(BLOCKED)
+                            && (inputs.previous == Some(input) || inputs.result == Some(input)) =>
+                    {
+                        blocked = Some(cause.clone());
+                    }
                     NodeState::Error(_) => {
-                        blocked = Some(format!("depends on failed node '{}'", source.name));
+                        blocked = Some(format!("{BLOCKED} '{}'", source.name));
                     }
                     NodeState::Suppressed => {
                         blocked = Some(format!("depends on suppressed node '{}'", source.name));

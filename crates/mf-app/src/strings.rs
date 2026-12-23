@@ -43,6 +43,7 @@ pub fn missing() -> Vec<String> {
 /// Register the English text of the shell. Safe to call more than once.
 pub fn register_all() {
     i18n::register(ENGLISH);
+    crate::sketcher::register();
 }
 
 const ENGLISH: &[(&str, &str)] = &[
@@ -79,9 +80,12 @@ const ENGLISH: &[(&str, &str)] = &[
     ),
     ("ui.tooltip.step", "Step: {step}"),
     ("step.insert", "insert"),
+    ("step.define in work", "define in work object"),
+    ("step.reorder", "reorder"),
     ("step.insert instance", "insert component"),
     ("step.set parameter", "change values"),
     ("step.rename", "rename"),
+    ("step.edit sketch", "edit sketch"),
     ("step.delete", "delete"),
     ("step.suppress", "suppress or activate"),
     ("step.visibility", "hide or show"),
@@ -183,7 +187,15 @@ const ENGLISH: &[(&str, &str)] = &[
     ("ui.menu.activate", "Activate"),
     ("ui.menu.delete", "Delete"),
     ("ui.menu.properties", "Properties"),
+    ("ui.menu.define_in_work", "Define In Work Object"),
+    ("ui.menu.move_up", "Move Up"),
+    ("ui.menu.move_down", "Move Down"),
+    (
+        "ui.error.choose_move",
+        "Use Move Up or Move Down in the specification tree",
+    ),
     ("ui.props.title", "Properties of {name}"),
+    ("ui.props.cumulative", "Solid of the body up to {name}"),
     ("ui.props.volume", "Volume"),
     ("ui.props.area", "Area"),
     ("ui.props.centroid", "Centre of mass"),
@@ -223,6 +235,8 @@ const ENGLISH: &[(&str, &str)] = &[
     ("ui.a11y.collapse", "Collapse {name}"),
     ("ui.a11y.hidden", "Hidden"),
     ("ui.a11y.suppressed", "Suppressed"),
+    ("ui.a11y.inactive", "Inactive: after the in-work object"),
+    ("ui.a11y.in_work", "In work object"),
     ("ui.a11y.error", "Error: {message}"),
     ("ui.a11y.rename_field", "New name of {name}"),
     ("ui.a11y.reset", "Reset {name}"),

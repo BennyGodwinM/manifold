@@ -12,6 +12,7 @@ use crate::error::{DocError, Result};
 use crate::migrations::Migrations;
 use crate::node::{Node, NodeId};
 use crate::product::check_instance_path;
+use crate::sequence::{IN_WORK, Sequences};
 use crate::units::Units;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -492,6 +493,10 @@ struct TreeOut<'a> {
     root: NodeId,
     next_id: u64,
     order_dependent: &'a BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    sequences: &'a Sequences,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    migration_log: &'a [String],
     nodes: Vec<&'a Node>,
 }
 
@@ -502,6 +507,10 @@ struct TreeIn {
     next_id: u64,
     #[serde(default)]
     order_dependent: BTreeSet<String>,
+    #[serde(default)]
+    sequences: Sequences,
+    #[serde(default)]
+    migration_log: Vec<String>,
     nodes: Vec<Node>,
 }
 
@@ -529,6 +538,8 @@ fn document_sections(doc: &Document) -> Result<[Section; 2]> {
         root: doc.root,
         next_id: doc.next_id,
         order_dependent: &doc.ordered,
+        sequences: &doc.sequences,
+        migration_log: &doc.migration_log,
         nodes: doc.nodes.values().collect(),
     };
     Ok([
@@ -683,13 +694,18 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
             }
             param.validate()?;
             check_instance_path(&node.kind, name, &param.value, Some(node.id))?;
+            // A damaged in-work reference is shown on the container by its
+            // evaluator instead of refusing the whole file.
+            if name == IN_WORK && tree.sequences.contains_key(&node.kind) {
+                continue;
+            }
             if let Some(r) = param.value.refs().iter().find(|r| !nodes.contains_key(r)) {
                 return Err(bad(format!("node {} references missing {r}", node.id)));
             }
         }
     }
     let count = nodes.len();
-    let doc = Document::from_parts(
+    let mut doc = Document::from_parts(
         manifest.kind,
         tree.name,
         manifest.units,
@@ -698,9 +714,13 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
         tree.root,
         tree.next_id,
         tree.order_dependent,
+        tree.sequences,
     );
+    doc.migration_log = tree.migration_log;
     if doc.topological_order().len() != count {
         return Err(bad("dependencies contain a cycle".into()));
     }
+    // Formula states are not stored; values are kept as they were saved.
+    doc.check_formulas();
     Ok(doc)
 }

@@ -124,10 +124,6 @@ impl SceneState {
         self.valid
     }
 
-    pub(crate) fn items(&self) -> &[Item] {
-        &self.items
-    }
-
     /// The numbering of occurrences, stable across recomputations.
     pub(crate) fn numbering(&mut self) -> impl FnMut(u64, NodeId) -> u64 + '_ {
         let map = &mut self.occurrences;

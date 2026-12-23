@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "mf-app"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "dirs",
  "eframe",
@@ -1592,10 +1592,12 @@ dependencies = [
  "mf-diag",
  "mf-doc",
  "mf-feat",
+ "mf-geom",
  "mf-math",
  "mf-ops",
  "mf-render",
  "mf-session",
+ "mf-sketch",
  "mf-tess",
  "rfd",
  "serde",
@@ -1606,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "mf-cmd"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "log",
  "serde",
@@ -1616,7 +1618,7 @@ dependencies = [
 
 [[package]]
 name = "mf-diag"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "log",
  "serde",
@@ -1626,11 +1628,12 @@ dependencies = [
 
 [[package]]
 name = "mf-doc"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "crc32fast",
  "log",
  "lz4_flex",
+ "mf-expr",
  "proptest",
  "serde",
  "serde_json",
@@ -1640,14 +1643,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "mf-expr"
+version = "0.2.0-dev"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.22",
+]
+
+[[package]]
 name = "mf-feat"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "log",
  "mf-diag",
  "mf-doc",
+ "mf-geom",
  "mf-math",
  "mf-ops",
+ "mf-sketch",
  "mf-tess",
  "mf-topo",
  "proptest",
@@ -1659,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "mf-geom"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "approx",
  "mf-math",
@@ -1671,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "mf-math"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "approx",
  "glam",
@@ -1683,10 +1698,11 @@ dependencies = [
 
 [[package]]
 name = "mf-ops"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "mf-geom",
  "mf-math",
+ "mf-tess",
  "mf-topo",
  "proptest",
  "serde_json",
@@ -1695,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "mf-render"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1709,15 +1725,17 @@ dependencies = [
 
 [[package]]
 name = "mf-session"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "log",
  "mf-cmd",
  "mf-diag",
  "mf-doc",
+ "mf-expr",
  "mf-feat",
  "mf-math",
  "mf-ops",
+ "mf-sketch",
  "mf-tess",
  "mf-topo",
  "proptest",
@@ -1729,8 +1747,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mf-sketch"
+version = "0.2.0-dev"
+dependencies = [
+ "mf-geom",
+ "mf-math",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.22",
+]
+
+[[package]]
 name = "mf-tess"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "mf-geom",
  "mf-math",
@@ -1744,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "mf-topo"
-version = "0.1.0"
+version = "0.2.0-dev"
 dependencies = [
  "mf-geom",
  "mf-math",

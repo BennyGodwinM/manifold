@@ -397,6 +397,28 @@ impl Body {
         b
     }
 
+    /// Box holding one shell, as [`bounding_box`](Self::bounding_box) does for
+    /// the body (empty for an unknown id).
+    pub fn shell_bounding_box(&self, id: ShellId) -> Aabb3 {
+        let mut b = Aabb3::EMPTY;
+        for &f in self.faces_of_shell(id) {
+            for e in self.edges_of_face(f) {
+                let e = &self.data.edges[e.index()];
+                if let Ok(eb) = e.curve.bounding_box(e.range) {
+                    b = b.union(&eb);
+                }
+            }
+            let surface = &self.data.faces[f.index()].surface;
+            if !matches!(surface, Surface::Plane(_))
+                && let Some((u, v)) = self.face_param_bounds(f)
+                && let Ok(fb) = surface.bounding_box(u, v)
+            {
+                b = b.union(&fb);
+            }
+        }
+        b
+    }
+
     /// `(V, E, F, L)` of a shell; `E` excludes degenerate coedges.
     pub fn shell_counts(&self, id: ShellId) -> (usize, usize, usize, usize) {
         let mut vertices = Vec::new();

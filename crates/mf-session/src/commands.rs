@@ -131,6 +131,53 @@ fn suppress(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     s.suppress(a.need_node("node")?, a.flag("suppressed")?.unwrap_or(true))
 }
 
+fn sketch_create(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("sketch.create", a, &["support", "parent", "name"])?;
+    s.create_sketch(a.value("support")?, a.node("parent")?, a.text("name")?)
+}
+
+fn sketch_edit(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("sketch.edit", a, &["node", "ops"])?;
+    let ops = a.list("ops")?;
+    s.edit_sketch(a.need_node("node")?, ops)
+}
+
+fn sketch_measure(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("sketch.measure", a, &["node"])?;
+    s.measure_sketch(a.need_node("node")?)
+}
+
+fn sketch_frame(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("sketch.frame", a, &["node"])?;
+    s.sketch_frame(a.need_node("node")?)
+}
+
+fn sketch_support_at(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("sketch.support_at", a, &["node", "origin", "direction"])?;
+    let vector = |name: &str| {
+        a.value(name).and_then(|v| {
+            serde_json::from_value::<[f64; 3]>(v.clone())
+                .map(mf_math::DVec3::from_array)
+                .map_err(|_| a.bad(name, "three numbers"))
+        })
+    };
+    let (origin, direction) = (vector("origin")?, vector("direction")?);
+    s.support_at(a.need_node("node")?, origin, direction)
+}
+
+fn define_in_work(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("part.define_in_work", a, &["node"])?;
+    s.define_in_work(a.need_node("node")?)
+}
+
+fn reorder(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("feature.reorder", a, &["node", "index"])?;
+    let node = a.need_node("node")?;
+    let index = a.count("index")?;
+    let index = a.required("index", index)?;
+    s.reorder(node, usize::try_from(index).unwrap_or(usize::MAX))
+}
+
 fn set_visible(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     let a = Reader::new("node.set_visible", a, &["node", "visible"])?;
     let visible = a.flag("visible")?;
@@ -295,6 +342,55 @@ pub fn command_table() -> Vec<SessionCommand> {
             suppress,
         ),
         c(
+            "sketch.create",
+            "Sketch",
+            "Sketch on a plane or planar face",
+            "sketch",
+            sketch_create,
+        ),
+        c(
+            "sketch.edit",
+            "Edit Sketch",
+            "Change the contents of a sketch",
+            "edit",
+            sketch_edit,
+        ),
+        c(
+            "sketch.measure",
+            "Measure Sketch",
+            "Freedom, state and profiles of a sketch",
+            "measure",
+            sketch_measure,
+        ),
+        c(
+            "sketch.frame",
+            "Sketch Plane",
+            "The plane of a sketch",
+            "measure",
+            sketch_frame,
+        ),
+        c(
+            "sketch.support_at",
+            "Face Support",
+            "The planar face a ray hits, for a new sketch",
+            "measure",
+            sketch_support_at,
+        ),
+        c(
+            "part.define_in_work",
+            "Define In Work Object",
+            "End the body's solid at this feature",
+            "in_work",
+            define_in_work,
+        ),
+        c(
+            "feature.reorder",
+            "Reorder",
+            "Move a feature within its body",
+            "reorder",
+            reorder,
+        ),
+        c(
             "node.set_visible",
             "Hide/Show",
             "Show or hide a node",
@@ -351,6 +447,8 @@ pub fn command_table() -> Vec<SessionCommand> {
             stress,
         ),
     ];
+    table.extend(crate::knowledge::commands());
+    table.extend(crate::sketch_annotate::commands());
     for command in &mut table {
         let shortcut = match command.meta.id.as_str() {
             "doc.open" => "Ctrl+O",

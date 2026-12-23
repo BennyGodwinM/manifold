@@ -14,3 +14,5 @@ old files and their tests stay and must keep passing.
 
 The root `.gitattributes` marks `*.mfd` as binary.
 | `v2_part_points.mfd` | 2 | Part with `Points2` and `Points3` parameters |
+| `v3_part_sequence.mfd` | 3 | Part with a feature sequence: in-work object, suppressed feature, reference between features |
+| `v3_product_sequence.mfd` | 3 | Product instancing a body with a feature sequence |

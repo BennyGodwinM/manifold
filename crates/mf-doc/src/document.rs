@@ -1,14 +1,16 @@
 //! The document: tree, dependency index, caches and history.
 
 use crate::error::{DocError, Result};
-use crate::graph::{Deps, Graph};
+use crate::formula::Touch;
+use crate::graph::Graph;
 use crate::history::History;
 use crate::node::{Node, NodeId, NodeState, ParamMap};
 use crate::rebuild::Output;
+use crate::sequence::{IN_WORK, Rules, Sequences, cycle_error};
 use crate::units::Units;
 use serde::{Deserialize, Serialize};
 use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 /// What a document describes.
@@ -69,6 +71,8 @@ impl Tolerance {
 
 /// A primitive, invertible edit. Applying one yields its inverse.
 #[derive(Debug, Clone)]
+// Almost every change is a parameter; boxing it would only add allocations.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Change {
     /// Insert a childless node below `node.parent`.
     Insert {
@@ -138,11 +142,16 @@ pub struct Document {
     pub(crate) next_id: u64,
     /// Kinds whose features depend on the preceding sibling of such a kind.
     pub(crate) ordered: BTreeSet<String>,
+    /// Sequence containers and their feature kinds; see [`crate::sequence`].
+    pub(crate) sequences: Sequences,
+    /// Schema upgrades applied to the stored data, oldest first.
+    pub(crate) migration_log: Vec<String>,
     pub(crate) graph: Graph,
     pub(crate) dirty: BTreeSet<NodeId>,
     pub(crate) outputs: HashMap<NodeId, Output>,
     pub(crate) history: History,
     pub(crate) revision: u64,
+    pub(crate) formulas: crate::formula::Formulas,
     /// Present while a transaction runs.
     pub(crate) cache_log: Option<Vec<CacheEntry>>,
 }
@@ -166,6 +175,7 @@ impl PartialEq for Document {
             && self.tolerance == other.tolerance
             && self.root == other.root
             && self.ordered == other.ordered
+            && self.sequences == other.sequences
             && self.nodes == other.nodes
     }
 }
@@ -194,6 +204,7 @@ impl Document {
             root,
             2,
             BTreeSet::new(),
+            Sequences::new(),
         )
     }
 
@@ -209,6 +220,7 @@ impl Document {
         root: NodeId,
         next_id: u64,
         ordered: BTreeSet<String>,
+        sequences: Sequences,
     ) -> Self {
         let mut dirty = BTreeSet::new();
         for node in nodes.values_mut() {
@@ -217,7 +229,11 @@ impl Document {
                 dirty.insert(node.id);
             }
         }
-        let graph = Graph::build(&nodes, &ordered);
+        let graph = Graph::build(Rules {
+            nodes: &nodes,
+            ordered: &ordered,
+            sequences: &sequences,
+        });
         Self {
             kind,
             name,
@@ -227,11 +243,14 @@ impl Document {
             root,
             next_id,
             ordered,
+            sequences,
+            migration_log: Vec::new(),
             graph,
             dirty,
             outputs: HashMap::new(),
             history: History::default(),
             revision: 0,
+            formulas: Default::default(),
             cache_log: None,
         }
     }
@@ -244,6 +263,12 @@ impl Document {
     /// Document name.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Schema upgrades applied to the data this document was loaded from,
+    /// oldest first; kept in the file.
+    pub fn migration_log(&self) -> &[String] {
+        &self.migration_log
     }
 
     /// Display unit settings.
@@ -359,23 +384,30 @@ impl Document {
     /// [`DocError::Cycle`] if existing references contradict the order; the
     /// document is then unchanged.
     pub fn mark_order_dependent(&mut self, kind: impl Into<String>) -> Result<()> {
-        let kind = kind.into();
-        if !self.ordered.insert(kind.clone()) {
+        let mut ordered = self.ordered.clone();
+        if !ordered.insert(kind.into()) {
             return Ok(());
         }
-        let graph = Graph::build(&self.nodes, &self.ordered);
+        self.adopt_order(ordered, self.sequences.clone())
+    }
+
+    /// Switches to new order rules, unless they contradict the references.
+    pub(crate) fn adopt_order(
+        &mut self,
+        ordered: BTreeSet<String>,
+        sequences: Sequences,
+    ) -> Result<()> {
+        let graph = Graph::build(Rules {
+            nodes: &self.nodes,
+            ordered: &ordered,
+            sequences: &sequences,
+        });
         let order = graph.order(self.nodes.keys().copied());
         if order.len() != self.nodes.len() {
-            self.ordered.remove(&kind);
-            let placed: HashSet<NodeId> = order.into_iter().collect();
-            let from = self.nodes.keys().copied().find(|id| !placed.contains(id));
-            let from = from.unwrap_or(self.root);
-            let to = graph.inputs(from).iter().find(|i| !placed.contains(i));
-            return Err(DocError::Cycle {
-                from,
-                to: to.copied().unwrap_or(from),
-            });
+            return Err(cycle_error(&graph, &self.nodes, order, self.root));
         }
+        self.ordered = ordered;
+        self.sequences = sequences;
         let old = std::mem::replace(&mut self.graph, graph);
         let changed: Vec<NodeId> = self
             .nodes
@@ -475,15 +507,10 @@ impl Document {
             .is_some_and(|n| self.ordered.contains(&n.kind))
     }
 
-    /// Order predecessor of the order-dependent child at `index`.
-    fn predecessor(&self, parent: NodeId, index: usize) -> Option<NodeId> {
-        let children = &self.nodes.get(&parent)?.children;
-        children[..index.min(children.len())]
-            .iter()
-            .rev()
-            .filter_map(|c| self.nodes.get(c))
-            .find(|n| !n.is_suppressed() && self.ordered.contains(&n.kind))
-            .map(|n| n.id)
+    /// Order predecessor of the child `id` at `index`.
+    fn predecessor(&self, parent: NodeId, index: usize, id: NodeId) -> Option<NodeId> {
+        let kind = &self.nodes.get(&id)?.kind;
+        self.rules().previous(parent, index, kind)
     }
 
     /// Recomputes the inputs of one node and records new edges.
@@ -491,7 +518,7 @@ impl Document {
         let Some(node) = self.nodes.get(&id) else {
             return false;
         };
-        let deps = Deps::of(node, previous);
+        let deps = self.rules().deps(node, previous);
         let changed = self.graph.inputs(id) != deps.list.as_slice();
         let added = self.graph.link(id, deps);
         if !added.is_empty() {
@@ -503,13 +530,14 @@ impl Document {
     /// Updates the order-dependent siblings from `start` on, up to and
     /// including the first unsuppressed one.
     fn refresh_followers(&mut self, parent: NodeId, start: usize, edges: &mut NewEdges) {
-        if self.ordered.is_empty() {
+        // A sequence container is relinked as a whole.
+        if self.ordered.is_empty() || self.is_sequence(parent) {
             return;
         }
         let mut i = start;
         while let Some(&id) = self.nodes.get(&parent).and_then(|p| p.children.get(i)) {
             if self.is_ordered(id) {
-                let previous = self.predecessor(parent, i);
+                let previous = self.predecessor(parent, i, id);
                 if self.graph.deps(id).and_then(|d| d.previous) != previous
                     && self.relink(id, previous, edges)
                 {
@@ -526,6 +554,23 @@ impl Document {
     /// Applies a change that has already been validated and returns its
     /// inverse. `edges` receives the dependencies it created.
     pub(crate) fn apply(&mut self, change: Change, edges: &mut NewEdges) -> Change {
+        match &change {
+            Change::Insert { node, .. } => {
+                let formula = node.params.iter().any(|(_, p)| p.expr.is_some());
+                self.formulas.touch(Touch::Tree(node.id), formula);
+            }
+            Change::Delete { id } | Change::Move { id, .. } | Change::Rename { id, .. } => {
+                self.formulas.touch(Touch::Tree(*id), false);
+            }
+            Change::SetParam {
+                id, name, param, ..
+            } => {
+                let formula = param.as_ref().is_some_and(|p| p.expr.is_some());
+                self.formulas
+                    .touch(Touch::Param(*id, name.clone()), formula);
+            }
+            _ => {}
+        }
         match change {
             Change::Insert { node, index } => self.apply_insert(*node, index, edges),
             Change::Delete { id } => self.apply_delete(id, edges),
@@ -582,15 +627,12 @@ impl Document {
         }
         let ordered = self.ordered.contains(&node.kind);
         self.nodes.insert(id, node);
-        let previous = if ordered {
-            self.predecessor(parent_id, index)
-        } else {
-            None
-        };
+        let previous = self.predecessor(parent_id, index, id);
         self.relink(id, previous, edges);
         if ordered && !suppressed {
             self.refresh_followers(parent_id, index + 1, edges);
         }
+        self.relink_sequence(parent_id, edges);
         self.mark_dirty(id);
         Change::Delete { id }
     }
@@ -614,6 +656,7 @@ impl Document {
         if ordered {
             self.refresh_followers(parent_id, index, edges);
         }
+        self.relink_sequence(parent_id, edges);
         Change::Insert {
             node: Box::new(node),
             index,
@@ -643,14 +686,16 @@ impl Document {
             n.parent = Some(parent);
         }
         let mut changed = old_parent != parent;
+        let previous = self.predecessor(parent, new_index, id);
+        changed |= self.relink(id, previous, edges);
         if self.is_ordered(id) {
-            let previous = self.predecessor(parent, new_index);
-            changed |= self.relink(id, previous, edges);
             // Where the old followers start now that the node is elsewhere.
             let shifted = old_parent == parent && new_index <= old_index;
             self.refresh_followers(old_parent, old_index + usize::from(shifted), edges);
             self.refresh_followers(parent, new_index + 1, edges);
         }
+        self.relink_sequence(old_parent, edges);
+        self.relink_sequence(parent, edges);
         if changed {
             self.mark_dirty(id);
         }
@@ -672,6 +717,7 @@ impl Document {
         let Some(node) = self.nodes.get_mut(&id) else {
             return Change::Nothing;
         };
+        let new_refers = param.as_ref().is_some_and(|p| !p.value.refs().is_empty());
         let (old, old_index) = match param {
             Some(p) => match node.params.index_of(&name) {
                 Some(i) => (node.params.insert(name.clone(), p), i),
@@ -685,8 +731,15 @@ impl Document {
                 None => return Change::Nothing,
             },
         };
-        let previous = self.graph.deps(id).and_then(|d| d.previous);
-        self.relink(id, previous, edges);
+        // Inputs only move with references; finding them again reads every
+        // parameter of the node, which a large parameter set cannot afford.
+        if new_refers || old.as_ref().is_some_and(|p| !p.value.refs().is_empty()) {
+            let previous = self.graph.deps(id).and_then(|d| d.previous);
+            self.relink(id, previous, edges);
+        }
+        if name == IN_WORK {
+            self.relink_sequence(id, edges);
+        }
         self.mark_dirty(id);
         Change::SetParam {
             id,
@@ -714,11 +767,12 @@ impl Document {
         } else {
             self.set_state(id, NodeState::Dirty);
         }
-        if let Some(parent) = parent
-            && self.is_ordered(id)
-        {
-            let index = self.child_index(parent, id);
-            self.refresh_followers(parent, index + 1, edges);
+        if let Some(parent) = parent {
+            if self.is_ordered(id) {
+                let index = self.child_index(parent, id);
+                self.refresh_followers(parent, index + 1, edges);
+            }
+            self.relink_sequence(parent, edges);
         }
         if !suppressed {
             self.mark_dirty(id);

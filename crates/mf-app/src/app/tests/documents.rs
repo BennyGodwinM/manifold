@@ -84,7 +84,8 @@ fn a_part_is_built_edited_saved_and_reopened() {
     h.key(Key::Enter, Modifiers::NONE);
     h.click_on("Review");
     h.click_on("Hide/Show");
-    assert!(!drawn(&h).is_empty() && drawn(&h).iter().all(|d| d.ends_with("false")));
+    // A hidden feature of a body has no item at all.
+    assert!(drawn(&h).is_empty());
     h.key(Key::Escape, Modifiers::NONE);
 
     let file = h.dir.path().join("bracket.mfd");

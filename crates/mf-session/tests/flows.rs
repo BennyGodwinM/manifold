@@ -32,8 +32,9 @@ fn full_flow_part_insert_edit_undo_save_open() {
     );
     let done = s.active().unwrap().document().clone();
     let scene = s.scene().unwrap();
-    assert_eq!(scene.instances.len(), 6);
-    assert_eq!(scene.instances.iter().filter(|i| i.visible).count(), 5);
+    // A hidden feature of a body contributes nothing to the scene.
+    assert_eq!(scene.instances.len(), 5);
+    assert!(scene.instances.iter().all(|i| i.visible && i.node != n));
 
     let template = {
         let mut t = session();
@@ -79,7 +80,7 @@ fn every_body_is_valid() {
             }
         }
     }
-    assert_eq!(count, 12); // six features and the body collecting them
+    assert_eq!(count, 7); // six features and their body
 }
 
 fn volume(s: &mut mf_session::Session, name: &str) -> f64 {
@@ -105,10 +106,12 @@ fn mass_properties_match_closed_forms() {
         ("Torus.1", 2.0 * PI * PI * 40.0),
         ("Prism.1", 400.0),
     ];
+    // A feature stands for the solid of the body up to it.
+    let mut total = 0.0;
     for (name, v) in expected {
-        close(volume(&mut s, name), v);
+        total += v;
+        close(volume(&mut s, name), total);
     }
-    let total: f64 = expected.iter().map(|e| e.1).sum();
     close(volume(&mut s, "PartBody"), total);
     close(volume(&mut s, "All"), total);
     let block = node(&s, "Block.1");

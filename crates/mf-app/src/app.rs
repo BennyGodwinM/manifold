@@ -64,6 +64,8 @@ struct App {
     closed: bool,
     /// Where the action bar was, for the tree to keep clear of.
     bar_rect: Option<egui::Rect>,
+    /// Where the 3-D view was drawn last.
+    viewport_rect: Option<egui::Rect>,
 }
 
 impl App {
@@ -98,6 +100,7 @@ impl App {
             title: String::new(),
             closed: false,
             bar_rect: None,
+            viewport_rect: None,
         }
     }
 
@@ -238,6 +241,7 @@ impl App {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
+                self.viewport_rect = Some(rect);
                 self.viewport.ui(ui, rect, &mut cx);
                 // The tree comes before the action bar in the Tab order.
                 if cx.state.flag("tree.visible") {
@@ -255,6 +259,10 @@ impl App {
                 }
             });
         panel::view::show(&ctx, &mut cx);
+        if let Some(area) = self.viewport_rect {
+            crate::sketcher::field_bar(&ctx, &mut cx, area);
+        }
+        crate::sketcher::windows(&ctx, &mut cx);
         layout::properties::show(&ctx, &mut cx);
         layout::panels::help(&ctx, &mut cx);
         self.log_viewer.show(&ctx, &mut cx);

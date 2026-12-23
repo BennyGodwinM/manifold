@@ -29,6 +29,15 @@ pub fn node_name(session: &Session, id: NodeId) -> String {
         .unwrap_or_default()
 }
 
+/// The kind of a node in the active document.
+pub fn node_kind(session: &Session, id: NodeId) -> String {
+    session
+        .active()
+        .and_then(|d| d.document().node(id))
+        .map(|n| n.kind.clone())
+        .unwrap_or_default()
+}
+
 /// The title of a document: its file name, or its own name while unsaved.
 pub fn title(document: &OpenDocument) -> String {
     let file = document.path().and_then(|p| p.file_stem());

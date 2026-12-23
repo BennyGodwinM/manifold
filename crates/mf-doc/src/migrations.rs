@@ -10,15 +10,52 @@ use std::collections::BTreeMap;
 
 /// Schema version written by this build.
 ///
-/// Version 2 added the point-list values `Points2` and `Points3`.
-pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+/// Version 2 added the point-list values `Points2` and `Points3`. Version 3
+/// made the features of a body an ordered list: the body's hidden `members`
+/// list went, and the document gained feature sequences, the `in_work`
+/// parameter and a migration log.
+pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
 /// Upgrades stored data by exactly one schema version.
 pub type Migration = fn(Json) -> Result<Json>;
 
 /// Version 2 only adds value types, so version 1 data is already valid. Kinds
 /// that stored points as text convert them themselves.
-fn v1_to_v2(data: Json) -> Result<Json> {
+fn v1_to_v2(mut data: Json) -> Result<Json> {
+    record(&mut data, "schema 1 to 2: no changes");
+    Ok(data)
+}
+
+/// Adds an entry to the migration log kept with the tree.
+fn record(data: &mut Json, entry: &str) {
+    if let Some(tree) = data.get_mut("tree").and_then(Json::as_object_mut)
+        && let Some(log) = tree
+            .entry("migration_log")
+            .or_insert_with(|| Json::Array(Vec::new()))
+            .as_array_mut()
+    {
+        log.push(entry.into());
+    }
+}
+
+/// Removes the `members` list of part bodies: what a body shows now follows
+/// from the order of its features. Malformed data is left for the typed
+/// reader to refuse.
+fn v2_to_v3(mut data: Json) -> Result<Json> {
+    let nodes = data.pointer_mut("/tree/nodes").and_then(Json::as_array_mut);
+    let mut removed = 0;
+    for node in nodes.into_iter().flatten() {
+        if node.get("kind").and_then(Json::as_str) != Some("part.body") {
+            continue;
+        }
+        if let Some(params) = node.get_mut("params").and_then(Json::as_array_mut) {
+            let before = params.len();
+            params.retain(|p| p.get(0).and_then(Json::as_str) != Some("members"));
+            removed += before - params.len();
+        }
+    }
+    let entry = format!("schema 2 to 3: body member lists removed: {removed}");
+    record(&mut data, &entry);
     Ok(data)
 }
 
@@ -32,7 +69,9 @@ pub struct Migrations {
 impl Default for Migrations {
     /// The chain shipped with this build.
     fn default() -> Self {
-        Self::new(CURRENT_SCHEMA_VERSION).with_step(1, v1_to_v2)
+        Self::new(CURRENT_SCHEMA_VERSION)
+            .with_step(1, v1_to_v2)
+            .with_step(2, v2_to_v3)
     }
 }
 

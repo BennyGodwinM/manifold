@@ -21,13 +21,16 @@ fn a_failing_feature_is_marked_and_undo_restores_it() {
         json!({"node": torus, "name": "minor_radius", "value": 15}),
     );
     let failed: Vec<_> = report.errors.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(failed, ["PartBody", "Torus.1"]);
+    // The block builds on the torus, so it fails with it.
+    assert_eq!(failed, ["PartBody", "Torus.1", "Block.1"]);
     assert!(report.errors[1].message.starts_with("Torus.1:"));
     assert!(report.errors[0].message.contains("Torus.1"));
+    assert!(report.errors[2].message.contains("Torus.1"));
     let tree = s.tree().unwrap();
     assert_eq!(find(&tree, "Torus.1").unwrap().state, TreeState::Error);
-    assert_eq!(find(&tree, "Block.1").unwrap().state, TreeState::Ok);
-    assert_eq!(s.scene().unwrap().instances.len(), 1);
+    assert_eq!(find(&tree, "Block.1").unwrap().state, TreeState::Error);
+    // Nothing was built before the failure.
+    assert_eq!(s.scene().unwrap().instances.len(), 0);
     let report = run(&mut s, "edit.undo", json!({}));
     assert!(report.errors.is_empty());
     assert_eq!(picture(&s.scene().unwrap()), picture(&good));
@@ -42,7 +45,7 @@ struct Step {
     junk: usize,
 }
 
-const COMMANDS: [&str; 15] = [
+const COMMANDS: [&str; 17] = [
     "feature.insert",
     "feature.set_param",
     "feature.rename",
@@ -58,6 +61,8 @@ const COMMANDS: [&str; 15] = [
     "product.insert_instance",
     "feature.insert",
     "feature.set_param",
+    "part.define_in_work",
+    "feature.reorder",
 ];
 const KINDS: [&str; 10] = [
     "prim.block",
@@ -71,7 +76,7 @@ const KINDS: [&str; 10] = [
     "asm.group",
     "bogus",
 ];
-const PARAMS: [&str; 9] = [
+const PARAMS: [&str; 10] = [
     "dx",
     "radius",
     "height",
@@ -80,6 +85,7 @@ const PARAMS: [&str; 9] = [
     "placement",
     "origin",
     "members",
+    "in_work",
     "zz",
 ];
 
@@ -105,7 +111,10 @@ fn args(step: &Step) -> Value {
         "feature.insert" => json!({"kind": kind, "parent": node, "params": {name: junk(step)}}),
         "feature.set_param" => json!({"node": node, "name": name, "value": junk(step)}),
         "feature.rename" => json!({"node": node, "name": junk(step)}),
-        "feature.delete" | "measure.mass_properties" => json!({"node": node}),
+        "feature.delete" | "measure.mass_properties" | "part.define_in_work" => {
+            json!({"node": node})
+        }
+        "feature.reorder" => json!({"node": node, "index": step.junk % 5}),
         "feature.suppress" => json!({"node": node, "suppressed": step.junk.is_multiple_of(2)}),
         "node.set_visible" => json!({"node": node, "visible": step.junk.is_multiple_of(2)}),
         "select.set" | "select.add" => json!({"nodes": [node, step.kind]}),
@@ -145,18 +154,8 @@ fn consistent(s: &mut Session) {
                 assert!(doc.node(r).is_some(), "{} refers to missing {r}", n.name);
             }
         }
-        if n.kind == "part.body" && !n.is_suppressed() {
-            let members = n.params.value("members").map_or(&[][..], |v| v.refs());
-            let solids: Vec<_> = n
-                .children
-                .iter()
-                .copied()
-                .filter(|&c| {
-                    let c = doc.node(c).unwrap();
-                    !c.is_suppressed() && (c.kind.starts_with("prim.") || c.kind == "part.body")
-                })
-                .collect();
-            assert_eq!(members, solids, "{}", n.name);
+        if n.kind == "part.body" {
+            consistent_body(doc, n);
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -165,6 +164,45 @@ fn consistent(s: &mut Session) {
     assert_eq!(mf_doc::load_document(&path).unwrap().document, *doc);
     s.scene().unwrap();
     s.tree().unwrap();
+}
+
+/// The features of a body form a chain, and the body depends on the last one
+/// up to its in-work object.
+fn consistent_body(doc: &mf_doc::Document, body: &mf_doc::Node) {
+    let is_feature = |c: &mf_doc::NodeId| {
+        let c = doc.node(*c).unwrap();
+        !c.is_suppressed() && (c.kind.starts_with("prim.") || c.kind == "part.body")
+    };
+    let end = match body.params.value("in_work") {
+        None => body.children.len(),
+        Some(v) => {
+            let in_work = v.refs()[0];
+            let at = body.children.iter().position(|&c| c == in_work);
+            at.expect("the in-work object is a child") + 1
+        }
+    };
+    let result = body.children[..end].iter().rfind(|c| is_feature(c));
+    assert_eq!(
+        doc.result_feature(body.id),
+        result.copied(),
+        "{}",
+        body.name
+    );
+    if let Some(result) = result {
+        assert!(doc.inputs_of(body.id).contains(result), "{}", body.name);
+    }
+    let mut previous = None;
+    for &c in &body.children {
+        let kind = &doc.node(c).unwrap().kind;
+        if kind.starts_with("prim.") || kind == "part.body" {
+            if let Some(previous) = previous {
+                assert!(doc.inputs_of(c).contains(&previous), "{}", body.name);
+            }
+            if is_feature(&c) {
+                previous = Some(c);
+            }
+        }
+    }
 }
 
 fn run_sequence(product: bool, steps: &[Step]) {

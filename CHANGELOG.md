@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.2.0] - Unreleased
+
+Second stage: Sketcher and Part Design. In development; not every item below is finished, and
+this version has not been released.
+
+### Added so far
+
+- **Sketcher**: points, lines, circles, arcs, ellipses and splines on a plane or a planar face;
+  geometric and dimensional constraints with a solver that reports free, fully constrained,
+  over-constrained and inconsistent geometry; drawing tools with snapping and detected
+  constraints; typed coordinates; dragging; trim, corner, chamfer, offset, mirror and copies;
+  a Sketch Analysis panel.
+- **Sketch-based features**: Pad, Pocket, Shaft and Groove. A body is now an ordered list of
+  features, each adding to or cutting the solid before it, with an in-work object and
+  reordering.
+- **Boolean operations** between solids (union, subtract, intersect), used by every feature.
+- **References that survive edits**: faces, edges and vertices have persistent names, so a
+  sketch placed on a face stays attached when earlier dimensions change.
+- **Parameters and formulas**: user parameters with units, and formulas driving any feature
+  parameter or sketch dimension.
+- **Kernel**: curve and surface intersections; extrude and revolve; edge fillet and chamfer
+  (not yet available as features).
+- **Guide**: theory pages for the solver, intersections, booleans, persistent names, formulas
+  and scripting.
+
+### Changed
+
+- File format version 3. Files from 0.1.0 open unchanged: their solids stay separate, as they
+  were when written. Features created now fuse with the solid before them.
+
+### Known limitations so far
+
+- No Hole, Fillet, Chamfer, Draft, Shell, pattern or mirror features yet, and no panels for
+  Pad, Pocket, Shaft and Groove: they are created from scripts.
+- Booleans decline some contacts: surfaces that cross where they are tangent, and results that
+  would have a wall of zero thickness.
+- Fillets and chamfers cover straight and circular edges between planes, cylinders, cones and
+  spheres; free-form blends are refused.
+- Draft on extrusions only for lines and arcs.
+
 ## [0.1.0] - 2026-12-23
 
 First stage: the foundation. This version builds simple parts from primitive solids and places

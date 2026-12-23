@@ -17,7 +17,8 @@ pub const MAX_GRID: usize = 4096;
 /// a computed derivative is zero.
 pub const ROUNDING_ULPS: f64 = 1024.0;
 
-/// Effort spent by the iterative closest-point search on NURBS geometry.
+/// Effort spent by the iterative searches: closest points on NURBS geometry and
+/// intersections.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SolveOptions {
     /// Newton / bisection steps per starting point.
@@ -28,16 +29,23 @@ pub struct SolveOptions {
     pub surface_samples: usize,
     /// Most starting points refined, best first.
     pub max_candidates: usize,
+    /// Deepest subdivision of an intersection search.
+    pub max_depth: usize,
+    /// Most cells one intersection search may visit.
+    pub max_cells: usize,
 }
 
 impl Default for SolveOptions {
-    /// 100 iterations, 16 curve samples, 8 surface samples, 24 candidates.
+    /// 100 iterations, 16 curve samples, 8 surface samples, 24 candidates,
+    /// subdivision depth 80 and 400 000 cells.
     fn default() -> Self {
         Self {
             max_iterations: 100,
             curve_samples: 16,
             surface_samples: 8,
             max_candidates: 24,
+            max_depth: 80,
+            max_cells: 400_000,
         }
     }
 }

@@ -2,7 +2,9 @@
 
 use crate::value::{Param, Value};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::OnceLock;
 
 /// Stable node identifier, never reused within a document.
 #[derive(
@@ -18,10 +20,23 @@ impl fmt::Display for NodeId {
 }
 
 /// Parameters by name, kept in insertion order.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ParamMap {
     entries: Vec<(String, Param)>,
+    /// Positions by name, made when a large map is first searched and dropped
+    /// when entries shift.
+    #[serde(skip)]
+    index: OnceLock<HashMap<String, usize>>,
+}
+
+/// Below this size searching the list is as quick as hashing.
+const INDEXED_FROM: usize = 32;
+
+impl PartialEq for ParamMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
 }
 
 impl ParamMap {
@@ -42,7 +57,7 @@ impl ParamMap {
 
     /// The parameter of this name.
     pub fn get(&self, name: &str) -> Option<&Param> {
-        self.entries.iter().find(|(n, _)| n == name).map(|(_, p)| p)
+        self.index_of(name).map(|i| &self.entries[i].1)
     }
 
     /// The value of the parameter of this name.
@@ -52,7 +67,25 @@ impl ParamMap {
 
     /// Position of a parameter in insertion order.
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.entries.iter().position(|(n, _)| n == name)
+        if self.entries.len() < INDEXED_FROM {
+            return self.entries.iter().position(|(n, _)| n == name);
+        }
+        let index = self.index.get_or_init(|| {
+            let mut index = HashMap::with_capacity(self.entries.len());
+            for (i, (n, _)) in self.entries.iter().enumerate() {
+                index.entry(n.clone()).or_insert(i);
+            }
+            index
+        });
+        index.get(name).copied()
+    }
+
+    /// Adds a name known to be new at the end.
+    fn push(&mut self, name: String, param: Param) {
+        if let Some(index) = self.index.get_mut() {
+            index.insert(name.clone(), self.entries.len());
+        }
+        self.entries.push((name, param));
     }
 
     /// Parameters in insertion order.
@@ -66,7 +99,7 @@ impl ParamMap {
         match self.index_of(&name) {
             Some(i) => Some(std::mem::replace(&mut self.entries[i].1, param)),
             None => {
-                self.entries.push((name, param));
+                self.push(name, param);
                 None
             }
         }
@@ -74,13 +107,24 @@ impl ParamMap {
 
     /// Inserts a new parameter at a position (clamped to the length).
     pub(crate) fn insert_at(&mut self, index: usize, name: String, param: Param) {
-        let index = index.min(self.entries.len());
-        self.entries.insert(index, (name, param));
+        if index >= self.entries.len() {
+            self.push(name, param);
+        } else {
+            self.index.take();
+            self.entries.insert(index, (name, param));
+        }
     }
 
     /// Removes a parameter, returning its position and value.
     pub fn remove(&mut self, name: &str) -> Option<(usize, Param)> {
         let i = self.index_of(name)?;
+        if i + 1 == self.entries.len() {
+            if let Some(index) = self.index.get_mut() {
+                index.remove(name);
+            }
+        } else {
+            self.index.take();
+        }
         Some((i, self.entries.remove(i).1))
     }
 }

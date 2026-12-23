@@ -1,0 +1,392 @@
+//! Tokens to expression tree, with bounded recursion and tree height.
+
+use crate::ast::{BinaryOp, Constant, Expr, Function};
+use crate::error::{ParseError, position};
+use crate::lexer::{self, Token, TokenKind};
+use crate::options::Options;
+use crate::units::Unit;
+
+/// Parses a formula.
+pub fn parse(text: &str, options: &Options) -> Result<Expr, ParseError> {
+    if text.len() > options.max_len {
+        let message = format!("the formula is longer than {} bytes", options.max_len);
+        return Err(ParseError::at(text, 0, message));
+    }
+    let tokens = lexer::tokens(text)?;
+    let mut parser = Parser {
+        text,
+        tokens,
+        next: 0,
+        nesting: 0,
+        options,
+    };
+    let (expr, _) = parser.binary(1)?;
+    match parser.peek().kind {
+        TokenKind::End => Ok(expr),
+        TokenKind::Symbol(")") => Err(parser.error("unmatched ')'")),
+        TokenKind::Symbol(",") => {
+            Err(parser.error("unexpected ','; write decimals with '.', as in 1.5"))
+        }
+        _ => Err(parser.error("expected an operator or the end of the formula")),
+    }
+}
+
+/// An expression with the height of its tree.
+type Node = (Expr, usize);
+
+struct Parser<'a> {
+    text: &'a str,
+    tokens: Vec<Token>,
+    next: usize,
+    nesting: usize,
+    options: &'a Options,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> &Token {
+        // The list always ends with `End`, which is never consumed past.
+        const END: &Token = &Token {
+            kind: TokenKind::End,
+            start: 0,
+            end: 0,
+        };
+        self.tokens.get(self.next).unwrap_or(END)
+    }
+
+    fn advance(&mut self) -> Token {
+        let token = self.peek().clone();
+        if token.kind != TokenKind::End {
+            self.next += 1;
+        }
+        token
+    }
+
+    fn eat(&mut self, symbol: &str) -> bool {
+        let found = matches!(self.peek().kind, TokenKind::Symbol(s) if s == symbol);
+        if found {
+            self.next += 1;
+        }
+        found
+    }
+
+    fn error(&self, message: impl Into<String>) -> ParseError {
+        ParseError::at(self.text, self.peek().start, message)
+    }
+
+    fn too_deep(&self) -> ParseError {
+        let limit = self.options.depth();
+        self.error(format!("the formula is nested too deeply (limit {limit})"))
+    }
+
+    fn enter(&mut self) -> Result<(), ParseError> {
+        self.nesting += 1;
+        if self.nesting > self.options.depth() * 2 + 1 {
+            return Err(self.too_deep());
+        }
+        Ok(())
+    }
+
+    fn node(&self, expr: Expr, below: usize) -> Result<Node, ParseError> {
+        if below >= self.options.depth() {
+            return Err(self.too_deep());
+        }
+        Ok((expr, below + 1))
+    }
+
+    fn operator(&self) -> Option<BinaryOp> {
+        let spelled = match &self.peek().kind {
+            TokenKind::Symbol(s) => s,
+            TokenKind::Name {
+                text,
+                quoted: false,
+            } => text.as_str(),
+            _ => return None,
+        };
+        BinaryOp::ALL
+            .into_iter()
+            .find(|op| op.symbol() == spelled && *op != BinaryOp::Pow)
+    }
+
+    fn keyword(&self, word: &str) -> bool {
+        matches!(&self.peek().kind, TokenKind::Name { text, quoted: false } if text == word)
+    }
+
+    fn binary(&mut self, min: u8) -> Result<Node, ParseError> {
+        // Every recursive descent passes here or through a prefix operator, so
+        // this bounds the stack before any tree is built.
+        self.enter()?;
+        let node = self.operators(min)?;
+        self.nesting -= 1;
+        Ok(node)
+    }
+
+    fn operators(&mut self, min: u8) -> Result<Node, ParseError> {
+        let mut left = if self.keyword("not") {
+            if min > 3 {
+                return Err(self.error("put 'not ...' in parentheses here"));
+            }
+            self.advance();
+            let (inner, height) = self.binary(3)?;
+            self.node(Expr::Not(Box::new(inner)), height)?
+        } else {
+            self.unary()?
+        };
+        let mut compared = false;
+        while let Some(op) = self.operator() {
+            let precedence = op.precedence();
+            if precedence < min {
+                break;
+            }
+            if precedence == 4 {
+                if compared {
+                    return Err(self.error("comparisons cannot be chained; join them with 'and'"));
+                }
+                compared = true;
+            }
+            self.advance();
+            let (right, height) = self.binary(precedence + 1)?;
+            // A chain grows sideways: its own left part adds no level.
+            let extends = op.chains()
+                && matches!(&left.0, Expr::Chain(_, rest)
+                    if rest.first().is_some_and(|(o, _)| o.precedence() == precedence));
+            let below = if extends {
+                height.max(left.1.saturating_sub(1))
+            } else {
+                left.1.max(height)
+            };
+            let expr = Expr::binary(op, left.0, right);
+            left = self.node(expr, below)?;
+        }
+        Ok(left)
+    }
+
+    fn unary(&mut self) -> Result<Node, ParseError> {
+        if self.eat("-") {
+            self.enter()?;
+            let (inner, height) = self.unary()?;
+            self.nesting -= 1;
+            return self.node(Expr::Neg(Box::new(inner)), height);
+        }
+        let base = self.primary()?;
+        if !self.eat("^") {
+            return Ok(base);
+        }
+        self.enter()?;
+        let (exponent, height) = self.unary()?;
+        self.nesting -= 1;
+        let below = base.1.max(height);
+        let expr = Expr::Binary(BinaryOp::Pow, Box::new(base.0), Box::new(exponent));
+        self.node(expr, below)
+    }
+
+    fn primary(&mut self) -> Result<Node, ParseError> {
+        let at = self.peek().start;
+        match self.peek().kind.clone() {
+            TokenKind::Number(value) => {
+                let number = self.advance();
+                let expr = self.suffix(value, &number)?;
+                Ok((expr, 1))
+            }
+            TokenKind::Text(text) => {
+                self.advance();
+                Ok((Expr::Text(text), 1))
+            }
+            TokenKind::Name { text, quoted } => {
+                self.advance();
+                self.named(text, quoted, at)
+            }
+            TokenKind::Symbol("(") => {
+                self.advance();
+                let inner = self.binary(1)?;
+                self.close(at, "")?;
+                Ok(inner)
+            }
+            TokenKind::End => Err(self.error("the formula ends where a value is expected")),
+            TokenKind::Symbol("+") => Err(self.error("a value cannot start with '+'")),
+            TokenKind::Symbol(s) => Err(self.error(format!("expected a value before '{s}'"))),
+        }
+    }
+
+    fn close(&mut self, open: usize, or: &str) -> Result<(), ParseError> {
+        if self.eat(")") {
+            return Ok(());
+        }
+        let (line, column) = position(self.text, open);
+        let place = if line == 1 {
+            format!("column {column}")
+        } else {
+            format!("line {line}, column {column}")
+        };
+        Err(self.error(format!("expected {or}')' to close '(' at {place}")))
+    }
+
+    fn named(&mut self, name: String, quoted: bool, at: usize) -> Result<Node, ParseError> {
+        if !quoted {
+            match name.as_str() {
+                "true" => return Ok((Expr::Bool(true), 1)),
+                "false" => return Ok((Expr::Bool(false), 1)),
+                "pi" => return Ok((Expr::Constant(Constant::Pi), 1)),
+                "e" => return Ok((Expr::Constant(Constant::E), 1)),
+                "and" | "or" | "not" => {
+                    let message = format!("expected a value before '{name}'");
+                    return Err(ParseError::at(self.text, at, message));
+                }
+                _ => {}
+            }
+            let open = self.peek().start;
+            if self.eat("(") {
+                let function = Function::from_name(&name).ok_or_else(|| {
+                    ParseError::at(self.text, at, format!("unknown function '{name}'"))
+                })?;
+                return self.call(function, at, open);
+            }
+            if name == "if" {
+                return Err(self.error("expected '(' after 'if'"));
+            }
+        }
+        Ok((Expr::Name(name), 1))
+    }
+
+    fn call(&mut self, function: Function, at: usize, open: usize) -> Result<Node, ParseError> {
+        let mut args = Vec::new();
+        let mut height = 0;
+        if !self.eat(")") {
+            loop {
+                let (arg, h) = self.binary(1)?;
+                height = height.max(h);
+                args.push(arg);
+                if !self.eat(",") {
+                    break;
+                }
+            }
+            self.close(open, "',' or ")?;
+        }
+        let (least, most) = function.arity();
+        if args.len() < least || args.len() > most {
+            let wanted = match (least, most) {
+                (a, b) if a == b => format!("{a}"),
+                (a, usize::MAX) => format!("at least {a}"),
+                (a, b) => format!("{a} or {b}"),
+            };
+            let plural = if wanted == "1" { "" } else { "s" };
+            let message = format!(
+                "{} takes {wanted} argument{plural}, not {}",
+                function.name(),
+                args.len()
+            );
+            return Err(ParseError::at(self.text, at, message));
+        }
+        self.node(Expr::Call(function, args), height)
+    }
+
+    /// Reads the unit following a number, if there is one.
+    fn suffix(&mut self, value: f64, number: &Token) -> Result<Expr, ParseError> {
+        let start = self.peek().start;
+        let Some(first) = self.unit_factor(self.next)? else {
+            if let TokenKind::Name {
+                text,
+                quoted: false,
+            } = &self.peek().kind
+                && !matches!(text.as_str(), "and" | "or")
+            {
+                let message =
+                    format!("'{text}' is not a unit; write '*' to multiply by a parameter");
+                return Err(self.error(message));
+            }
+            return Ok(Expr::Number(value));
+        };
+        let mut parts = vec![(first.0, first.1)];
+        self.next = first.2;
+        // Compound units continue only while nothing is separated by spaces.
+        while let Some([joint, after]) = self.tokens.get(self.next..self.next + 2) {
+            let divide = match joint.kind {
+                TokenKind::Symbol("*") => false,
+                TokenKind::Symbol("/") => true,
+                _ => break,
+            };
+            let previous_end = self.tokens.get(self.next - 1).map(|t| t.end);
+            if previous_end != Some(joint.start) || joint.end != after.start {
+                break;
+            }
+            let Some((symbol, power, next)) = self.unit_factor(self.next + 1)? else {
+                break;
+            };
+            parts.push((symbol, if divide { -power } else { power }));
+            self.next = next;
+        }
+        let bad = |message: &str| ParseError::at(self.text, start, message);
+        let unit = Unit::resolve(parts, &self.options.units)
+            .ok_or_else(|| bad("this unit is out of range"))?;
+        if !(value * unit.factor).is_finite() {
+            let message = "this quantity is too large";
+            return Err(ParseError::at(self.text, number.start, message));
+        }
+        Ok(Expr::Quantity(value, Box::new(unit)))
+    }
+
+    /// The unit at token `index`: symbol, power and the index after it.
+    fn unit_factor(&self, index: usize) -> Result<Option<(String, i8, usize)>, ParseError> {
+        let Some(token) = self.tokens.get(index) else {
+            return Ok(None);
+        };
+        let TokenKind::Name {
+            text,
+            quoted: false,
+        } = &token.kind
+        else {
+            return Ok(None);
+        };
+        let called = matches!(
+            self.tokens.get(index + 1),
+            Some(t) if t.kind == TokenKind::Symbol("(")
+        );
+        let symbol = text.trim_end_matches(|c: char| c.is_ascii_digit());
+        if called || self.options.units.get(symbol).is_none() {
+            return Ok(None);
+        }
+        let digits = text.get(symbol.len()..).unwrap_or_default();
+        let range = || {
+            let message = "a unit power must be from -9 to 9 and not 0";
+            ParseError::at(self.text, token.start, message)
+        };
+        let checked = |power: f64| {
+            if power == 0.0 || power > 9.0 {
+                Err(range())
+            } else {
+                Ok(power as i8)
+            }
+        };
+        // `m1` is left as a parameter name.
+        if digits == "1" {
+            return Ok(None);
+        }
+        if !digits.is_empty() {
+            let power = checked(digits.parse().map_err(|_| range())?)?;
+            return Ok(Some((symbol.to_owned(), power, index + 1)));
+        }
+        // `^2` or `^-1` written against the symbol.
+        let mut at = index + 1;
+        let mut end = token.end;
+        let mut adjacent = |at: &mut usize, wanted: &dyn Fn(&TokenKind) -> bool| {
+            let found = self
+                .tokens
+                .get(*at)
+                .filter(|t| t.start == end && wanted(&t.kind));
+            if let Some(t) = found {
+                end = t.end;
+                *at += 1;
+            }
+            found
+        };
+        if adjacent(&mut at, &|k| *k == TokenKind::Symbol("^")).is_some() {
+            let negative = adjacent(&mut at, &|k| *k == TokenKind::Symbol("-")).is_some();
+            let whole = |k: &TokenKind| matches!(k, TokenKind::Number(n) if n.fract() == 0.0);
+            if let Some(TokenKind::Number(n)) = adjacent(&mut at, &whole).map(|t| &t.kind) {
+                let power = checked(*n)?;
+                let power = if negative { -power } else { power };
+                return Ok(Some((symbol.to_owned(), power, at)));
+            }
+        }
+        Ok(Some((symbol.to_owned(), 1, index + 1)))
+    }
+}

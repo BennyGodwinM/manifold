@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Boolean operations - Manifold</title>
+<meta name="description" content="The pipeline that unites, subtracts and intersects solids, coincident faces, the volume identities used to test it, and its limits." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html" aria-current="page">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Boolean operations</h1>
+<p class="lead">A boolean combines two solids: union keeps what is in either, subtract keeps what is in the first but not the second, intersect keeps what is in both. Every pad, pocket, shaft and groove after the first ends in one.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>In short</h2>
+<p>Cut both boundaries along the lines where they meet, throw away the pieces that do not belong to the result, sew the rest together and check that it is a valid solid. If any step cannot be done reliably, you get an error and no damaged body.</p>
+
+<h2>The pipeline</h2>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" role="img" aria-label="Seven stages in order: broad phase, intersection, imprint, classification, selection, sewing, checking.">
+<rect class="fill" x="10" y="30" width="135" height="36" /><text x="38" y="53">1 broad phase</text>
+<rect class="fill" x="170" y="30" width="135" height="36" /><text x="198" y="53">2 intersection</text>
+<rect class="fill" x="330" y="30" width="135" height="36" /><text x="368" y="53">3 imprint</text>
+<rect class="fill" x="490" y="30" width="135" height="36" /><text x="517" y="53">4 classification</text>
+<rect class="fill" x="490" y="100" width="135" height="36" /><text x="524" y="123">5 selection</text>
+<rect class="fill" x="330" y="100" width="135" height="36" /><text x="372" y="123">6 sewing</text>
+<rect class="fill" x="170" y="100" width="135" height="36" /><text x="208" y="123">7 check</text>
+<path class="accent" d="M145 48 H170 M305 48 H330 M465 48 H490 M558 66 V100 M490 118 H465 M330 118 H305" />
+</svg>
+</figure>
+<ol>
+<li><strong>Broad phase</strong>: only face pairs whose bounding boxes overlap are considered.</li>
+<li><strong>Intersection</strong>: surfaces with surfaces, edges with surfaces, and edges with edges where they coincide (see <a href="intersections.html">Intersections</a>).</li>
+<li><strong>Imprint</strong>: every edge of both bodies is split at every meeting point, and points closer than the tolerance are merged into one vertex. Each face is rebuilt by tracing the loops of the lines drawn on it, in its own parameter space.</li>
+<li><strong>Classification</strong>: each piece of face is inside the other body, outside it, or on it with the normal the same or opposite. This uses coincidence tests and ray casting along fixed, deliberately askew directions, so results repeat.</li>
+<li><strong>Selection</strong>: see the table.</li>
+<li><strong>Sewing</strong>: the chosen pieces are joined into shells.</li>
+<li><strong>Check</strong>: the body must pass the topology and geometry check, and its volume must lie between the bounds the operands set.</li>
+</ol>
+<div class="scroll"><table>
+<thead><tr><th>Operation</th><th>From A</th><th>From B</th></tr></thead>
+<tbody>
+<tr><td>A ∪ B</td><td>outside B; shared faces facing the same way</td><td>outside A</td></tr>
+<tr><td>A − B</td><td>outside B; shared faces facing opposite ways</td><td>inside A, turned inside out</td></tr>
+<tr><td>A ∩ B</td><td>inside B; shared faces facing the same way</td><td>inside A</td></tr>
+</tbody></table></div>
+<p><strong>Coincident faces</strong> are taken once, from A, or not at all. Two blocks stacked face to face unite into one solid: the wall between them (normals opposite) is dropped. A flush pocket, whose floor lies exactly on the block's bottom face, cuts through cleanly.</p>
+
+<h2>Volume identities</h2>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>V</mi><mo>(</mo><mi>A</mi><mo>∪</mo><mi>B</mi><mo>)</mo><mo>+</mo><mi>V</mi><mo>(</mo><mi>A</mi><mo>∩</mo><mi>B</mi><mo>)</mo><mo>=</mo><mi>V</mi><mo>(</mo><mi>A</mi><mo>)</mo><mo>+</mo><mi>V</mi><mo>(</mo><mi>B</mi><mo>)</mo><mo>,</mo><mspace width="1.5em" /><mi>V</mi><mo>(</mo><mi>A</mi><mo>−</mo><mi>B</mi><mo>)</mo><mo>=</mo><mi>V</mi><mo>(</mo><mi>A</mi><mo>)</mo><mo>−</mo><mi>V</mi><mo>(</mo><mi>A</mi><mo>∩</mo><mi>B</mi><mo>)</mo></mrow></math>
+<p>No formula for the result is needed to use these, so they test random pairs. A test builds pairs of blocks, cylinders, cones, spheres, tori and prisms at random angles and checks both identities to 1 part in 10<sup>8</sup>, that union and intersect do not depend on the order of the operands, and that a repeated run gives an identical body. Pairs with known answers are also compared with closed forms.</p>
+
+<h2>Worked example</h2>
+<p>A 40 × 40 × 10 plate, a boss of radius 8 padded 10 mm from its top face, then a hole of radius 4 pocketed up through both:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Bool"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[40,0]},{"op":"add_point","at":[40,40]},{"op":"add_point","at":[0,40]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0}]}}
+{"id":"feature.insert","args":{"kind":"part.pad","params":{"profile":6,"length":10}}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"sketch.create","args":{"support":{"node":7,"face":{"role":"end_cap"}}}}
+{"id":"sketch.edit","args":{"node":8,"ops":[{"op":"add_point","at":[20,20]},{"op":"add_circle","center":0,"radius":8}]}}
+{"id":"feature.insert","args":{"kind":"part.pad","params":{"profile":8,"length":10}}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":10,"ops":[{"op":"add_point","at":[20,20]},{"op":"add_circle","center":0,"radius":4}]}}
+{"id":"feature.insert","args":{"kind":"part.pocket","params":{"profile":10,"length":30,"reverse":true}}}
+{"id":"measure.mass_properties","args":{"node":5}}</code></pre>
+<div class="scroll"><table>
+<thead><tr><th>Step</th><th>Measured volume (mm³)</th><th>By hand</th></tr></thead>
+<tbody>
+<tr><td>plate</td><td>16000.000</td><td>40 × 40 × 10</td></tr>
+<tr><td>plus boss (union)</td><td>18010.619</td><td>16000 + π × 8² × 10</td></tr>
+<tr><td>minus hole (subtract)</td><td>17005.310</td><td>18010.619 − π × 4² × 20 = 18010.619 − 1005.310</td></tr>
+</tbody></table></div>
+<p>The pocket is longer than needed: only the 20 mm that lies inside the part is removed, which is V(A − B) = V(A) − V(A ∩ B).</p>
+
+<h2>When a boolean declines</h2>
+<p>Pocket a circle that just touches the inside of a wall: the remaining material there would have zero thickness, which is not a solid. With a 20 × 20 × 10 block and a circle of radius 5 centred at (15, 10) the feature reports:</p>
+<pre><code>Pocket.1: subtract: not supported: the result would not be manifold: a wall would have zero thickness where face 2 of the second body and face 3 of the first body touch</code></pre>
+<p>The block stays at 4000 mm³ and the errors are listed with the result. Change the radius or move the centre so the circle either stops short of the wall or breaks through it.</p>
+
+<h2>Check yourself</h2>
+<p>V(A) = 1000, V(B) = 500 and V(A ∪ B) = 1300 mm³. What are V(A ∩ B) and V(A − B)?</p>
+<details><summary>Answer</summary><p>V(A ∩ B) = 1000 + 500 − 1300 = 200 mm³, and V(A − B) = 1000 − 200 = 800 mm³.</p></details>
+
+<h2>Limits</h2>
+<ul>
+<li>Surfaces that cross where they are tangent are not handled.</li>
+<li>Results that would be non-manifold (a wall of zero thickness, parts meeting in a way no solid can) are declined. Some other tangential contacts are declined too: a kissing pair gives either the right answer or a refusal.</li>
+<li>Bodies that only touch from outside along a curve or point unite into two separate lumps; their intersection is empty.</li>
+<li>Limits of 20,000 faces and 400,000 face pairs.</li>
+</ul>
+<p>See also: <a href="sweeps.html">Extrude and revolve</a>, <a href="persistent-names.html">Persistent names</a>, <a href="../theory/brep.html">Boundary representation</a>.</p>
+<p class="source">Source: <code>crates/mf-ops/src/boolean</code>, <code>crates/mf-ops/tests/boolean_random.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

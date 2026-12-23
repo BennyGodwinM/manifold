@@ -1,0 +1,317 @@
+//! References to faces, edges and vertices of earlier features.
+//!
+//! A reference ([`mf_doc::SubRef`]) holds the node whose result carries the
+//! sub-shape, its persistent name ([`SubShapeName`] as JSON text) and a hint: a
+//! point on the sub-shape when it was last seen. [`resolve`] finds it again:
+//! an exact name is used as it is; a name that is gone while others of the
+//! same origin remain picks the one nearest the hint, but only if it is nearer
+//! than every other by the re-attach ratio (`model.reference_margin`), and
+//! says so; otherwise the reference is an error.
+//!
+//! # The frame of a sketch on a face
+//!
+//! The normal is the face's outward normal. The origin is the foot of the
+//! perpendicular from the part's origin onto the face's plane. The x direction
+//! is the part's X axis projected into the plane, or the Y axis where X is
+//! (within [`AXIS_PARALLEL`]) along the normal. None of this depends on the
+//! outline of the face, so it does not move when the face changes size.
+
+use mf_doc::{Document, NodeId, NodeState, SubRef, Value};
+use mf_geom::Surface;
+use mf_math::{DVec3, Frame, Tol};
+use mf_tess::{Mesh, TessOptions, tessellate};
+use mf_topo::{Body, FaceId, NameIndex, Resolution, Role, SubShapeId, SubShapeName};
+
+pub use crate::reference_json::parse_reference;
+use crate::registry::FeatureOutput;
+
+/// Default of the re-attach ratio: the next nearest candidate must be at least
+/// this many times as far from the hint as the nearest.
+pub const DEFAULT_REFERENCE_MARGIN: f64 = 2.0;
+/// Below this length the projected X axis gives no direction.
+pub const AXIS_PARALLEL: f64 = 1e-6;
+
+/// A sub-shape found again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Found {
+    /// The face, edge or vertex.
+    pub id: SubShapeId,
+    /// The point of it nearest the hint.
+    pub point: DVec3,
+    /// Whether it was re-attached: the stored name is gone.
+    pub moved: bool,
+}
+
+/// The stored text of a name.
+///
+/// # Errors
+/// The name cannot be written.
+pub fn name_text(name: &SubShapeName) -> Result<String, String> {
+    serde_json::to_string(name).map_err(|e| e.to_string())
+}
+
+/// The name stored in a reference.
+///
+/// # Errors
+/// The text is not a name.
+pub fn parse_name(text: &str) -> Result<SubShapeName, String> {
+    serde_json::from_str(text).map_err(|e| format!("bad sub-shape name: {e}"))
+}
+
+fn role_text(role: Role) -> &'static str {
+    match role {
+        Role::Primitive => "primitive face",
+        Role::StartCap => "start cap",
+        Role::EndCap => "end cap",
+        Role::Side => "side",
+        Role::Blend => "blend",
+        Role::Other(_) => "face",
+    }
+}
+
+/// A name in words, with the stored form.
+pub fn describe(name: &SubShapeName) -> String {
+    let what = match name {
+        SubShapeName::Face(f) => format!(
+            "face ({} of element {} of feature #{})",
+            role_text(f.origin.role),
+            f.origin.element,
+            f.origin.feature
+        ),
+        SubShapeName::Edge(_) => "edge".to_owned(),
+        SubShapeName::Vertex(_) => "vertex".to_owned(),
+    };
+    format!("{what} {}", name_text(name).unwrap_or_default())
+}
+
+/// Closest point to `p` on the triangle `a b c`.
+fn on_triangle(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return a + ab * (d1 / (d1 - d3));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return a + ac * (d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    }
+    let sum = va + vb + vc;
+    if sum.abs() <= f64::MIN_POSITIVE {
+        return a;
+    }
+    a + ab * (vb / sum) + ac * (vc / sum)
+}
+
+fn on_segment(p: DVec3, a: DVec3, b: DVec3) -> DVec3 {
+    let d = b - a;
+    let t = d.dot(p - a) / d.length_squared().max(f64::MIN_POSITIVE);
+    a + d * t.clamp(0.0, 1.0)
+}
+
+/// Outward unit normal and a point of a planar face.
+fn plane_of(body: &Body, face: FaceId) -> Option<(DVec3, DVec3)> {
+    let face = body.face(face)?;
+    let Surface::Plane(plane) = &face.surface else {
+        return None;
+    };
+    let frame = plane.frame();
+    let n = if face.reversed { -frame.z } else { frame.z };
+    Some((n.normalize(), frame.origin))
+}
+
+fn nearest(points: impl Iterator<Item = DVec3>, p: DVec3) -> Option<DVec3> {
+    points.min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))
+}
+
+/// The point of a sub-shape nearest to `p` (on curved ones, of its display
+/// mesh).
+fn closest(body: &Body, mesh: &Mesh, id: SubShapeId, p: DVec3) -> Option<DVec3> {
+    let at = |v: [f32; 3]| DVec3::new(v[0].into(), v[1].into(), v[2].into());
+    match id {
+        SubShapeId::Vertex(v) => body.vertex(v).map(|v| v.point),
+        SubShapeId::Edge(e) => {
+            let (_, range) = mesh.edge_ranges.iter().find(|(i, _)| *i == e)?;
+            let line = mesh
+                .edge_lines
+                .get(range.start as usize..range.end as usize)?;
+            let ends = line.as_chunks::<2>().0.iter();
+            nearest(ends.map(|s| on_segment(p, at(s[0]), at(s[1]))), p)
+        }
+        SubShapeId::Face(f) => {
+            let (_, range) = mesh.face_ranges.iter().find(|(i, _)| *i == f)?;
+            let indices = mesh.indices.get(range.start as usize..range.end as usize)?;
+            let corner = |i: u32| mesh.positions.get(i as usize).copied().map(at);
+            let found =
+                indices.as_chunks::<3>().0.iter().filter_map(|t| {
+                    Some(on_triangle(p, corner(t[0])?, corner(t[1])?, corner(t[2])?))
+                });
+            let q = nearest(found, p)?;
+            // A plane is known exactly; the mesh is only single precision.
+            Some(plane_of(body, f).map_or(q, |(n, o)| q - n * n.dot(q - o)))
+        }
+    }
+}
+
+/// Finds a referenced sub-shape on `body`, the current result of the node the
+/// reference names.
+///
+/// # Errors
+/// The name is lost, or its candidates cannot be told apart.
+pub fn resolve(body: &Body, r: &SubRef, margin: f64, tol: &Tol) -> Result<Found, String> {
+    let name = parse_name(&r.name)?;
+    let what = || format!("reference to {} of feature #{}", describe(&name), r.node.0);
+    let candidates = match NameIndex::new(body, tol).resolve(&name) {
+        Resolution::Exact(id) => vec![(id, false)],
+        Resolution::Moved(ids) => ids.into_iter().map(|id| (id, true)).collect(),
+        Resolution::Lost => return Err(format!("{} is lost", what())),
+    };
+    let mesh = tessellate(body, &TessOptions::default()).map_err(|e| e.to_string())?;
+    let hint = DVec3::from_array(r.hint);
+    let mut found = Vec::with_capacity(candidates.len());
+    for (id, moved) in candidates {
+        let point = closest(body, &mesh, id, hint).ok_or_else(|| format!("{} is lost", what()))?;
+        found.push((point.distance(hint), Found { id, point, moved }));
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    match found.as_slice() {
+        [(_, only)] => Ok(*only),
+        [(d0, best), (d1, _), ..] if d0 * margin < *d1 && d1 - d0 > tol.linear => Ok(*best),
+        _ => Err(format!(
+            "{} is ambiguous: {} candidates are about as near",
+            what(),
+            found.len()
+        )),
+    }
+}
+
+/// The sketch frame of a planar face; see the module documentation.
+///
+/// # Errors
+/// The face is not planar.
+pub fn face_frame(body: &Body, face: FaceId, tol: &Tol) -> Result<Frame, String> {
+    let (n, p) = plane_of(body, face).ok_or("the support face is not planar")?;
+    let origin = n * n.dot(p);
+    let mut x = DVec3::X - n * n.x;
+    if x.length() < AXIS_PARALLEL {
+        x = DVec3::Y - n * n.y;
+    }
+    Frame::from_origin_zx(origin, n, x.normalize(), tol).map_err(|e| e.to_string())
+}
+
+/// What a rebuild found about one reference of the document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Followed {
+    /// The node holding the reference.
+    pub node: NodeId,
+    /// The parameter holding it.
+    pub param: String,
+    /// Set when it was re-attached.
+    pub warning: Option<String>,
+    /// The new hint, when the old one no longer lies there.
+    pub hint: Option<[f64; 3]>,
+}
+
+/// Resolves the references of every successfully rebuilt node again, for the
+/// warnings and the hints.
+pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
+    let t = doc.tolerance();
+    let tol = Tol {
+        linear: t.linear,
+        angular: t.angular,
+    };
+    let mut out = Vec::new();
+    for node in doc.nodes().filter(|n| n.state == NodeState::UpToDate) {
+        for (param, p) in node.params.iter() {
+            let Value::SubShape(r) = &p.value else {
+                continue;
+            };
+            let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(r.node) else {
+                continue;
+            };
+            let Ok(found) = resolve(body, r, margin, &tol) else {
+                continue;
+            };
+            let warning = found.moved.then(|| {
+                let what = parse_name(&r.name).map_or_else(|e| e, |n| describe(&n));
+                format!("{}: reference to {what} was re-attached", node.name)
+            });
+            // Single precision meshes: smaller shifts of curved sub-shapes are noise.
+            let shift = found.point.distance(DVec3::from_array(r.hint));
+            let hint = (shift > 100.0 * tol.linear).then(|| found.point.to_array());
+            if warning.is_some() || hint.is_some() {
+                out.push(Followed {
+                    node: node.id,
+                    param: param.to_owned(),
+                    warning,
+                    hint,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// A point on the sub-shape named exactly `name`: the one nearest the middle
+/// of its mesh. This is the hint of a reference made without a picked point.
+///
+/// # Errors
+/// The body has no sub-shape of this name.
+pub fn pick_point(body: &Body, name: &SubShapeName, tol: &Tol) -> Result<[f64; 3], String> {
+    let missing = || format!("there is no {}", describe(name));
+    let Resolution::Exact(id) = NameIndex::new(body, tol).resolve(name) else {
+        return Err(missing());
+    };
+    let mesh = tessellate(body, &TessOptions::default()).map_err(|e| e.to_string())?;
+    let at = |v: [f32; 3]| DVec3::new(v[0].into(), v[1].into(), v[2].into());
+    let mean = |points: &mut dyn Iterator<Item = DVec3>| {
+        let (sum, n) = points.fold((DVec3::ZERO, 0.0), |(s, n), p| (s + p, n + 1.0));
+        sum / f64::max(n, 1.0)
+    };
+    let middle = match id {
+        SubShapeId::Vertex(_) => DVec3::ZERO,
+        SubShapeId::Edge(e) => {
+            let range = mesh.edge_ranges.iter().find(|(i, _)| *i == e);
+            let range = range.map(|(_, r)| r.start as usize..r.end as usize);
+            let line = range.and_then(|r| mesh.edge_lines.get(r));
+            mean(&mut line.into_iter().flatten().map(|&v| at(v)))
+        }
+        SubShapeId::Face(f) => {
+            let range = mesh.face_ranges.iter().find(|(i, _)| *i == f);
+            let range = range.map(|(_, r)| r.start as usize..r.end as usize);
+            let indices = range.and_then(|r| mesh.indices.get(r)).unwrap_or(&[]);
+            // Area-weighted, so that the meshing does not move it.
+            let mut sum = DVec3::ZERO;
+            let mut total = 0.0;
+            for t in indices.as_chunks::<3>().0 {
+                let c = |i: u32| mesh.positions.get(i as usize).copied().map(at);
+                if let (Some(a), Some(b), Some(c)) = (c(t[0]), c(t[1]), c(t[2])) {
+                    let area = (b - a).cross(c - a).length();
+                    sum += (a + b + c) * (area / 3.0);
+                    total += area;
+                }
+            }
+            sum / f64::max(total, f64::MIN_POSITIVE)
+        }
+    };
+    closest(body, &mesh, id, middle)
+        .map(|p| p.to_array())
+        .ok_or_else(missing)
+}

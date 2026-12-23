@@ -20,6 +20,7 @@ fn icon(name: &str) -> &'static str {
         "redo" => "redo",
         "delete" => "delete",
         "suppress" => "close",
+        "in_work" => "part_design",
         "visibility" => "hide_show",
         "instance" => "component",
         "refresh" => "rotate",

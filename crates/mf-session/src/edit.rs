@@ -5,33 +5,37 @@ use std::collections::HashSet;
 
 use mf_doc::product::{DEFINITIONS_KIND, INSTANCE_KIND, PLACEMENT, SourceNode};
 use mf_doc::{
-    DocError, DocKind, Document, IDENTITY, NodeId, NodeSpec, Transaction, Value,
-    resolve_source_path, validate_source_path,
+    DocError, DocKind, Document, IDENTITY, NodeId, Transaction, Value, resolve_source_path,
+    validate_source_path,
 };
-use mf_feat::{FeatureRegistry, Produces, ValueType, kinds};
+use mf_feat::{FeatureRegistry, SKETCH, ValueType, kinds};
 use mf_math::{DMat4, Tol, Transform};
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Value as Json, json};
 
 use crate::document::Mode;
 use crate::error::{SessionError, failed};
+use crate::insert::{needs_model, unique_name};
+use crate::refs;
 use crate::session::{Report, Session, selection_test};
 
 const MAX_NAME: usize = 256;
 
-fn check_name(name: &str) -> Result<(), SessionError> {
+/// The sketch a new value of a parameter makes a feature consume.
+pub(crate) fn consumed_by(doc: &Document, name: &str, value: &Value) -> Option<NodeId> {
+    match value {
+        Value::Ref(id) if name == "profile" => doc
+            .node(*id)
+            .is_some_and(|n| n.kind == SKETCH)
+            .then_some(*id),
+        _ => None,
+    }
+}
+
+pub(crate) fn check_name(name: &str) -> Result<(), SessionError> {
     if name.trim().is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
         return Err(failed("a name must be 1 to 256 printable characters"));
     }
     Ok(())
-}
-
-/// `base.n` with the smallest unused `n`.
-fn unique_name(doc: &Document, base: &str) -> String {
-    let taken: HashSet<&str> = doc.nodes().map(|n| n.name.as_str()).collect();
-    (1..)
-        .map(|n| format!("{base}.{n}"))
-        .find(|name| !taken.contains(name.as_str()))
-        .unwrap_or_else(|| base.to_owned())
 }
 
 /// Placements must be rigid so that shapes keep their size and handedness.
@@ -53,7 +57,7 @@ pub(crate) fn check_rigid(doc: &Document, value: &Value) -> Result<(), SessionEr
     }
 }
 
-fn get(doc: &Document, id: NodeId) -> Result<&mf_doc::Node, SessionError> {
+pub(crate) fn get(doc: &Document, id: NodeId) -> Result<&mf_doc::Node, SessionError> {
     Ok(doc.get(id)?)
 }
 
@@ -78,38 +82,6 @@ fn contains(doc: &Document, definition: NodeId, target: NodeId) -> bool {
         }
     }
     false
-}
-
-/// Keeps a body's member list equal to its unsuppressed solid children.
-pub(crate) fn sync_members(
-    tx: &mut Transaction<'_>,
-    features: &FeatureRegistry,
-    body: Option<NodeId>,
-    without: Option<NodeId>,
-) -> mf_doc::Result<()> {
-    let doc = tx.document();
-    let Some(node) = body
-        .and_then(|b| doc.node(b))
-        .filter(|n| n.kind == kinds::PART_BODY)
-    else {
-        return Ok(());
-    };
-    let id = node.id;
-    let members: Vec<NodeId> = node
-        .children
-        .iter()
-        .copied()
-        .filter(|&c| Some(c) != without)
-        .filter(|&c| {
-            doc.node(c).is_some_and(|n| {
-                !n.is_suppressed()
-                    && features
-                        .schema(&n.kind)
-                        .is_some_and(|s| matches!(s.produces, Produces::Solid | Produces::Solids))
-            })
-        })
-        .collect();
-    tx.set_param(id, kinds::MEMBERS, Value::RefList(members))
 }
 
 /// Adds the names of the nodes to errors that only know ids.
@@ -167,6 +139,7 @@ impl Session {
         }
         if open.mode == Mode::Design {
             open.document.rebuild(&self.features.evaluators());
+            open.follow_references(&self.features, true);
             open.refresh_shapes(&self.features, spare);
         }
         open.prune_selection();
@@ -176,79 +149,6 @@ impl Session {
             open.scene.invalidate();
         }
         Ok(value)
-    }
-
-    /// Inserts a feature. Parameters not given take the schema defaults.
-    ///
-    /// # Errors
-    /// Unknown kind, bad parameter or parent.
-    pub fn insert_feature(
-        &mut self,
-        kind: &str,
-        parent: Option<NodeId>,
-        params: &Map<String, Json>,
-        name: Option<&str>,
-    ) -> Result<Report, SessionError> {
-        let schema = self
-            .features
-            .schema(kind)
-            .cloned()
-            .ok_or_else(|| failed(format!("unknown feature kind '{kind}'")))?;
-        if kind == INSTANCE_KIND {
-            return Err(failed("use product.insert_instance to add instances"));
-        }
-        let doc = &self.open_ref()?.document;
-        let parent = match parent {
-            Some(p) => p,
-            None if schema.produces == Produces::Solid => {
-                let root = get(doc, doc.root())?;
-                root.children
-                    .iter()
-                    .copied()
-                    .find(|&c| doc.node(c).is_some_and(|n| n.kind == kinds::PART_BODY))
-                    .ok_or_else(|| failed("there is no body; give a parent"))?
-            }
-            None => doc.root(),
-        };
-        let container = get(doc, parent)?;
-        let allowed = parent == doc.root()
-            || [kinds::PART_BODY, kinds::GROUP, DEFINITIONS_KIND]
-                .contains(&container.kind.as_str());
-        if !allowed {
-            return Err(failed(format!("'{}' cannot hold features", container.name)));
-        }
-        if let Some(unknown) = params.keys().find(|k| schema.param(k).is_none()) {
-            return Err(failed(format!("{kind} has no parameter '{unknown}'")));
-        }
-        let name = match name {
-            Some(n) => {
-                check_name(n)?;
-                n.to_owned()
-            }
-            None => unique_name(doc, &mf_diag::i18n::tr(&schema.label_key)),
-        };
-        let mut spec = NodeSpec::new(kind, name);
-        for p in &schema.params {
-            let value = match params.get(&p.name) {
-                Some(json) => p
-                    .parse_json(json)
-                    .map_err(|e| failed(format!("parameter '{}': {e}", p.name)))?,
-                None => p.default.clone(),
-            };
-            spec = spec.with_param(p.name.clone(), value);
-        }
-        if kind == kinds::PART_BODY {
-            spec = spec.with_param(kinds::MEMBERS, Value::RefList(Vec::new()));
-        }
-        let node = self.apply("insert", None, true, |tx, features| {
-            let node = tx.add(parent, spec)?;
-            sync_members(tx, features, Some(parent), None)?;
-            Ok(node)
-        })?;
-        Ok(Report {
-            node: Some(node),
-            ..self.report()
-        })
     }
 
     /// Changes one parameter.
@@ -261,16 +161,21 @@ impl Session {
         name: &str,
         value: &Json,
     ) -> Result<Report, SessionError> {
-        let doc = &self.open_ref()?.document;
-        let kind = &get(doc, node)?.kind;
+        let kind = get(&self.open_ref()?.document, node)?.kind.clone();
         let spec = self
             .features
-            .schema(kind)
+            .schema(&kind)
             .and_then(|s| s.param(name))
+            .cloned()
             .ok_or_else(|| failed(format!("{kind} has no parameter '{name}'")))?;
+        if needs_model(&spec) {
+            self.ensure_design_mode()?;
+        }
+        let doc = &self.open_ref()?.document;
         let value = spec
-            .parse_json(value)
+            .parse_json(&refs::complete(doc, &spec, value)?)
             .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
+        crate::knowledge::check_not_driven(doc, node, name)?;
         let instance = kind == INSTANCE_KIND && name == PLACEMENT;
         if spec.ty == ValueType::Transform {
             check_rigid(doc, &value)?;
@@ -278,8 +183,10 @@ impl Session {
         let patch = instance.then_some(node);
         // An instance placement does not touch geometry, so a lightweight
         // product stays lightweight.
+        let consumed = consumed_by(doc, name, &value);
         self.apply("set parameter", patch, !instance, |tx, _| {
-            tx.set_param(node, name, value)
+            tx.set_param(node, name, value)?;
+            consumed.map_or(Ok(()), |s| tx.set_visible(s, false))
         })?;
         Ok(self.report())
     }
@@ -305,11 +212,8 @@ impl Session {
     /// # Errors
     /// The root, an unknown node, or a node that others use.
     pub fn delete(&mut self, node: NodeId) -> Result<Report, SessionError> {
-        let parent = get(&self.open_ref()?.document, node)?.parent;
-        self.apply("delete", None, true, |tx, features| {
-            sync_members(tx, features, parent, Some(node))?;
-            tx.remove(node)
-        })?;
+        get(&self.open_ref()?.document, node)?;
+        self.apply("delete", None, true, |tx, _| tx.remove(node))?;
         Ok(self.report())
     }
 
@@ -318,10 +222,9 @@ impl Session {
     /// # Errors
     /// The root or an unknown node.
     pub fn suppress(&mut self, node: NodeId, suppressed: bool) -> Result<Report, SessionError> {
-        let parent = get(&self.open_ref()?.document, node)?.parent;
-        self.apply("suppress", None, true, |tx, features| {
-            tx.set_suppressed(node, suppressed)?;
-            sync_members(tx, features, parent, None)
+        get(&self.open_ref()?.document, node)?;
+        self.apply("suppress", None, true, |tx, _| {
+            tx.set_suppressed(node, suppressed)
         })?;
         Ok(self.report())
     }
@@ -462,6 +365,7 @@ impl Session {
                 open.document.undo()
             };
             open.document.rebuild(&self.features.evaluators());
+            open.follow_references(&self.features, false);
             open.refresh_shapes(&self.features, spare);
             open.prune_selection();
             open.scene.invalidate();

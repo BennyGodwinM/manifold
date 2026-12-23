@@ -4,9 +4,10 @@ use mf_geom::{Curve2, Curve3, Surface};
 use mf_math::{DVec3, Interval, Tol};
 
 use crate::body::{Body, BodyData};
-use crate::entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Tag, Vertex};
+use crate::entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+use crate::name::{FaceName, assign};
 
 /// One coedge of a loop being added; see the crate conventions.
 #[derive(Debug, Clone)]
@@ -77,27 +78,18 @@ impl BodyBuilder {
             range,
             start,
             end,
-            tag: None,
         });
         EdgeId::from_index(self.data.edges.len() - 1)
     }
 
-    /// Labels an edge.
-    pub fn tag_edge(&mut self, edge: EdgeId, tag: Tag) {
-        match self.data.edges.get_mut(edge.index()) {
-            Some(e) => e.tag = Some(tag),
-            None => self.broken(Entity::Edge(edge), "unknown edge"),
-        }
-    }
-
     /// Adds a face without loops; give it its outer loop first.
-    pub fn face(&mut self, surface: Surface, reversed: bool, tag: Option<Tag>) -> FaceId {
+    pub fn face(&mut self, surface: Surface, reversed: bool, name: Option<FaceName>) -> FaceId {
         self.data.faces.push(Face {
             surface,
             reversed,
             loops: Vec::new(),
             shell: ShellId(0),
-            tag,
+            name,
         });
         FaceId::from_index(self.data.faces.len() - 1)
     }
@@ -150,8 +142,9 @@ impl BodyBuilder {
             .get_or_insert(TopoError::Structure { entity, reason });
     }
 
-    /// Links mates, groups faces into shells, finds which shells are voids and
-    /// checks the result.
+    /// Links mates, groups faces into shells, finds which shells are voids,
+    /// numbers the pieces of face names canonically (replacing the pieces
+    /// given to [`face`](Self::face)) and checks the result.
     pub fn build(mut self, tol: &Tol) -> Result<Body, TopoError> {
         if let Some(e) = self.error {
             return Err(e);
@@ -177,6 +170,7 @@ impl BodyBuilder {
         for (shell, void) in body.data.shells.iter_mut().zip(voids) {
             shell.void = void;
         }
+        assign(&mut body, tol, None);
         let defects = body.check(tol);
         if defects.is_empty() {
             Ok(body)

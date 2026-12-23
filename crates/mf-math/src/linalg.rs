@@ -2,6 +2,10 @@
 
 use thiserror::Error;
 
+pub mod givens;
+pub mod sparse;
+pub mod svd;
+
 /// Errors from the linear solvers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum LinAlgError {

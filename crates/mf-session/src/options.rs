@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use mf_cmd::settings::SettingDef;
 use mf_cmd::{SettingError, Settings};
 use mf_doc::{AngleUnit, LengthUnit, Units};
+use mf_ops::BooleanOptions;
 use mf_tess::{LodSet, TessOptions};
 
 /// Configuration of a [`crate::Session`].
@@ -32,6 +33,17 @@ pub struct SessionOptions {
     pub kept_recoveries: usize,
     /// Display units of new documents.
     pub units: Units,
+    /// A lost reference is re-attached only to a candidate this many times
+    /// nearer its hint than any other.
+    pub reference_margin: f64,
+    /// Dash length of construction curves in the view (mm).
+    pub sketch_dash: f64,
+    /// Most entities a sketch may hold after an edit.
+    pub max_sketch_entities: usize,
+    /// Most operations in one sketch edit.
+    pub max_sketch_ops: usize,
+    /// Limits and switches of the boolean operations of a rebuild.
+    pub boolean: BooleanOptions,
 }
 
 impl Default for SessionOptions {
@@ -48,6 +60,11 @@ impl Default for SessionOptions {
             recovery_dir: std::env::temp_dir().join("manifold-recovery"),
             kept_recoveries: mf_doc::DEFAULT_KEPT_RECOVERIES,
             units: Units::default(),
+            reference_margin: mf_feat::refs::DEFAULT_REFERENCE_MARGIN,
+            sketch_dash: mf_feat::DEFAULT_SKETCH_DASH,
+            max_sketch_entities: 20_000,
+            max_sketch_ops: 10_000,
+            boolean: BooleanOptions::default(),
         }
     }
 }
@@ -134,6 +151,50 @@ impl SessionOptions {
             1,
             1000,
         ))?;
+        settings.define(SettingDef::float(
+            "model.reference_margin",
+            "Modelling",
+            "Re-attach a lost reference when this much nearer",
+            d.reference_margin,
+            1.0,
+            1000.0,
+        ))?;
+        settings.define(SettingDef::float(
+            "display.sketch_dash",
+            "Display",
+            "Dash length of construction curves (mm)",
+            d.sketch_dash,
+            0.0,
+            1000.0,
+        ))?;
+        settings.define(int(
+            "model.boolean_max_faces",
+            "Modelling",
+            "Most faces in one boolean operation",
+            d.boolean.max_faces,
+            1_000_000,
+        ))?;
+        settings.define(int(
+            "model.boolean_max_face_pairs",
+            "Modelling",
+            "Most touching face pairs in one boolean operation",
+            d.boolean.max_face_pairs,
+            100_000_000,
+        ))?;
+        settings.define(int(
+            "sketch.max_entities",
+            "Modelling",
+            "Most entities in a sketch",
+            d.max_sketch_entities,
+            1_000_000,
+        ))?;
+        settings.define(int(
+            "sketch.max_ops",
+            "Modelling",
+            "Most operations in one sketch edit",
+            d.max_sketch_ops,
+            1_000_000,
+        ))?;
         Ok(())
     }
 
@@ -172,6 +233,17 @@ impl SessionOptions {
         out.spare_shapes = count("display.spare_shapes").unwrap_or(out.spare_shapes);
         out.max_instances = count("product.max_instances").unwrap_or(out.max_instances);
         out.kept_recoveries = count("files.kept_recoveries").unwrap_or(out.kept_recoveries);
+        out.boolean.max_faces = count("model.boolean_max_faces").unwrap_or(out.boolean.max_faces);
+        out.boolean.max_face_pairs =
+            count("model.boolean_max_face_pairs").unwrap_or(out.boolean.max_face_pairs);
+        out.max_sketch_entities = count("sketch.max_entities").unwrap_or(out.max_sketch_entities);
+        out.max_sketch_ops = count("sketch.max_ops").unwrap_or(out.max_sketch_ops);
+        if let Some(v) = settings.get_float("model.reference_margin") {
+            out.reference_margin = v;
+        }
+        if let Some(v) = settings.get_float("display.sketch_dash") {
+            out.sketch_dash = v;
+        }
         let symbol = |id: &str| settings.get_str(id);
         if let Some(unit) = symbol("units.length").and_then(LengthUnit::from_symbol) {
             out.units.length = unit;

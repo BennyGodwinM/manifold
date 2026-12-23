@@ -9,6 +9,8 @@ use mf_cmd::{Section, SettingValue, Workbench};
 use super::{Ctx, available};
 use crate::a11y::{Group, Region, node};
 use crate::commands::parts::PLANNED;
+use crate::commands::sketch::tool_command;
+use crate::defaults::{SKETCHER, sketcher_bench};
 use crate::icons;
 use crate::strings::tr;
 use crate::theme::Look;
@@ -18,12 +20,11 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
     if !cx.state.flag("action_bar.visible") {
         return None;
     }
-    let mut bench = cx
-        .state
-        .config
-        .layout
-        .workbench(&cx.state.workbench)?
-        .clone();
+    let mut bench = match cx.state.config.layout.workbench(&cx.state.workbench) {
+        Some(found) => found.clone(),
+        None if cx.state.workbench == SKETCHER => sketcher_bench(),
+        None => return None,
+    };
     let planned = cx
         .state
         .config
@@ -194,7 +195,13 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(s.action_width, height), sense);
     let active = command == format!("workbench.{}", cx.state.workbench)
-        || (command == "tools.record_macro" && cx.state.recording.is_some());
+        || (command == "tools.record_macro" && cx.state.recording.is_some())
+        || cx.state.sketch.as_ref().is_some_and(|k| {
+            let tool = k.tool.as_ref();
+            (command == "sketch.construction" && k.construction)
+                || (command == "sketch.tangent_arc" && tool.is_some_and(|t| t.tangent_arc))
+                || tool.is_some_and(|t| command == tool_command(t.tool))
+        });
     if active {
         ui.painter().rect(
             rect,
@@ -233,7 +240,11 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
         focus.entry(Region::ActionBar, response.id);
         focus.member(Group::Actions, response.id);
     }
-    if response.clicked() {
+    if response.double_clicked() && command.starts_with("sketch.tool.") {
+        // Stay with the tool until Escape.
+        let args = mf_cmd::Args::from([("repeat".to_owned(), true.into())]);
+        cx.queue.push((command.to_owned(), args));
+    } else if response.clicked() {
         cx.invoke(command);
     }
     response.on_hover_text(tooltip);

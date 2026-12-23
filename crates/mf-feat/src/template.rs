@@ -2,8 +2,10 @@
 
 use mf_doc::{DocKind, Document, NodeSpec, Value};
 
+use crate::combine::ASSEMBLE;
 use crate::error::FeatError;
 use crate::kinds;
+use crate::registry::FeatureRegistry;
 
 /// A part with the xy, yz and zx planes and an empty body, ready to model in.
 /// The undo history is empty.
@@ -29,11 +31,11 @@ pub fn new_part_template(name: &str) -> Result<Document, FeatError> {
         }
         tx.add(
             root,
-            NodeSpec::new(kinds::PART_BODY, "PartBody")
-                .with_param(kinds::MEMBERS, Value::RefList(Vec::new())),
+            NodeSpec::new(kinds::PART_BODY, "PartBody").with_param(ASSEMBLE, Value::Bool(false)),
         )?;
         Ok(())
     })?;
+    FeatureRegistry::new().prepare(&mut doc)?;
     doc.clear_history();
     Ok(doc)
 }
@@ -51,6 +53,7 @@ pub fn new_product_template(name: &str) -> Result<Document, FeatError> {
             NodeSpec::new(mf_doc::product::DEFINITIONS_KIND, "Definitions"),
         )
     })?;
+    FeatureRegistry::new().prepare(&mut doc)?;
     doc.clear_history();
     Ok(doc)
 }

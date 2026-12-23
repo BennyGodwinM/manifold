@@ -1,9 +1,17 @@
-//! Modelling operations of the Manifold CAD kernel. Stage 1: primitive solids
-//! ([`primitives`]) and exact mass properties ([`mass`]).
+//! Modelling operations of the Manifold CAD kernel: primitive solids
+//! ([`primitives`]), extrusion and revolution of profiles ([`sweep`]), boolean
+//! operations on solids ([`boolean`]), edge fillets and chamfers ([`blend`])
+//! and exact mass properties ([`mass`]).
 
+pub mod blend;
+pub mod boolean;
 mod error;
 pub mod mass;
 pub mod primitives;
+pub mod sweep;
 
+pub use blend::{BlendOptions, ChamferSpec, chamfer_edges, fillet_edges, tangent_chain};
+pub use boolean::{BooleanOptions, intersect, subtract, union};
 pub use error::OpsError;
 pub use mass::{MassProps, edge_length, face_area, mass_properties};
+pub use sweep::{Profile, ProfileCurve, extrude, revolve};

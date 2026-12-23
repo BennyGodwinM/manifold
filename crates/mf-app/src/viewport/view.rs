@@ -46,10 +46,13 @@ pub struct ViewState {
     pub size: DVec2,
     /// Height at the bottom that other widgets cover, in points.
     pub covered: f32,
+    pub pixels_per_point: f32,
     fitted: bool,
     /// The framing is still the one a fit chose, so it follows the size of
     /// the clear area until the user moves the camera.
     framed: Option<(DVec2, f64)>,
+    /// A camera to move to, and how long to take.
+    goto: Option<(Camera, f64)>,
 }
 
 /// Fit `bounds` into the view, keeping clear of `covered` pixels at the bottom.
@@ -85,6 +88,12 @@ impl ViewState {
         self.requests.push(request);
     }
 
+    /// Move to this camera, over `duration` seconds.
+    pub fn goto(&mut self, camera: Camera, duration: f64) {
+        self.requests.clear();
+        self.goto = Some((camera, duration));
+    }
+
     /// Stop a running transition where it is (the user took over).
     pub fn cancel_transition(&mut self) {
         self.transition = None;
@@ -97,7 +106,7 @@ impl ViewState {
 
     /// Nothing is waiting or moving.
     pub fn settled(&self) -> bool {
-        self.requests.is_empty() && self.transition.is_none() && self.fitted
+        self.requests.is_empty() && self.goto.is_none() && self.transition.is_none() && self.fitted
     }
 
     /// Carry out requests and advance the transition. `bounds` is the visible
@@ -109,6 +118,25 @@ impl ViewState {
         self.camera.projection = p.projection;
         self.camera.fov_y = p.fov_y;
         self.camera.fit_margin = p.fit_margin;
+        if let Some((mut goal, duration)) = self.goto.take() {
+            goal.projection = p.projection;
+            goal.fov_y = p.fov_y;
+            goal.fit_margin = p.fit_margin;
+            self.framed = None;
+            self.fitted = true;
+            // A duration of zero in the view parameters stops all movement.
+            if duration <= 0.0 || p.duration <= 0.0 {
+                self.camera = goal;
+                self.transition = None;
+            } else {
+                self.transition = Some(Transition {
+                    from: self.camera,
+                    to: goal,
+                    start: now,
+                    duration,
+                });
+            }
+        }
         let first = !self.fitted;
         if !self.requests.is_empty() || first {
             // Compose with a transition under way, so no request is lost.

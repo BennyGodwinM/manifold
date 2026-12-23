@@ -308,6 +308,8 @@ mod tests {
             message: None,
             visible: true,
             selected: false,
+            active: true,
+            in_work: false,
             children,
         }
     }

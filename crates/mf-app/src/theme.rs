@@ -29,6 +29,37 @@ pub struct Colors {
     pub hover3d: Color32,
     pub grid: Color32,
     pub grid_major: Color32,
+    pub sketch: SketchColors,
+}
+
+/// Colours of the Sketcher, by the state of what is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SketchColors {
+    pub under: Color32,
+    pub fixed: Color32,
+    pub over: Color32,
+    pub conflict: Color32,
+    pub construction: Color32,
+    pub selected: Color32,
+    pub hover: Color32,
+    pub preview: Color32,
+    pub snap: Color32,
+    pub guide: Color32,
+    pub glyph: Color32,
+    pub dimension: Color32,
+    pub grid: Color32,
+    pub grid_major: Color32,
+    pub axis: Color32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct SketchSizes {
+    pub line: f32,
+    pub point: f32,
+    pub pick: f32,
+    pub glyph: f32,
+    pub dash: f32,
+    pub dim_offset: f32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -64,6 +95,7 @@ pub struct Sizes {
     pub prefs_width: f32,
     pub prefs_height: f32,
     pub focus_ring: f32,
+    pub sketch: SketchSizes,
 }
 
 /// The resolved appearance for one frame.
@@ -108,6 +140,23 @@ impl Look {
                 hover3d: color("hover3d"),
                 grid: color("grid"),
                 grid_major: color("grid_major"),
+                sketch: SketchColors {
+                    under: color("sketch_under"),
+                    fixed: color("sketch_fixed"),
+                    over: color("sketch_over"),
+                    conflict: color("sketch_conflict"),
+                    construction: color("sketch_construction"),
+                    selected: color("sketch_selected"),
+                    hover: color("sketch_hover"),
+                    preview: color("sketch_preview"),
+                    snap: color("sketch_snap"),
+                    guide: color("sketch_guide"),
+                    glyph: color("sketch_glyph"),
+                    dimension: color("sketch_dimension"),
+                    grid: color("sketch_grid"),
+                    grid_major: color("sketch_grid_major"),
+                    axis: color("sketch_axis"),
+                },
             },
             s: Sizes {
                 text: size("size.text"),
@@ -141,6 +190,14 @@ impl Look {
                 prefs_width: size("size.prefs_width"),
                 prefs_height: size("size.prefs_height"),
                 focus_ring: size("size.focus_ring"),
+                sketch: SketchSizes {
+                    line: size("size.sketch_line"),
+                    point: size("size.sketch_point"),
+                    pick: size("size.sketch_pick"),
+                    glyph: size("size.sketch_glyph"),
+                    dash: size("size.sketch_dash"),
+                    dim_offset: size("size.sketch_dim_offset"),
+                },
             },
         };
         if settings.get_bool("ui.high_contrast").unwrap_or_default() {

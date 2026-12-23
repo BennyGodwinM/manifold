@@ -1,0 +1,212 @@
+//! Choosing the pieces of the result and sewing them into a body.
+
+use std::collections::BTreeMap;
+
+use mf_geom::Surface;
+use mf_math::Interval;
+use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, Entity, FaceName, TopoError};
+
+use super::arrange::Half;
+use super::classify::{Class, Classified};
+use super::input::Model;
+use super::split::Graph;
+use super::{Cx, Op};
+use crate::error::OpsError;
+use crate::mass::mass_properties;
+
+/// A face of the result.
+pub(crate) struct Kept {
+    pub surface: Surface,
+    pub reversed: bool,
+    pub name: Option<FaceName>,
+    /// Input face, for messages.
+    pub face: usize,
+    pub loops: Vec<Vec<Half>>,
+}
+
+/// Turns the face over: loops and pcurves run the other way.
+fn turned(loops: Vec<Vec<Half>>) -> Vec<Vec<Half>> {
+    loops
+        .into_iter()
+        .map(|l| l.iter().rev().map(Half::twin).collect())
+        .collect()
+}
+
+/// The pieces that bound the result of `op`.
+pub(crate) fn select(op: Op, m: &Model, pieces: Vec<Classified>) -> Vec<Kept> {
+    let mut out = Vec::new();
+    for Classified { piece, class } in pieces {
+        let face = &m.faces[piece.face];
+        let first = face.body == 0;
+        let keep = match (op, class) {
+            (Op::Union, Class::Outside) => true,
+            (Op::Union, Class::Same) => first,
+            (Op::Subtract, Class::Outside) => first,
+            (Op::Subtract, Class::Inside) => !first,
+            (Op::Subtract, Class::Opposite) => first,
+            (Op::Intersect, Class::Inside) => true,
+            (Op::Intersect, Class::Same) => first,
+            _ => false,
+        };
+        if !keep {
+            continue;
+        }
+        let flip = op == Op::Subtract && !first;
+        out.push(Kept {
+            surface: face.surface.clone(),
+            reversed: face.reversed != flip,
+            name: face.name,
+            face: piece.face,
+            loops: if flip {
+                turned(piece.loops)
+            } else {
+                piece.loops
+            },
+        });
+    }
+    out
+}
+
+pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Body, OpsError> {
+    // Every edge of a closed boundary is used once each way.
+    let mut uses: BTreeMap<usize, Vec<(usize, bool)>> = BTreeMap::new();
+    for (i, f) in faces.iter().enumerate() {
+        for h in f.loops.iter().flatten() {
+            if let Some(e) = h.edge {
+                uses.entry(e).or_default().push((i, h.reversed));
+            }
+        }
+    }
+    for list in uses.values() {
+        if !(list.len() == 2 && list[0].1 != list[1].1) {
+            let names: Vec<String> = list
+                .iter()
+                .map(|&(i, _)| m.faces[faces[i].face].describe())
+                .collect();
+            return Err(cx.unsupported(format!(
+                "the result would not be manifold: an edge has {} uses, on {}",
+                list.len(),
+                names.join(", ")
+            )));
+        }
+    }
+    let mut b = BodyBuilder::new(BodyKind::Solid);
+    let mut vertices = BTreeMap::new();
+    // Pool vertices and graph edges in the order of their new ids.
+    let mut vertices_in_order = Vec::new();
+    let edges_in_order: Vec<usize> = uses.keys().copied().collect();
+    let mut vertex = |b: &mut BodyBuilder, v: usize| {
+        *vertices.entry(v).or_insert_with(|| {
+            vertices_in_order.push(v);
+            b.vertex(m.pool.points[v])
+        })
+    };
+    let mut edges = BTreeMap::new();
+    for &e in uses.keys() {
+        let ge = &g.edges[e];
+        let (s, t) = (vertex(&mut b, ge.ends[0]), vertex(&mut b, ge.ends[1]));
+        edges.insert(e, b.edge(ge.curve.clone(), ge.range, s, t));
+    }
+    for f in faces {
+        let face = b.face(f.surface.clone(), f.reversed, f.name);
+        for l in &f.loops {
+            let coedges = l
+                .iter()
+                .map(|h| {
+                    let range: Interval = h.range;
+                    match h.edge {
+                        Some(e) => CoedgeSpec::Edge {
+                            edge: edges[&e],
+                            reversed: h.reversed,
+                            pcurve: h.pcurve.clone(),
+                            range,
+                        },
+                        None => CoedgeSpec::Degenerate {
+                            vertex: vertex(&mut b, h.ends[0]),
+                            pcurve: h.pcurve.clone(),
+                            range,
+                        },
+                    }
+                })
+                .collect();
+            b.add_loop(face, coedges);
+        }
+    }
+    let built = b.build(cx.tol);
+    built.map_err(|source| match source {
+        TopoError::Invalid(defects) => {
+            let at = defects.first().map(|d| d.entity);
+            let involved = involved(m, faces, &vertices_in_order, &edges_in_order, at);
+            cx.unsupported(format!(
+                "the result would be invalid ({}), at {}",
+                defects.first().map(ToString::to_string).unwrap_or_default(),
+                involved.join(", ")
+            ))
+        }
+        source => OpsError::Topology {
+            operation: cx.op,
+            source,
+        },
+    })
+}
+
+/// The input faces behind the entity of a defect.
+fn involved(
+    m: &Model,
+    faces: &[Kept],
+    vertices: &[usize],
+    edges: &[usize],
+    at: Option<Entity>,
+) -> Vec<String> {
+    let touches = |f: &Kept| {
+        let mut halves = f.loops.iter().flatten();
+        match at {
+            Some(Entity::Vertex(v)) => vertices
+                .get(v.index())
+                .is_some_and(|v| halves.any(|h| h.ends.contains(v))),
+            Some(Entity::Edge(e)) => edges
+                .get(e.index())
+                .is_some_and(|&e| halves.any(|h| h.edge == Some(e))),
+            _ => false,
+        }
+    };
+    // Loops and coedges were added face by face, in order.
+    let loops = faces
+        .iter()
+        .enumerate()
+        .flat_map(|(i, f)| f.loops.iter().map(move |l| (i, l.len())));
+    let owner = match at {
+        Some(Entity::Face(x)) => Some(x.index()),
+        Some(Entity::Loop(x)) => loops.clone().nth(x.index()).map(|l| l.0),
+        Some(Entity::Coedge(x)) => loops
+            .flat_map(|(i, n)| std::iter::repeat_n(i, n))
+            .nth(x.index()),
+        _ => None,
+    };
+    faces
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| owner == Some(*i) || touches(f))
+        .map(|(_, f)| m.faces[f.face].describe())
+        .collect()
+}
+
+/// A last guard against lost or doubled material: the volume of the result
+/// must lie within the bounds its operands set.
+pub(crate) fn guard(op: Op, cx: &Cx, a: &Body, b: &Body, result: &Body) -> Result<(), OpsError> {
+    let volume = |x: &Body| mass_properties(x, 1e-6).map(|p| p.volume);
+    let (va, vb, v) = (volume(a)?, volume(b)?, volume(result)?);
+    let slack = 1e-5 * (va + vb);
+    let (lo, hi) = match op {
+        Op::Union => (va.max(vb), va + vb),
+        Op::Subtract => ((va - vb).max(0.0), va),
+        Op::Intersect => (0.0, va.min(vb)),
+    };
+    if v >= lo - slack && v <= hi + slack {
+        Ok(())
+    } else {
+        Err(cx.unsupported(format!(
+            "the result has volume {v}, outside [{lo}, {hi}] set by the operands"
+        )))
+    }
+}

@@ -16,6 +16,7 @@ use mf_feat::{
 };
 use serde_json::json;
 
+use crate::display;
 use crate::document::{DocId, Mode, OpenDocument, Shown};
 use crate::error::{SessionError, failed};
 use crate::model::is_fresh;
@@ -147,7 +148,7 @@ impl Session {
 
     /// Adds a loaded document, using its display cache when it is current and
     /// building the geometry otherwise.
-    fn adopt_loaded(&mut self, loaded: LoadedDocument) -> DocId {
+    fn adopt_loaded(&mut self, loaded: LoadedDocument) -> Result<DocId, SessionError> {
         let LoadedDocument {
             mut document,
             extra_sections,
@@ -163,12 +164,13 @@ impl Session {
                 Vec::new()
             }
         };
+        self.features.prepare(&mut document)?;
         document.clear_history();
         let id = self.adopt(document, Mode::Lightweight);
         let spare = self.options.spare_shapes;
         let features = &self.features;
         let Some(open) = self.documents.get_mut(&id) else {
-            return id;
+            return Ok(id);
         };
         let mut display = None;
         for section in extra_sections {
@@ -193,11 +195,16 @@ impl Session {
             }
             if fresh {
                 for (node, mut entry) in display.nodes {
-                    if upgraded.contains(&node)
-                        && let Some(n) = open.document.node(node)
-                        && let Ok(f) = node_fingerprint(n, open.document.tolerance())
+                    if let Some(n) = open.document.node(node)
+                        && !upgraded.is_empty()
                     {
-                        entry.fingerprint = f;
+                        if display::is_body(features, n) {
+                            entry.fingerprint = display::body_fingerprint(&open.document, node);
+                        } else if upgraded.contains(&node)
+                            && let Ok(f) = node_fingerprint(n, open.document.tolerance())
+                        {
+                            entry.fingerprint = f;
+                        }
                     }
                     let shown = Shown {
                         entry,
@@ -210,7 +217,7 @@ impl Session {
         if !fresh {
             open.ensure_design(features, spare);
         }
-        id
+        Ok(id)
     }
 
     /// Opens a file, or activates it if it is already open. `data.rebuilt`
@@ -238,7 +245,7 @@ impl Session {
             .filter(|r| r.kept.is_some())
             .map(|r| r.journal.display().to_string())
             .collect();
-        let id = self.adopt_loaded(loaded);
+        let id = self.adopt_loaded(loaded)?;
         let mut rebuilt = false;
         if let Some(open) = self.documents.get_mut(&id) {
             open.path = Some(path);
@@ -521,7 +528,7 @@ impl Session {
         let owner = JournalOwner::claim(&journal)?
             .ok_or_else(|| failed("another instance is editing this document"))?;
         let loaded = load_document(&journal)?;
-        let id = self.adopt_loaded(loaded);
+        let id = self.adopt_loaded(loaded)?;
         if let Some(open) = self.documents.get_mut(&id) {
             open.owner = Some(owner);
             open.path = path;

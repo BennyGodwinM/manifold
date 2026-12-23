@@ -18,16 +18,16 @@ use crate::theme::Look;
 
 /// What the pointer did to the rows.
 #[derive(Default)]
-struct Events {
-    commands: Vec<(&'static str, Args)>,
+pub(super) struct Events {
+    pub(super) commands: Vec<(&'static str, Args)>,
     toggle: Option<NodeId>,
-    rename: Option<NodeId>,
+    pub(super) rename: Option<NodeId>,
     hovered: Option<NodeId>,
     /// Text of the rename field, and whether editing ended.
     typed: Option<(String, bool)>,
 }
 
-fn node_args(node: NodeId) -> Args {
+pub(super) fn node_args(node: NodeId) -> Args {
     Args::from([("node".to_owned(), Value::from(node.0))])
 }
 
@@ -164,11 +164,9 @@ fn draw_row(
     let data = row.node;
     let suppressed = data.state == TreeState::Suppressed;
     let dim = look.c.text_dim.gamma_multiply(0.7);
-    let ink = if data.visible && !suppressed {
-        look.c.text
-    } else {
-        dim
-    };
+    // What comes after the in-work object is not part of the body: dimmed.
+    let shown = data.visible && data.active && !suppressed;
+    let ink = if shown { look.c.text } else { dim };
     let galley = ui
         .painter()
         .layout_no_wrap(data.label.clone(), look.font(s.text), ink);
@@ -253,11 +251,7 @@ fn draw_row(
     if response.hovered() {
         events.hovered = Some(data.id);
     }
-    let line = if data.visible && !suppressed {
-        look.c.icon
-    } else {
-        dim
-    };
+    let line = if shown { look.c.icon } else { dim };
     icons::draw(
         ui.painter(),
         icon,
@@ -273,9 +267,12 @@ fn draw_row(
             Stroke::new(s.icon_stroke, look.c.text),
         );
     }
-    if failed(data) {
+    let warned = data.state == TreeState::Warning;
+    if failed(data) || warned {
+        // The same badge, in the accent colour for a warning.
+        let fill = if warned { look.c.accent } else { look.c.error };
         let at = icon.right_bottom();
-        ui.painter().circle_filled(at, s.gap * 0.8, look.c.error);
+        ui.painter().circle_filled(at, s.gap * 0.8, fill);
         ui.painter().text(
             at,
             Align2::CENTER_CENTER,
@@ -317,8 +314,16 @@ fn draw_row(
                 Stroke::new(s.line, look.c.text),
             );
         }
+        if data.in_work {
+            // The in-work object is underlined.
+            ui.painter().hline(
+                at.x..=at.x + galley.size().x,
+                at.y + galley.size().y,
+                Stroke::new(s.icon_stroke, look.c.accent),
+            );
+        }
         ui.painter().galley(at, galley, ink);
-        pointer(ui, cx, row, &response, selection, events);
+        pointer(ui, cx, tree, row, &response, selection, events);
     }
     describe(tree, row, &response, selected);
     if let Some(message) = &data.message {
@@ -329,6 +334,7 @@ fn draw_row(
 fn pointer(
     ui: &Ui,
     cx: &mut Ctx,
+    tree: &TreeView,
     row: &Row,
     response: &egui::Response,
     selection: &[NodeId],
@@ -370,49 +376,5 @@ fn pointer(
             .commands
             .push(("select.set", select_args(&[data.id])));
     }
-    let root = row.depth == 0;
-    node::context_menu(ui, &mut cx.state.focus, response, |ui, focus| {
-        let mut choose = |ui: &mut Ui, key: &str| {
-            let button = ui.button(tr(key));
-            focus.menu_entry(&button);
-            let chosen = button.clicked();
-            if chosen {
-                ui.close();
-            }
-            chosen
-        };
-        if editable && choose(ui, "ui.menu.edit") {
-            events.commands.push(("feature.edit", node_args(data.id)));
-        }
-        if choose(ui, "ui.menu.rename") {
-            events.rename = Some(data.id);
-        }
-        let mut entry = |ui: &mut Ui, key: &str, command: &'static str, args: Args| {
-            if choose(ui, key) {
-                events.commands.push((command, args));
-            }
-        };
-        let visibility = if data.visible {
-            "ui.menu.hide"
-        } else {
-            "ui.menu.show"
-        };
-        let mut args = node_args(data.id);
-        args.insert("visible".to_owned(), Value::from(!data.visible));
-        entry(ui, visibility, "node.set_visible", args);
-        if !root {
-            let suppressed = data.state == TreeState::Suppressed;
-            let mut args = node_args(data.id);
-            args.insert("suppressed".to_owned(), Value::from(!suppressed));
-            let key = if suppressed {
-                "ui.menu.activate"
-            } else {
-                "ui.menu.suppress"
-            };
-            entry(ui, key, "feature.suppress", args);
-            entry(ui, "ui.menu.delete", "feature.delete", Args::new());
-        }
-        let key = "ui.menu.properties";
-        entry(ui, key, "measure.mass_properties", node_args(data.id));
-    });
+    super::tree_menu::show(ui, cx, tree, row, response, editable, events);
 }

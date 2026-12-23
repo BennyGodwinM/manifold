@@ -21,6 +21,7 @@
 
 pub mod curve;
 pub mod error;
+pub mod intersect;
 pub mod limits;
 pub mod measure;
 pub mod nurbs;
@@ -34,6 +35,12 @@ pub use curve::{
     NurbsCurve3, ParamCurve,
 };
 pub use error::GeomError;
+pub use intersect::{
+    Coincidence, ContactPoint, CurveCurve, CurveHit, CurveOverlap, CurveSurface, HitKind,
+    IntersectionCurve, SurfaceHit, SurfaceSurface, curve_curve_2d, curve_curve_2d_general,
+    curve_curve_3d, curve_curve_3d_general, curve_surface, curve_surface_general, surface_surface,
+    surface_surface_general,
+};
 pub use limits::SolveOptions;
 pub use nurbs::arc::{arc_angle_to_param, arc_param_to_angle};
 pub use point::Point;

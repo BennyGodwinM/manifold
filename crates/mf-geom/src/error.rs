@@ -33,6 +33,10 @@ pub enum GeomError {
     /// The result has no exact representation in the requested form.
     #[error("not exactly representable: {0}")]
     NotRepresentable(&'static str),
+    /// An intersection search hit a limit of [`SolveOptions`](crate::SolveOptions)
+    /// before it could decide; no partial answer is returned.
+    #[error("intersection could not be decided: {0}")]
+    Undecided(&'static str),
     /// A frame or transform is invalid.
     #[error(transparent)]
     Frame(#[from] FrameError),

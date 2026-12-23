@@ -9,9 +9,11 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-expr = { path = "../mf-expr" }
 mf-math = { path = "../mf-math" }
 mf-topo = { path = "../mf-topo" }
 mf-ops = { path = "../mf-ops" }
+mf-sketch = { path = "../mf-sketch" }
 mf-tess = { path = "../mf-tess" }
 mf-doc = { path = "../mf-doc" }
 mf-cmd = { path = "../mf-cmd" }

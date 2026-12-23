@@ -23,6 +23,12 @@ pub enum TopoError {
     /// The transform shears or scales unevenly.
     #[error("transform must be rigid, uniform scale or mirror")]
     NotSimilarity,
+    /// No body was given to merge.
+    #[error("nothing to merge")]
+    NothingToMerge,
+    /// Solid and sheet bodies cannot be merged into one.
+    #[error("cannot merge solid and sheet bodies")]
+    MixedKinds,
     /// A geometric operation failed.
     #[error("geometry of {entity}: {source}")]
     Geometry {

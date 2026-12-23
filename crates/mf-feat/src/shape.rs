@@ -12,6 +12,12 @@ use serde::{Serialize, Serializer};
 
 use crate::error::FeatError;
 use crate::hash::hash_json;
+use crate::sketch::SketchOutput;
+use crate::split::split;
+
+/// The shapes of one body by the feature that made their faces, in ascending
+/// feature order.
+pub type FeatureShapes = Vec<(u64, ShapeKey)>;
 
 /// Identity of a shape: a hash of the body's content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -71,8 +77,15 @@ pub fn lod_fingerprint(lods: &LodSet) -> Result<u128, FeatError> {
 pub struct ShapeCache {
     lods: LodSet,
     map: BTreeMap<ShapeKey, Arc<ShapeMeshes>>,
+    /// Split bodies by the key of the whole body.
+    splits: BTreeMap<ShapeKey, FeatureShapes>,
     tessellations: usize,
+    /// Dash length of construction curves (mm); 0 draws them solid.
+    sketch_dash: f64,
 }
+
+/// Default dash length of construction curves (mm).
+pub const DEFAULT_SKETCH_DASH: f64 = 2.0;
 
 impl ShapeCache {
     /// An empty cache meshing with `lods`.
@@ -80,8 +93,31 @@ impl ShapeCache {
         Self {
             lods,
             map: BTreeMap::new(),
+            splits: BTreeMap::new(),
             tessellations: 0,
+            sketch_dash: DEFAULT_SKETCH_DASH,
         }
+    }
+
+    /// Sets the dash length of construction curves (mm).
+    pub fn set_sketch_dash(&mut self, dash: f64) {
+        self.sketch_dash = dash;
+    }
+
+    /// Adds the line mesh of a sketch; `None` if it has no curve.
+    ///
+    /// # Errors
+    /// A curve cannot be built.
+    pub fn ensure_sketch(
+        &mut self,
+        sketch: &SketchOutput,
+        tol: &mf_math::Tol,
+    ) -> Result<Option<ShapeKey>, FeatError> {
+        let mesh = sketch.display_mesh(&self.lods, self.sketch_dash, tol)?;
+        Ok(mesh.map(|(key, meshes)| {
+            self.insert(key, Arc::new(meshes));
+            key
+        }))
     }
 
     /// The tessellation settings.
@@ -154,6 +190,31 @@ impl ShapeCache {
             .collect()
     }
 
+    /// The body tessellated once and divided by feature, meshes added to the
+    /// cache.
+    ///
+    /// # Errors
+    /// The body cannot be hashed or meshed.
+    pub fn ensure_split(&mut self, body: &Body) -> Result<FeatureShapes, FeatError> {
+        let whole = ShapeKey::of(body)?;
+        if let Some(known) = self.splits.get(&whole)
+            && known.iter().all(|(_, key)| self.map.contains_key(key))
+        {
+            return Ok(known.clone());
+        }
+        let bad = |e: mf_tess::TessError| FeatError::Shape(e.to_string());
+        let levels = tessellate_lods(body, &self.lods).map_err(bad)?;
+        self.tessellations += 1;
+        let mut out = FeatureShapes::new();
+        for (feature, hash, meshes) in split(body, &levels).map_err(bad)? {
+            let key = ShapeKey(hash);
+            self.insert(key, Arc::new(ShapeMeshes::new(meshes)));
+            out.push((feature, key));
+        }
+        self.splits.insert(whole, out.clone());
+        Ok(out)
+    }
+
     /// Drops unused shapes beyond the `spare` kept for quick undo.
     pub fn retain(&mut self, used: &BTreeSet<ShapeKey>, spare: usize) {
         let mut kept = 0;
@@ -163,5 +224,8 @@ impl ShapeCache {
                 kept <= spare
             }
         });
+        let map = &self.map;
+        self.splits
+            .retain(|_, parts| parts.iter().all(|(_, key)| map.contains_key(key)));
     }
 }

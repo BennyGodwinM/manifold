@@ -23,6 +23,8 @@ pub struct Properties {
     pub area: f64,
     pub centroid: [f64; 3],
     pub inertia: [[f64; 3]; 3],
+    /// Measured is the body as it is after the node, not the node alone.
+    pub cumulative: bool,
 }
 
 impl Properties {
@@ -37,6 +39,7 @@ impl Properties {
             area: number(&data["area"]),
             centroid: three(&data["centroid"]),
             inertia: [0, 1, 2].map(|i| three(&data["inertia"][i])),
+            cumulative: data["cumulative"].as_bool().unwrap_or(false),
         }
     }
 
@@ -94,6 +97,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
                 ),
         )
         .show(ctx, |ui| {
+            if props.cumulative {
+                ui.label(tr_args("ui.props.cumulative", &[("name", &name)]));
+            }
             Grid::new("mass")
                 .num_columns(2)
                 .striped(true)

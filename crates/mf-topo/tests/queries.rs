@@ -89,14 +89,10 @@ fn building_is_deterministic() {
 }
 
 #[test]
-fn tags_are_kept() {
+fn names_are_kept() {
     let mut d = cube().data().clone();
-    let t = Tag {
-        feature: 7,
-        index: 3,
-    };
-    d.faces[0].tag = Some(t);
-    d.edges[0].tag = Some(t);
+    let n = FaceName::new(7, Role::Side, 3);
+    d.faces[0].name = Some(n);
     let b = Body::try_from(d)
         .unwrap()
         .transformed(
@@ -104,8 +100,7 @@ fn tags_are_kept() {
             &tol(),
         )
         .unwrap();
-    assert_eq!(b.face(FaceId(0)).unwrap().tag, Some(t));
-    assert_eq!(b.edge(EdgeId(0)).unwrap().tag, Some(t));
+    assert_eq!(b.face(FaceId(0)).unwrap().name, Some(n));
 }
 
 #[test]

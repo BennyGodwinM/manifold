@@ -5,6 +5,7 @@ use mf_math::{DVec3, Interval};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::{CoedgeId, EdgeId, FaceId, LoopId, ShellId, VertexId};
+use crate::name::FaceName;
 
 /// Whether a body bounds material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,15 +14,6 @@ pub enum BodyKind {
     Solid,
     /// Faces that need not close; an edge is used once or twice.
     Sheet,
-}
-
-/// Opaque label used for persistent naming.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Tag {
-    /// Feature that created the entity.
-    pub feature: u64,
-    /// Role within that feature.
-    pub index: u32,
 }
 
 /// A point of the model.
@@ -43,8 +35,6 @@ pub struct Edge {
     pub start: VertexId,
     /// Vertex at `range.hi` (equal to `start` for a closed edge).
     pub end: VertexId,
-    /// Optional persistent label.
-    pub tag: Option<Tag>,
 }
 
 /// One use of an edge (or of a singular point) by a loop.
@@ -91,8 +81,8 @@ pub struct Face {
     pub loops: Vec<LoopId>,
     /// Owning shell.
     pub shell: ShellId,
-    /// Optional persistent label.
-    pub tag: Option<Tag>,
+    /// Persistent name; see [`crate::name`].
+    pub name: Option<FaceName>,
 }
 
 /// A connected set of faces.

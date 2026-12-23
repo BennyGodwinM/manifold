@@ -57,7 +57,13 @@ impl Field {
                 vec![points.join("; ")]
             }
             Value::Text(t) => vec![t.clone()],
-            _ => vec![String::new()],
+            // A sketch is edited by its own commands, not as text.
+            _ if spec.ty == ValueType::SketchData => vec![String::new()],
+            // References and lists are shown and typed as JSON.
+            _ => vec![match spec.to_json(value) {
+                Json::Null => String::new(),
+                json => json.to_string(),
+            }],
         };
         Self {
             label: tr(&spec.label_key),
@@ -143,6 +149,11 @@ impl Field {
             ValueType::Vector => json!(self.vector(units, UnitKind::None, 0)?),
             ValueType::Transform => self.placement(units)?,
             ValueType::Profile => self.profile(units)?,
+            ValueType::Support
+            | ValueType::SketchRef
+            | ValueType::SketchData
+            | ValueType::Elements
+            | ValueType::Axis => serde_json::from_str(text).map_err(|_| self.bad(text))?,
         })
     }
 }

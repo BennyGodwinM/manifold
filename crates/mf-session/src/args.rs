@@ -86,6 +86,11 @@ impl<'a> Reader<'a> {
         self.optional(name, "must be an object", Value::as_object)
     }
 
+    pub(crate) fn list(&self, name: &str) -> Result<&'a [Value], SessionError> {
+        let list = self.optional(name, "must be a list", |v| v.as_array().map(Vec::as_slice))?;
+        self.required(name, list)
+    }
+
     pub(crate) fn nodes(&self, name: &str) -> Result<Vec<NodeId>, SessionError> {
         let ids = self.optional(name, "must be a list of node ids", |v| {
             v.as_array()?

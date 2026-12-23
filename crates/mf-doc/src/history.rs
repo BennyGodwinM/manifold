@@ -2,11 +2,16 @@
 
 use crate::document::{Change, Document, NewEdges, Tolerance};
 use crate::error::{DocError, Result};
+use crate::formula::{MEMBER_NAME_PREFIX, MEMBER_PREFIX};
 use crate::node::{Node, NodeId, NodeSpec, NodeState};
 use crate::product::{SOURCE, SOURCE_NODE, StructuralEdit, check_instance_path};
+use crate::sequence::IN_WORK;
 use crate::units::Units;
 use crate::value::Param;
 use std::collections::{HashSet, VecDeque};
+
+mod formulas;
+mod run;
 
 /// Default number of undo steps kept.
 pub const DEFAULT_UNDO_DEPTH: usize = 100;
@@ -195,19 +200,24 @@ impl Transaction<'_> {
                 }
             }
         }
-        // Order dependencies rewire themselves; only references block.
+        // Order dependencies rewire themselves, and an in-work child can be
+        // moved on; only references block.
         for &x in &order {
-            let users: Vec<NodeId> =
-                self.doc
-                    .graph
-                    .dependents(x)
-                    .filter(|d| !doomed.contains(d))
-                    .filter(|d| {
-                        self.doc.nodes.get(d).is_some_and(|n| {
-                            n.params.iter().any(|(_, p)| p.value.refs().contains(&x))
-                        })
+            let users: Vec<NodeId> = self
+                .doc
+                .graph
+                .dependents(x)
+                .filter(|d| !doomed.contains(d))
+                .filter(|d| {
+                    self.doc.nodes.get(d).is_some_and(|n| {
+                        let container = self.doc.is_sequence(n.id);
+                        n.params
+                            .iter()
+                            .filter(|&(name, _)| !(container && name == IN_WORK))
+                            .any(|(_, p)| p.value.refs().contains(&x))
                     })
-                    .collect();
+                })
+                .collect();
             if !users.is_empty() {
                 return Err(DocError::HasDependents {
                     node: x,
@@ -215,6 +225,8 @@ impl Transaction<'_> {
                 });
             }
         }
+        self.doc.refuse_removal_of_referenced(&doomed, &order)?;
+        self.retarget_in_work(&doomed)?;
         // Children before parents, later siblings before earlier ones.
         for &x in order.iter().rev() {
             self.run(Change::Delete { id: x })?;
@@ -231,7 +243,7 @@ impl Transaction<'_> {
         if self.doc.get(id)?.name == name {
             return Ok(());
         }
-        self.run(Change::Rename { id, name })
+        self.keeping_names(None, |tx| tx.run(Change::Rename { id, name }))
     }
 
     /// Moves a node to position `index` among its siblings (clamped).
@@ -263,7 +275,10 @@ impl Transaction<'_> {
         if same && target.children.get(index) == Some(&id) {
             return Ok(());
         }
-        self.run(Change::Move { id, parent, index })
+        if !same {
+            self.retarget_in_work(&HashSet::from([id]))?;
+        }
+        self.keeping_names(None, |tx| tx.run(Change::Move { id, parent, index }))
     }
 
     /// Adds or replaces a parameter.
@@ -284,12 +299,18 @@ impl Transaction<'_> {
             return Ok(());
         }
         let index = node.params.len();
-        self.run(Change::SetParam {
+        let renames = name.starts_with(MEMBER_NAME_PREFIX);
+        let change = Change::SetParam {
             id,
             name,
             param: Some(param),
             index,
-        })
+        };
+        if renames {
+            self.keeping_names(None, |tx| tx.run(change))
+        } else {
+            self.run(change)
+        }
     }
 
     /// Removes a parameter.
@@ -303,12 +324,20 @@ impl Transaction<'_> {
                 name: name.to_owned(),
             });
         }
-        self.run(Change::SetParam {
+        let change = Change::SetParam {
             id,
             name: name.to_owned(),
             param: None,
             index: 0,
-        })
+        };
+        if name.starts_with(MEMBER_NAME_PREFIX) {
+            return self.keeping_names(None, |tx| tx.run(change));
+        }
+        // A driven sketch dimension stays nameable without its parameter.
+        if !name.starts_with(MEMBER_PREFIX) {
+            self.doc.refuse_removal_of_param(id, name)?;
+        }
+        self.run(change)
     }
 
     /// Shows or hides a node.
@@ -366,120 +395,5 @@ impl Transaction<'_> {
             return Ok(());
         }
         self.run(Change::DocTolerance(tolerance))
-    }
-}
-
-impl Document {
-    /// Runs `f` as one undoable step called `name`.
-    ///
-    /// A transaction that changes nothing is not recorded.
-    ///
-    /// # Errors
-    /// Whatever `f` returns; the document is then as it was before.
-    pub fn transact<T>(
-        &mut self,
-        name: impl Into<String>,
-        f: impl FnOnce(&mut Transaction<'_>) -> Result<T>,
-    ) -> Result<T> {
-        self.cache_log = Some(Vec::new());
-        let mut tx = Transaction {
-            doc: self,
-            inverses: Vec::new(),
-        };
-        let result = f(&mut tx);
-        let inverses = std::mem::take(&mut tx.inverses);
-        match &result {
-            Ok(_) if !inverses.is_empty() => {
-                self.history.redo.clear();
-                self.history.push_undo(Entry {
-                    name: name.into(),
-                    inverses,
-                });
-                self.revision += 1;
-            }
-            Ok(_) => {}
-            Err(_) => {
-                self.revert(inverses);
-                self.restore_cache(0);
-            }
-        }
-        self.cache_log = None;
-        result
-    }
-
-    /// Applies inverses newest first and returns their inverses in turn.
-    fn revert(&mut self, inverses: Vec<Change>) -> Vec<Change> {
-        let mut edges = NewEdges::new();
-        inverses
-            .into_iter()
-            .rev()
-            .map(|c| {
-                edges.clear();
-                self.apply(c, &mut edges)
-            })
-            .collect()
-    }
-
-    /// Undoes the latest step and returns its name.
-    pub fn undo(&mut self) -> Option<String> {
-        let entry = self.history.undo.pop_back()?;
-        let inverses = self.revert(entry.inverses);
-        self.history.redo.push(Entry {
-            name: entry.name.clone(),
-            inverses,
-        });
-        self.revision += 1;
-        Some(entry.name)
-    }
-
-    /// Redoes the latest undone step and returns its name.
-    pub fn redo(&mut self) -> Option<String> {
-        let entry = self.history.redo.pop()?;
-        let inverses = self.revert(entry.inverses);
-        self.history.push_undo(Entry {
-            name: entry.name.clone(),
-            inverses,
-        });
-        self.revision += 1;
-        Some(entry.name)
-    }
-
-    /// Names of the steps that can be undone, most recent first.
-    pub fn undo_stack_names(&self) -> Vec<&str> {
-        self.history
-            .undo
-            .iter()
-            .rev()
-            .map(|e| e.name.as_str())
-            .collect()
-    }
-
-    /// Names of the steps that can be redone, next one first.
-    pub fn redo_stack_names(&self) -> Vec<&str> {
-        self.history
-            .redo
-            .iter()
-            .rev()
-            .map(|e| e.name.as_str())
-            .collect()
-    }
-
-    /// Maximum number of undo steps kept.
-    pub fn undo_depth(&self) -> usize {
-        self.history.depth
-    }
-
-    /// Sets the undo depth limit; the oldest steps beyond it are dropped.
-    /// Zero disables undo.
-    pub fn set_undo_depth(&mut self, depth: usize) {
-        self.history.depth = depth;
-        while self.history.undo.len() > depth {
-            self.history.undo.pop_front();
-        }
-    }
-
-    /// Forgets all undo and redo steps.
-    pub fn clear_history(&mut self) {
-        self.history.clear();
     }
 }

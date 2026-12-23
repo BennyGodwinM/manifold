@@ -1,32 +1,45 @@
 //! Dependency index: inputs of each node and the reverse direction.
 
 use crate::node::{Node, NodeId};
+use crate::sequence::Rules;
 use smallvec::SmallVec;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
 
 /// Inputs of one node.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Deps {
-    /// Unique ids: order predecessor first, then references in parameter order.
+    /// Unique ids: order predecessor first, then the result feature, then
+    /// references in parameter order.
     pub list: SmallVec<[NodeId; 2]>,
     /// Preceding order-dependent sibling.
     pub previous: Option<NodeId>,
+    /// Result feature of a sequence container.
+    pub result: Option<NodeId>,
 }
 
 impl Deps {
-    /// Collects the inputs of a node.
-    pub fn of(node: &Node, previous: Option<NodeId>) -> Self {
-        let mut list: SmallVec<[NodeId; 2]> = previous.into_iter().collect();
+    /// Collects the inputs of a node; the parameter `skip` is not an input.
+    pub fn of(
+        node: &Node,
+        previous: Option<NodeId>,
+        result: Option<NodeId>,
+        skip: Option<&str>,
+    ) -> Self {
+        let mut list: SmallVec<[NodeId; 2]> = previous.into_iter().chain(result).collect();
         let mut seen: HashSet<NodeId> = list.iter().copied().collect();
-        for (_, param) in node.params.iter() {
+        for (_, param) in node.params.iter().filter(|p| Some(p.0) != skip) {
             for &id in param.value.refs() {
                 if seen.insert(id) {
                     list.push(id);
                 }
             }
         }
-        Self { list, previous }
+        Self {
+            list,
+            previous,
+            result,
+        }
     }
 }
 
@@ -142,18 +155,16 @@ impl Graph {
     }
 
     /// Builds the whole index from a node table.
-    pub fn build(nodes: &BTreeMap<NodeId, Node>, ordered: &BTreeSet<String>) -> Self {
+    pub(crate) fn build(rules: Rules<'_>) -> Self {
         let mut graph = Graph::default();
-        for node in nodes.values() {
+        for node in rules.nodes.values() {
             if node.parent.is_none() {
-                graph.link(node.id, Deps::of(node, None));
+                graph.link(node.id, rules.deps(node, None));
             }
-            let mut previous = None;
-            for child in node.children.iter().filter_map(|c| nodes.get(c)) {
-                let is_ordered = ordered.contains(&child.kind);
-                graph.link(child.id, Deps::of(child, previous.filter(|_| is_ordered)));
-                if is_ordered && !child.is_suppressed() {
-                    previous = Some(child.id);
+            for (index, child) in node.children.iter().enumerate() {
+                if let Some(child) = rules.nodes.get(child) {
+                    let previous = rules.previous(node.id, index, &child.kind);
+                    graph.link(child.id, rules.deps(child, previous));
                 }
             }
         }

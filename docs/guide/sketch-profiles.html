@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Profiles and sketch operations - Manifold</title>
+<meta name="description" content="How closed profiles and holes are found, what makes a profile invalid, and how trim, corner, chamfer, offset, mirror and copy work." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html" aria-current="page">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Profiles and sketch operations</h1>
+<p class="lead">A profile is a closed outline, with any holes inside it, that a feature can turn into a solid. The sketch operations help you make one without placing every point yourself.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>In short</h2>
+<p>Manifold joins curve ends that meet, keeps the closed loops, and works out which loops are holes by how deeply they are nested. Anything that does not close, branches or crosses is reported instead of guessed at.</p>
+
+<h2>Finding loops</h2>
+<ul>
+<li>Only curves that are not construction geometry take part. Points are ignored.</li>
+<li>Curve ends within the model tolerance share a node. A circle, ellipse or closed spline is a loop by itself.</li>
+<li>A connected piece in which every node joins exactly two ends is a loop. A node with more than two is a <strong>branch</strong>; a loose end is an <strong>open chain</strong>.</li>
+<li>Curves are tested against each other (see <a href="intersections.html">Intersections</a>). Contacts at shared joints are expected; crossings, touches and overlaps elsewhere make the loop invalid. Splines are also checked against themselves.</li>
+</ul>
+<p>Each loop's signed area comes from Green's theorem,</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>A</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>∮</mo><mo>(</mo><mi>x</mi><mspace width="0.2em" /><mi>d</mi><mi>y</mi><mo>−</mo><mi>y</mi><mspace width="0.2em" /><mi>d</mi><mi>x</mi><mo>)</mo></mrow></math>
+<p>evaluated with 12-point Gauss quadrature. A loop at even nesting depth is an outer boundary (turned anticlockwise); at odd depth it is a hole (clockwise) of the smallest loop around it. A loop inside a hole starts a new profile. You never set the direction yourself.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" role="img" aria-label="Nested loops: the outer rectangle at depth 0 is material, a circle inside it at depth 1 is a hole, and a small circle inside the hole at depth 2 is a new profile.">
+<rect class="fill" x="40" y="20" width="300" height="160" /><circle class="line" cx="190" cy="100" r="62" style="fill: var(--panel)" /><circle class="fill" cx="190" cy="100" r="22" />
+<text x="48" y="38">depth 0: outer</text><path class="faint" d="M232 60 L380 45" /><text x="384" y="50">depth 1: hole</text><path class="faint" d="M205 100 L380 100" /><text x="384" y="105">depth 2: a second profile</text><text x="384" y="150">invalid: branch, open end,</text><text x="384" y="168">crossing, touch or overlap</text>
+</svg>
+</figure>
+
+<h2>Sketch operations</h2>
+<p>Every operation is all or nothing. It edits a copy, removes constraints that no longer fit or that held before and do not afterwards, and solves; if the solve gets worse the operation fails and nothing changes. Reference geometry cannot be edited. The argument names are in the <a href="scripting.html">scripting reference</a>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Operation</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>trim</code></td><td>removes the part containing the picked point, up to the nearest crossings on each side (the whole curve if there are none). New ends are tied to the cutting curves; a trimmed circle becomes an arc; the two pieces of a line are kept collinear, of a circle or arc kept equal in radius</td></tr>
+<tr><td><code>extend</code></td><td>lengthens a line or arc at one end to the next curve ahead and ties it there</td></tr>
+<tr><td><code>break</code>, <code>break_piece</code></td><td>splits a curve at a point, or where others cross it on both sides of the pick, keeping the pieces</td></tr>
+<tr><td><code>trim_corner</code></td><td>trims or extends two lines or arcs until they meet, keeping the picked sides</td></tr>
+<tr><td><code>fillet</code></td><td>rounds a corner between two lines or arcs with a tangent arc and a radius dimension. The old corner stays as a construction point, so dimensions to it survive</td></tr>
+<tr><td><code>chamfer</code></td><td>cuts a corner with a line set back by d1 and d2 along the two curves, with two distance dimensions</td></tr>
+<tr><td><code>offset</code></td><td>a parallel copy of a connected chain or closed loop of lines and arcs, or of one circle. <code>left</code> or <code>right</code> as seen walking along the first entity, <code>inward</code> or <code>outward</code> for closed chains; corners <code>extend</code> (default) or <code>arc</code></td></tr>
+<tr><td><code>mirror</code></td><td>a mirrored copy about a line; points on the axis are shared. With <code>keep_symmetry</code> the copies are held by symmetric constraints</td></tr>
+<tr><td><code>translate_copy</code>, <code>rotate_copy</code>, <code>scale_copy</code></td><td>copies (<code>rotate_copy</code> makes <code>count</code> copies at 1×, 2×, … the angle). Constraints that still make sense are copied, and dimensions are scaled by a scale copy</td></tr>
+<tr><td><code>translate</code>, <code>rotate</code>, <code>scale</code>, <code>mirror_move</code></td><td>move existing geometry (shared points move with it)</td></tr>
+<tr><td><code>close_arc</code>, <code>complement_arc</code></td><td>make an arc a full circle, or swap it for the other part of the circle</td></tr>
+</tbody></table></div>
+
+<h2>Worked example: a plate, step by step</h2>
+<p>A 40 × 30 rectangle (points 0 to 3, lines 4 to 7) with a circle of radius 5 (centre point 8, circle 9), then a fillet and a chamfer:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Profiles"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[40,0]},{"op":"add_point","at":[40,30]},{"op":"add_point","at":[0,30]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"add_point","at":[15,15]},{"op":"add_circle","center":8,"radius":5}]}}
+{"id":"sketch.measure","args":{"node":6}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"fillet","a":4,"b":5,"radius":8}]}}
+{"id":"sketch.measure","args":{"node":6}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"chamfer","a":6,"b":7,"d1":6,"d2":6}]}}
+{"id":"sketch.measure","args":{"node":6}}</code></pre>
+<p><code>sketch.measure</code> reports one profile with one hole each time, and these areas (mm²):</p>
+<div class="scroll"><table>
+<thead><tr><th>Stage</th><th>Reported area</th><th>By hand</th></tr></thead>
+<tbody>
+<tr><td>plate with hole</td><td>1121.460</td><td>1200 − 25π</td></tr>
+<tr><td>after the fillet</td><td>1107.726</td><td>less 8²(1 − π/4) = 13.735</td></tr>
+<tr><td>after the chamfer</td><td>1089.726</td><td>less 6 × 6 / 2 = 18</td></tr>
+</tbody></table></div>
+<p>Offsetting a 30 × 20 rectangle by 3 gives 264 mm² of material between the two loops inward (600 − 24 × 14), and 328.274 mm² outward with <code>"join":"arc"</code> (two bands of 3 along the sides, plus four quarter circles that add to 9π). A bow-tie drawn with four lines gives no profile, only the crossing point (10, 5).</p>
+
+<h2>Check yourself</h2>
+<p>The same 30 × 20 rectangle is offset outward by 3 with the default <code>extend</code> corners. What area lies between the two loops?</p>
+<details><summary>Answer</summary><p>The outer loop is 36 × 26 = 936 mm², so 936 − 600 = 336 mm². (This one is by hand.) The arc join gave 328.274 because it rounds the four corners.</p></details>
+
+<h2>Limits</h2>
+<ul>
+<li><code>offset</code> does not handle ellipses or splines, and does not remove self-intersections of an offset open chain.</li>
+<li>A fillet or chamfer that does not fit fails with a message such as "no fillet of this radius fits" or "the chamfer is longer than the curve".</li>
+<li>If an intersection cannot be decided, the profile is reported as undecided rather than accepted.</li>
+<li>Copy operations make at most 1000 copies.</li>
+</ul>
+<p>See also: <a href="sweeps.html">extrude and revolve</a>, <a href="intersections.html">intersections</a>.</p>
+<p class="source">Source: <code>crates/mf-sketch/src/profile</code>, <code>crates/mf-sketch/src/ops</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

@@ -1,5 +1,6 @@
 //! The validity checker.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use mf_geom::{Curve2, ParamCurve, ParamSurface, Surface};
@@ -58,6 +59,8 @@ pub enum DefectKind {
     LoopSelfIntersection,
     /// The faces round a vertex of a solid do not form a single fan.
     NonManifoldVertex,
+    /// Two faces have the same name.
+    DuplicateName,
 }
 
 /// One broken rule.
@@ -244,6 +247,22 @@ impl Checker<'_> {
         }
     }
 
+    fn names(&mut self) {
+        let mut seen = BTreeSet::new();
+        for (i, f) in self.body.data.faces.iter().enumerate() {
+            if let Some(n) = f.name
+                && !seen.insert(n)
+            {
+                let at = Entity::Face(FaceId::from_index(i));
+                self.add(
+                    at,
+                    DefectKind::DuplicateName,
+                    format!("name {n:?} is taken"),
+                );
+            }
+        }
+    }
+
     fn vertices(&mut self) {
         for (v, fans) in split_vertices(self.body) {
             self.add(
@@ -419,8 +438,10 @@ impl Checker<'_> {
 
     fn orientation(&mut self) {
         let body = self.body;
-        let boxes: Vec<(ShellId, Aabb3)> =
-            body.shell_ids().map(|s| (s, shell_box(body, s))).collect();
+        let boxes: Vec<(ShellId, Aabb3)> = body
+            .shell_ids()
+            .map(|s| (s, body.shell_bounding_box(s)))
+            .collect();
         for &(s, b) in &boxes {
             let at = Entity::Shell(s);
             let void = body.data.shells[s.index()].void;
@@ -452,7 +473,7 @@ impl Checker<'_> {
 /// [`shell_volume`], with flat straight-sided faces done in closed form: only
 /// the sign matters here, and quadrature would dominate the whole check.
 fn signed_volume(body: &Body, shell: ShellId) -> Result<f64, TopoError> {
-    let b = body.bounding_box();
+    let b = body.shell_bounding_box(shell);
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
     let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
@@ -506,26 +527,6 @@ fn flat_flux(body: &Body, id: FaceId, centre: DVec3) -> Option<f64> {
     Some(sense * height * twice / 6.0)
 }
 
-fn shell_box(body: &Body, s: ShellId) -> Aabb3 {
-    let mut b = Aabb3::EMPTY;
-    for &f in body.faces_of_shell(s) {
-        for e in body.edges_of_face(f) {
-            let e = &body.data.edges[e.index()];
-            if let Ok(eb) = e.curve.bounding_box(e.range) {
-                b = b.union(&eb);
-            }
-        }
-        let surface = &body.data.faces[f.index()].surface;
-        if !matches!(surface, Surface::Plane(_))
-            && let Some((u, v)) = body.face_param_bounds(f)
-            && let Ok(fb) = surface.bounding_box(u, v)
-        {
-            b = b.union(&fb);
-        }
-    }
-    b
-}
-
 /// How far (in length) a parameter pair lies outside the non-periodic domain.
 fn domain_excess(surface: &Surface, uv: DVec2) -> f64 {
     let (u, v) = surface.domain();
@@ -559,6 +560,7 @@ impl Body {
         }
         c.edges();
         c.mates();
+        c.names();
         for f in self.face_ids() {
             c.face(f);
         }

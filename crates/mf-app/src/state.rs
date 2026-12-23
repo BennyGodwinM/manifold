@@ -47,6 +47,10 @@ pub struct AppState {
     pub sections: HashMap<String, String>,
     pub prompt: String,
     pub panel: Option<FeaturePanel>,
+    /// The sketch being edited in the Sketcher workbench.
+    pub sketch: Option<Box<crate::sketcher::Sketcher>>,
+    /// The Sketch command is waiting for a plane or planar face.
+    pub sketch_pick: bool,
     /// Node whose properties are shown.
     pub properties: Option<crate::layout::properties::Properties>,
     pub confirm: Option<Confirm>,
@@ -118,6 +122,8 @@ impl AppState {
                 .collect(),
             prompt: tr("ui.prompt.idle"),
             panel: None,
+            sketch: None,
+            sketch_pick: false,
             properties: None,
             confirm: None,
             recovery: Vec::new(),
@@ -172,6 +178,7 @@ impl AppState {
                 self.workbench = bench.to_owned();
             }
         }
+        crate::sketcher::sync(self);
         self.scene.sync(&mut self.session);
         self.tree.sync(&mut self.session, self.epoch);
     }

@@ -56,11 +56,21 @@ pub const PRIMITIVES: [(&str, &str); 6] = [
     ("prim.prism", "Prism.1"),
 ];
 
-/// A new part with one of each primitive.
+/// Parameters placing a primitive in the `i`th place of a row along x.
+pub fn apart(i: usize) -> Value {
+    json!({ "placement": at(SPACING * i as f64, 0.0, 0.0) })
+}
+
+/// Distance along x between the primitives of [`all_primitives`]; more than any
+/// of them is wide, so that each stays a lump of its own.
+pub const SPACING: f64 = 40.0;
+
+/// A new part with one of each primitive, side by side: the block at the
+/// origin, the others at steps of [`SPACING`] along x.
 pub fn all_primitives(s: &mut Session) {
     run(s, "doc.new_part", json!({ "name": "All" }));
-    for (kind, _) in PRIMITIVES {
-        let r = insert(s, kind, json!({}));
+    for (i, (kind, _)) in PRIMITIVES.into_iter().enumerate() {
+        let r = insert(s, kind, apart(i));
         assert!(r.errors.is_empty(), "{:?}", r.errors);
     }
 }

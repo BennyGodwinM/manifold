@@ -23,8 +23,10 @@ use mf_doc::NodeId;
 use mf_render::{Bounds, Camera, FrameStats, RenderSettings};
 
 use crate::layout::Ctx;
+use crate::sketcher::Projector;
 use crate::strings::tr;
 use gpu::Gpu;
+use mf_math::Frame;
 use nav::{Button, NavSettings, Navigator, PivotRule};
 use source::SceneSource;
 use sync::SceneSync;
@@ -228,6 +230,14 @@ impl View3d {
         );
     }
 
+    /// The node of the solid under `pos`; reference planes are not solids.
+    fn picked_solid(&self, at: PixelRect, pos: Pos2, cx: &Ctx) -> Option<NodeId> {
+        let pick = self.gpu.as_ref()?.pick(at.pixel(pos))?;
+        (pick & crate::doc::planes::PICK_BIT == 0)
+            .then(|| cx.state.scene.node_of(pick))
+            .flatten()
+    }
+
     /// Find the part under the cursor.
     fn hover(&mut self, ui: &Ui, over: bool, at: PixelRect, enabled: bool) {
         let idle = self.nav.mode() == nav::Mode::Idle && !ui.input(|i| i.pointer.any_down());
@@ -318,9 +328,11 @@ impl ViewportHost for View3d {
         let over = response.contains_pointer();
 
         self.sync.update(&cx.state.scene);
+        let sketching = cx.state.sketch.is_some();
         cx.state.view.size = at.extent();
         let now = ui.input(|i| i.time);
-        let covered = f64::from(cx.state.view.covered * ui.ctx().pixels_per_point());
+        cx.state.view.pixels_per_point = ui.ctx().pixels_per_point();
+        let covered = f64::from(cx.state.view.covered * cx.state.view.pixels_per_point);
         // Frame the reference planes too.
         let framed = self
             .sync
@@ -333,11 +345,31 @@ impl ViewportHost for View3d {
         self.navigate(ui, over, at, &navigation, cx);
         let camera = cx.state.view.camera;
         self.draw(&render, &camera);
-        self.hover(ui, over, at, hover);
+        self.hover(ui, over, at, hover && !sketching);
         self.highlight(cx);
         self.draw(&render, &camera);
 
-        if response.clicked_by(PointerButton::Primary)
+        // The sketch is drawn and worked on over the picture.
+        let projector = cx
+            .state
+            .sketch
+            .as_ref()
+            .map(|k| Projector::new(cx.state.view.camera, k.frame, at.rect));
+        if let Some(projector) = &projector {
+            let taken = self.chorded || self.nav.mode() != nav::Mode::Idle;
+            crate::sketcher::pointer(ui, cx, &response, projector, taken);
+        }
+        if cx.state.sketch_pick
+            && response.clicked_by(PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+            && let Some(node) = self.picked_solid(at, pos, cx)
+        {
+            let ray = Projector::new(cx.state.view.camera, Frame::world(), at.rect).ray(pos);
+            if let Err(e) = crate::sketcher::pick_face(cx.state, node, ray) {
+                cx.state.notify_error(e);
+            }
+        } else if !sketching
+            && response.clicked_by(PointerButton::Primary)
             && !self.chorded
             && let Some(pos) = response.interact_pointer_pos()
             && let Some(gpu) = &self.gpu
@@ -363,6 +395,9 @@ impl ViewportHost for View3d {
                     look.c.text_dim,
                 );
             }
+        }
+        if let Some(projector) = &projector {
+            crate::sketcher::paint(&painter, cx, projector);
         }
         self.triad(ui, cx, rect);
         if overlay && let Some(gpu) = &self.gpu {

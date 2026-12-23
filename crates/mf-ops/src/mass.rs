@@ -5,9 +5,9 @@
 //! surfaces.
 
 use mf_geom::{ParamCurve, SurfaceDerivs};
-use mf_math::{DMat3, DVec3, Tol};
+use mf_math::{Aabb3, DMat3, DVec3, Tol};
 use mf_topo::integrate::integrate_face;
-use mf_topo::{Body, BodyKind, EdgeId, Entity, FaceId, TopoError};
+use mf_topo::{Body, BodyKind, EdgeId, Entity, FaceId, ShellId, TopoError};
 
 use crate::error::OpsError;
 
@@ -48,9 +48,9 @@ fn accuracy_ok(operation: &'static str, accuracy: f64) -> Result<(), OpsError> {
     }
 }
 
-/// Centre and size used to keep the integrals well conditioned.
-fn reference(body: &Body) -> (DVec3, f64, f64) {
-    let b = body.bounding_box();
+/// Centre, size and rounding noise used to keep the integrals over a box well
+/// conditioned.
+fn reference(b: Aabb3) -> (DVec3, f64, f64) {
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
     let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
@@ -65,7 +65,8 @@ fn area_element(d: &SurfaceDerivs) -> [f64; 1] {
 pub fn face_area(body: &Body, face: FaceId, accuracy: f64) -> Result<f64, OpsError> {
     const OP: &str = "face_area";
     accuracy_ok(OP, accuracy)?;
-    let (_, size, noise) = reference(body);
+    let shell = body.face(face).map_or(ShellId(0), |f| f.shell);
+    let (_, size, noise) = reference(body.shell_bounding_box(shell));
     integrate_face(
         body,
         face,
@@ -92,25 +93,22 @@ pub fn edge_length(body: &Body, edge: EdgeId, tol: &Tol) -> Result<f64, OpsError
         })
 }
 
-/// Volume, area, centroid and inertia of a solid body, each to about the
-/// relative `accuracy` (limited by rounding when the body is far from the
-/// origin compared with its size).
-pub fn mass_properties(body: &Body, accuracy: f64) -> Result<MassProps, OpsError> {
+/// Integrals over one shell about its own reference point.
+struct ShellMoments {
+    centre: DVec3,
+    /// Signed volume, first moments, then second moments xx yy zz xy yz zx.
+    moments: [f64; 10],
+    area: f64,
+}
+
+fn shell_moments(body: &Body, shell: ShellId, accuracy: f64) -> Result<ShellMoments, OpsError> {
     const OP: &str = "mass_properties";
-    accuracy_ok(OP, accuracy)?;
-    if body.kind() != BodyKind::Solid {
-        return Err(OpsError::InvalidInput {
-            operation: OP,
-            reason: "a sheet body encloses no volume".into(),
-        });
-    }
-    let (r, size, noise) = reference(body);
+    let (r, size, noise) = reference(body.shell_bounding_box(shell));
     let acc = accuracy.max(noise);
     let (l2, l3) = (size * size, size * size * size);
     let (l4, l5) = (l3 * size, l3 * l2);
-    // volume, first moments, second moments xx yy zz xy yz zx
     let scale = [l3, l4, l4, l4, l5, l5, l5, l5, l5, l5];
-    let moments = |d: &SurfaceDerivs| {
+    let integrand = |d: &SurfaceDerivs| {
         let p = d.p - r;
         let n = d.du.cross(d.dv);
         let q = p * p;
@@ -128,10 +126,13 @@ pub fn mass_properties(body: &Body, accuracy: f64) -> Result<MassProps, OpsError
             (q.z * p.x * n.z + p.z * q.x * n.x) / 4.0,
         ]
     };
-    let mut sum = [0.0; 10];
-    let mut area = 0.0;
-    for face in body.face_ids() {
-        let flux = integrate_face(body, face, acc, scale, &moments).map_err(topo(OP))?;
+    let mut out = ShellMoments {
+        centre: r,
+        moments: [0.0; 10],
+        area: 0.0,
+    };
+    for &face in body.faces_of_shell(shell) {
+        let flux = integrate_face(body, face, acc, scale, &integrand).map_err(topo(OP))?;
         // The face normal is opposite to du x dv on a reversed face.
         let sign = if body.face(face).is_some_and(|f| f.reversed) {
             -1.0
@@ -139,10 +140,43 @@ pub fn mass_properties(body: &Body, accuracy: f64) -> Result<MassProps, OpsError
             1.0
         };
         for i in 0..10 {
-            sum[i] += sign * flux[i];
+            out.moments[i] += sign * flux[i];
         }
         let [a] = integrate_face(body, face, acc, [l2], &area_element).map_err(topo(OP))?;
-        area += a;
+        out.area += a;
+    }
+    Ok(out)
+}
+
+/// Volume, area, centroid and inertia of a solid body, each to about the
+/// relative `accuracy` (limited by rounding when the body is far from the
+/// origin compared with its size).
+pub fn mass_properties(body: &Body, accuracy: f64) -> Result<MassProps, OpsError> {
+    const OP: &str = "mass_properties";
+    accuracy_ok(OP, accuracy)?;
+    if body.kind() != BodyKind::Solid {
+        return Err(OpsError::InvalidInput {
+            operation: OP,
+            reason: "a sheet body encloses no volume".into(),
+        });
+    }
+    let r = body.bounding_box().center();
+    let mut sum = [0.0; 10];
+    let mut area = 0.0;
+    // Shell by shell, each about its own centre, so that lumps far apart do
+    // not loosen each other's accuracy.
+    for shell in body.shell_ids() {
+        let part = shell_moments(body, shell, accuracy)?;
+        let (d, m) = (part.centre - r, part.moments);
+        let v = m[0];
+        sum[0] += v;
+        for i in 0..3 {
+            let j = (i + 1) % 3;
+            sum[1 + i] += m[1 + i] + v * d[i];
+            sum[4 + i] += m[4 + i] + 2.0 * d[i] * m[1 + i] + v * d[i] * d[i];
+            sum[7 + i] += m[7 + i] + d[i] * m[1 + j] + d[j] * m[1 + i] + v * d[i] * d[j];
+        }
+        area += part.area;
     }
     let volume = sum[0];
     if !(volume > 0.0 && volume.is_finite()) {

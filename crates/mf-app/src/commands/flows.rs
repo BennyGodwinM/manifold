@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use mf_cmd::Args;
-use mf_doc::{NodeId, Value as DocValue};
-use mf_feat::kinds;
+use mf_doc::NodeId;
 use mf_session::{DocId, Report};
 use serde_json::{Value, json};
 
@@ -36,6 +35,7 @@ pub fn session(s: &mut AppState, id: &str, args: &Args) -> Result<(), String> {
         "doc.close" => close(s, args),
         "doc.recover" => recover(s, args),
         "edit.undo" | "edit.redo" => history(s, id, args),
+        "feature.delete" if !has("node") && s.sketch.is_some() => crate::sketcher::delete_chosen(s),
         "feature.delete" if !has("node") => delete_selected(s),
         "feature.rename" if !has("node") => {
             let node = selected(s)?;
@@ -43,6 +43,11 @@ pub fn session(s: &mut AppState, id: &str, args: &Args) -> Result<(), String> {
             Ok(())
         }
         "feature.suppress" if !has("node") => toggle_selected(s, id),
+        "part.define_in_work" if !has("node") => {
+            let node = selected(s)?;
+            run(s, id, &one("node", node.0)).map(drop)
+        }
+        "feature.reorder" if args.is_empty() => Err(tr("ui.error.choose_move")),
         "node.set_visible" if !has("node") => toggle_selected(s, id),
         "feature.set_param" | "feature.set_params" if args.is_empty() => {
             let node = selected(s)?;
@@ -230,12 +235,9 @@ fn doomed(s: &AppState) -> (Vec<NodeId>, bool) {
         for user in doc.dependents_of(id) {
             let refers = doc.node(user).is_some_and(|u| {
                 u.params.iter().any(|(name, p)| {
-                    name != kinds::MEMBERS
-                        && match &p.value {
-                            DocValue::Ref(r) => *r == id,
-                            DocValue::RefList(list) => list.contains(&id),
-                            _ => false,
-                        }
+                    // A body's in-work object is moved on, not a use.
+                    !(name == mf_doc::IN_WORK && doc.is_sequence(user))
+                        && p.value.refs().contains(&id)
                 })
             });
             if refers {

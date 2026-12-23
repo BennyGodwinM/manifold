@@ -7,44 +7,75 @@ use common::*;
 use serde_json::json;
 
 #[test]
-fn one_parameter_change_touches_one_feature_and_its_body() {
+fn one_parameter_change_touches_the_features_from_there_on() {
     let mut s = session();
     all_primitives(&mut s);
     let first = s.scene().unwrap();
     let evaluations = s.features().evaluation_count();
     let meshed = s.active().unwrap().shapes().tessellations();
+    let last = node(&s, "Prism.1");
+    run(
+        &mut s,
+        "feature.set_param",
+        json!({"node": last, "name": "height", "value": 12}),
+    );
+    // The last feature and the body; the features before it are kept.
+    assert_eq!(s.features().evaluation_count() - evaluations, 2);
+    assert_eq!(s.active().unwrap().shapes().tessellations() - meshed, 1);
+    let delta = s.scene_delta(first.revision).unwrap();
+    assert!(!delta.full);
+    assert_eq!(delta.changed.len(), 1);
+    assert_eq!(delta.changed[0].node, last);
+    assert_eq!(delta.added_shapes.len(), 1);
+    assert_eq!(delta.removed_shapes.len(), 1);
+    assert!(delta.added.is_empty() && delta.removed.is_empty());
+    assert!(delta.added_shapes.contains_key(&delta.changed[0].shape));
+    assert!(s.scene_delta(delta.revision).unwrap().is_empty());
+
+    // Editing the first feature rebuilds everything built on it, yet only
+    // its own faces look different.
+    let evaluations = s.features().evaluation_count();
     let block = node(&s, "Block.1");
     run(
         &mut s,
         "feature.set_param",
         json!({"node": block, "name": "dx", "value": 12}),
     );
-    assert_eq!(s.features().evaluation_count() - evaluations, 2);
-    assert_eq!(s.active().unwrap().shapes().tessellations() - meshed, 1);
-    let delta = s.scene_delta(first.revision).unwrap();
-    assert!(!delta.full);
-    assert_eq!(delta.changed.len(), 1);
-    assert_eq!(delta.changed[0].node, block);
-    assert_eq!(delta.added_shapes.len(), 1);
-    assert_eq!(delta.removed_shapes.len(), 1);
-    assert!(delta.added.is_empty() && delta.removed.is_empty());
-    assert!(delta.added_shapes.contains_key(&delta.changed[0].shape));
-    assert!(s.scene_delta(delta.revision).unwrap().is_empty());
+    assert_eq!(s.features().evaluation_count() - evaluations, 7);
+    let next = s.scene_delta(delta.revision).unwrap();
+    assert_eq!(next.changed.len(), 1);
+    assert_eq!(next.changed[0].node, block);
 }
 
 #[test]
 fn identical_primitives_share_a_shape() {
     let mut s = session();
     run(&mut s, "doc.new_part", json!({}));
+    // Features of one body at the same place would fuse into one solid, so the
+    // identical spheres are in bodies of their own.
     insert(&mut s, "prim.sphere", json!({}));
-    insert(&mut s, "prim.sphere", json!({}));
-    insert(&mut s, "prim.sphere", json!({"radius": 9}));
+    let root = s.active().unwrap().document().root();
+    for radius in [5, 9] {
+        let body = run(
+            &mut s,
+            "feature.insert",
+            json!({"kind": "part.body", "parent": root}),
+        )
+        .node
+        .unwrap();
+        run(
+            &mut s,
+            "feature.insert",
+            json!({"kind": "prim.sphere", "parent": body, "params": {"radius": radius}}),
+        );
+    }
     let scene = s.scene().unwrap();
     assert_eq!(scene.instances.len(), 3);
     assert_eq!(scene.shapes.len(), 2);
     assert_eq!(scene.instances[0].shape, scene.instances[1].shape);
     assert_ne!(scene.instances[0].pick_id, scene.instances[1].pick_id);
-    assert_eq!(s.active().unwrap().shapes().tessellations(), 2);
+    // The body is meshed once after each of the three inserts.
+    assert_eq!(s.active().unwrap().shapes().tessellations(), 3);
 }
 
 #[test]
@@ -65,16 +96,17 @@ fn deltas_accumulate_across_commands() {
     run(&mut s, "doc.new_part", json!({}));
     insert(&mut s, "prim.block", json!({}));
     let start = s.scene().unwrap();
-    let added = insert(&mut s, "prim.sphere", json!({})).node.unwrap();
+    let added = insert(&mut s, "prim.sphere", apart(1)).node.unwrap();
     s.scene().unwrap();
+    let delta = s.scene_delta(start.revision).unwrap();
+    assert_eq!((delta.added.len(), delta.changed.len()), (1, 0));
     run(
         &mut s,
         "node.set_visible",
         json!({"node": added, "visible": false}),
     );
-    let delta = s.scene_delta(start.revision).unwrap();
-    assert_eq!((delta.added.len(), delta.changed.len()), (1, 0));
-    assert!(!delta.added[0].visible);
+    // A hidden feature of a body has no item at all.
+    assert!(s.scene_delta(start.revision).unwrap().is_empty());
     run(&mut s, "feature.delete", json!({"node": added}));
     let delta = s.scene_delta(start.revision).unwrap();
     assert!(

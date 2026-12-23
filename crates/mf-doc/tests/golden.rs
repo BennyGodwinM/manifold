@@ -141,3 +141,75 @@ fn expected_points() -> Document {
 fn v2_part_points() {
     check("v2_part_points.mfd", &expected_points());
 }
+
+/// Schema 3: a body as an ordered feature list with an in-work object.
+fn expected_v3_part() -> Document {
+    let mut d = Document::new(DocKind::Part, "golden sequence");
+    d.mark_sequence("part.body", ["pad", "part.body"]).unwrap();
+    let root = d.root();
+    d.transact("build", |tx| {
+        let body = tx.add(root, NodeSpec::new("part.body", "PartBody"))?;
+        let first = tx.add(body, NodeSpec::new("pad", "Pad.1"))?;
+        let second = tx.add(body, NodeSpec::new("pad", "Pad.2"))?;
+        let third = tx.add(
+            body,
+            NodeSpec::new("pad", "Pad.3").with_param("support", Value::Ref(first)),
+        )?;
+        tx.add(body, NodeSpec::new("pad", "Pad.4"))?;
+        tx.set_suppressed(second, true)?;
+        tx.set_param(body, IN_WORK, Value::Ref(third))
+    })
+    .unwrap();
+    d
+}
+
+fn expected_v3_product() -> Document {
+    let mut d = Document::new(DocKind::Product, "golden sequence product");
+    d.mark_sequence("part.body", ["pad", "part.body"]).unwrap();
+    let root = d.root();
+    d.transact("build", |tx| {
+        let defs = tx.add(root, NodeSpec::new(DEFINITIONS_KIND, "Definitions"))?;
+        let body = tx.add(defs, NodeSpec::new("part.body", "Pin"))?;
+        tx.add(body, NodeSpec::new("pad", "Pad.1"))?;
+        tx.add(body, NodeSpec::new("pad", "Pad.2"))?;
+        for x in [0.0, 10.0] {
+            let at = translation(x, 0.0, 0.0);
+            tx.add_instance(root, "Pin", "", SourceNode::Embedded(body), at)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    d
+}
+
+fn id_of(d: &Document, name: &str) -> NodeId {
+    d.nodes().find(|n| n.name == name).unwrap().id
+}
+
+#[test]
+fn v3_part_sequence() {
+    let loaded = check("v3_part_sequence.mfd", &expected_v3_part()).document;
+    let id = |name| id_of(&loaded, name);
+    assert_eq!(loaded.result_feature(id("PartBody")), Some(id("Pad.3")));
+    // The suppressed feature is stepped over.
+    assert_eq!(loaded.inputs_of(id("Pad.3")), [id("Pad.1")]);
+    assert_eq!(loaded.inputs_of(id("PartBody")), [id("Pad.3")]);
+    assert!(loaded.migration_log().is_empty());
+}
+
+#[test]
+fn v3_product_sequence() {
+    let loaded = check("v3_product_sequence.mfd", &expected_v3_product()).document;
+    assert_eq!(loaded.instance_count().unwrap(), 2);
+    let pin = id_of(&loaded, "Pin");
+    assert_eq!(loaded.result_feature(pin), Some(id_of(&loaded, "Pad.2")));
+}
+
+#[test]
+fn older_files_record_their_migrations() {
+    for (name, steps) in [("v1_part.mfd", 2), ("v2_part_points.mfd", 1)] {
+        let log = load_document(&golden(name)).unwrap().document;
+        assert_eq!(log.migration_log().len(), steps, "{name}");
+        assert!(log.migration_log().iter().all(|e| e.starts_with("schema ")));
+    }
+}

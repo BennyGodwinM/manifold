@@ -76,6 +76,13 @@ detail, LZ4), `THMB` thumbnail (PNG). Unknown sections are preserved on save. Sa
 (write to temp file, flush, rename). Every schema version has a migration to the next.
 Autosave writes a journal beside the file; on start a newer journal offers recovery.
 
+**Assembled and fused features.** A solid feature of a body carries a hidden Boolean node
+parameter `assemble` (not in its schema). Every command that creates a feature stores `false`:
+the feature fuses with, or cuts, the solid before it. A node without it (files written before
+boolean operations, and nodes rewritten by the legacy upgrade) assembles: the material it adds
+stays a separate lump of the body, even where lumps overlap, so volumes add as they did when the
+file was written. Removing features always cut.
+
 ## Enterprise bar (binding on every crate, checked at every stage)
 
 | Area | Requirement | How it is checked |

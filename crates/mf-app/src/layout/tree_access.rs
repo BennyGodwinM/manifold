@@ -17,6 +17,12 @@ pub fn describe(tree: &TreeView, row: &Row, response: &egui::Response, selected:
     if data.state == TreeState::Suppressed {
         states.push(tr("ui.a11y.suppressed"));
     }
+    if !data.active {
+        states.push(tr("ui.a11y.inactive"));
+    }
+    if data.in_work {
+        states.push(tr("ui.a11y.in_work"));
+    }
     let error = failed(data);
     if error {
         let message = data.message.clone().unwrap_or_default();
