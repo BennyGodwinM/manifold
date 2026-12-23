@@ -84,7 +84,8 @@ fn delete_removes_the_selection_with_its_constraints_and_orphans() {
     let s = current(&h);
     // Its corners belong to the neighbours, so they stay.
     assert_eq!((lines(&s), points(&s), circles(&s)), (3, 5, 1));
-    assert_eq!(s.constraints().count(), 3);
+    // With the one that holds the circle's centre on the origin.
+    assert_eq!(s.constraints().count(), 4);
     let ring = screen(&h, 0.0, 10.0);
     h.click(ring);
     h.key(Key::Delete, Modifiers::NONE);
@@ -101,12 +102,12 @@ fn delete_removes_the_selection_with_its_constraints_and_orphans() {
 fn dragging_a_free_end_moves_it_and_keeps_the_constraints() {
     let mut h = sketching();
     tool(&mut h, "line");
-    at(&mut h, 10.0, 0.0);
-    at(&mut h, 40.0, 0.0);
+    at(&mut h, 10.0, 4.0);
+    at(&mut h, 40.0, 4.0);
     let s = current(&h);
-    let end = point_at(&s, 40.0, 0.0);
-    let start = point_at(&s, 10.0, 0.0);
-    let (a, b) = (screen(&h, 40.0, 0.0), screen(&h, 50.0, 20.0));
+    let end = point_at(&s, 40.0, 4.0);
+    let start = point_at(&s, 10.0, 4.0);
+    let (a, b) = (screen(&h, 40.0, 4.0), screen(&h, 50.0, 20.0));
     drag(&mut h, a, b);
     let s = current(&h);
     let (p, q) = (s.point(start).unwrap(), s.point(end).unwrap());
@@ -115,7 +116,7 @@ fn dragging_a_free_end_moves_it_and_keeps_the_constraints() {
     let dragged = s;
     undo(&mut h);
     assert_ne!(current(&h), dragged);
-    point_at(&current(&h), 40.0, 0.0);
+    point_at(&current(&h), 40.0, 4.0);
 }
 
 #[test]

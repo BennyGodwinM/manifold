@@ -66,7 +66,8 @@ impl Session {
                 _ => return Err(missing()),
             },
             Some(Value::SubShape(r)) => {
-                let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(r.node)
+                let source = doc.reference_source(node, r.node).ok_or_else(missing)?;
+                let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(source)
                 else {
                     return Err(missing());
                 };
@@ -146,7 +147,10 @@ impl Session {
             .name_of_face(face)
             .copied()
             .ok_or_else(|| failed("that face cannot be referred to"))?;
-        let support = json!({ "node": feature.0, "name": SubShapeName::Face(name) });
+        // The reference records the feature that made the face.
+        let name = SubShapeName::Face(name);
+        let feature = refs::maker(doc, &name).unwrap_or(feature);
+        let support = json!({ "node": feature.0, "name": name });
         Ok(Report {
             node: Some(node),
             data: json!({ "support": support, "frame": frame_json(&frame) }),

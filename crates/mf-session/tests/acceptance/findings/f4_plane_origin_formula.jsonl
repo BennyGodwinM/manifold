@@ -1,0 +1,5 @@
+{"id":"doc.new_part","args":{"name":"Finding"}}
+{"id":"param.create","args":{"name":"H","type":"length","value":"16mm"}}
+{"id":"feature.insert","args":{"kind":"ref.plane","params":{"reference":2}}}
+{"id":"feature.set_formula","args":{"node":7,"param":"offset","formula":"H"}}
+{"id":"sketch.create","args":{"support":7}}

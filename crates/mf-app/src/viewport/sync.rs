@@ -28,14 +28,20 @@ pub struct SceneSync {
     revision: Option<u64>,
     highlight: HashSet<u32>,
     highlight_revision: u64,
+    /// Instances shown as if not selected.
+    muted: HashSet<u32>,
 }
 
-fn style(instance: &SceneInstance, highlight: &HashSet<u32>) -> InstanceStyle {
+fn style(
+    instance: &SceneInstance,
+    highlight: &HashSet<u32>,
+    muted: &HashSet<u32>,
+) -> InstanceStyle {
     InstanceStyle {
         color: instance.color,
         pick_id: instance.pick_id,
         visible: instance.visible,
-        selected: instance.selected,
+        selected: instance.selected && !muted.contains(&instance.pick_id),
         highlighted: highlight.contains(&instance.pick_id),
     }
 }
@@ -69,7 +75,7 @@ impl SceneSync {
                     if placed.seen != *instance {
                         self.scene.set_transform(placed.id, instance.transform);
                         self.scene
-                            .set_style(placed.id, style(instance, &self.highlight));
+                            .set_style(placed.id, style(instance, &self.highlight, &self.muted));
                         placed.seen = *instance;
                     }
                 }
@@ -97,7 +103,7 @@ impl SceneSync {
         let id = self.scene.add_instance(
             shape.id,
             instance.transform,
-            style(&instance, &self.highlight),
+            style(&instance, &self.highlight, &self.muted),
         );
         let placed = Placed {
             id,
@@ -138,6 +144,24 @@ impl SceneSync {
         if !dropped.is_empty() {
             self.instances.retain(|_, p| !dropped.contains(&p.shape));
         }
+    }
+
+    /// Leaves the selection tint off these instances.
+    pub fn set_muted(&mut self, picks: HashSet<u32>) {
+        if picks == self.muted {
+            return;
+        }
+        for &pick in picks.symmetric_difference(&self.muted) {
+            let Some(placed) = self.instances.get(&pick) else {
+                continue;
+            };
+            if let Some(mut style) = self.scene.style(placed.id) {
+                style.selected = placed.seen.selected && !picks.contains(&pick);
+                self.scene.set_style(placed.id, style);
+            }
+        }
+        self.muted = picks;
+        self.highlight_revision += 1;
     }
 
     /// Pre-highlight these instances. Returns true if the highlight changed.

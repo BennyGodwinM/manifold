@@ -179,6 +179,18 @@ const ENGLISH: &[(&str, &str)] = &[
     ("sketch.error.unreadable", "The sketch cannot be read"),
     ("sketch.error.need_profile", "Start the Profile tool first"),
     ("sketch.error.nothing_selected", "Select geometry first"),
+    (
+        "sketch.error.end_tool",
+        "Press Escape to end the tool first",
+    ),
+    ("sketch.element.origin", "Origin"),
+    ("sketch.element.point", "Point #{id}"),
+    ("sketch.element.line", "Line #{id}"),
+    ("sketch.element.circle", "Circle #{id}"),
+    ("sketch.element.arc", "Arc #{id}"),
+    ("sketch.element.ellipse", "Ellipse #{id}"),
+    ("sketch.element.spline", "Spline #{id}"),
+    ("sketch.prompt.picked", "{name}: {count} selected. Esc ends"),
     ("sketch.error.bad_point", "Give h and v in millimetres"),
     (
         "sketch.prompt.entered",

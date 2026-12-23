@@ -51,6 +51,11 @@ const FLAGS: &[(&str, &str, bool)] = &[
     ),
     ("sketch.grid.visible", "Show the sketch grid", true),
     ("sketch.snap.grid", "Snap to grid points", true),
+    (
+        "sketch.snap.axes",
+        "Snap to the origin and the H and V axes",
+        true,
+    ),
     ("sketch.snap.point", "Snap to points and curve ends", true),
     ("sketch.snap.midpoint", "Snap to midpoints", true),
     ("sketch.snap.centre", "Snap to centres", true),

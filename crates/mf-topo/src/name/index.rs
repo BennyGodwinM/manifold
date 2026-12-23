@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mf_math::Tol;
 
 use super::pieces::{Adjacency, edge_key, number, vertex_key};
-use super::{EdgeName, FaceName, Origin, SubShapeName, VertexName};
+use super::{EdgeName, FaceName, Origin, Role, SubShapeName, VertexName};
 use crate::body::Body;
 use crate::ids::{EdgeId, FaceId, VertexId};
 
@@ -62,28 +62,51 @@ impl<I: Copy, N: Ord + Clone> Table<I, N> {
         self.names.get(i)?.as_ref()
     }
 
-    fn resolve<K: PartialEq>(
+    fn resolve(
         &self,
         name: &N,
-        origins: impl Fn(&N) -> K,
+        origins: impl Fn(&N) -> Vec<Origin>,
+        // Whether the stored name numbers one face of several.
+        grouped: impl Fn(&N) -> bool,
         wrap: fn(I) -> SubShapeId,
     ) -> Resolution {
         if let Some(&id) = self.ids.get(name) {
             return Resolution::Exact(wrap(id));
         }
+        let matching = |same: &dyn Fn(&N) -> bool| -> Vec<SubShapeId> {
+            self.ids
+                .iter()
+                .filter(|(n, _)| same(n))
+                .map(|(_, &id)| wrap(id))
+                .collect()
+        };
         let wanted = origins(name);
-        let found: Vec<SubShapeId> = self
-            .ids
-            .iter()
-            .filter(|(n, _)| origins(n) == wanted)
-            .map(|(_, &id)| wrap(id))
-            .collect();
+        let mut found = matching(&|n| origins(n) == wanted);
+        // A shell wall asked for by the plain element of its outer face also
+        // answers to the marked elements that share its low half.
+        let plain = wanted.iter().all(|&o| low_half(o) == o);
+        if plain && (found.is_empty() || grouped(name)) {
+            found = matching(&|n| {
+                let mut o: Vec<Origin> = origins(n).into_iter().map(low_half).collect();
+                o.sort_unstable();
+                o.dedup();
+                o == wanted
+            });
+        }
         if found.is_empty() {
             Resolution::Lost
         } else {
             Resolution::Moved(found)
         }
     }
+}
+
+/// An origin with a shell wall's element cut to its low half.
+fn low_half(mut o: Origin) -> Origin {
+    if o.role == Role::SHELL {
+        o.element &= 0xFFFF_FFFF;
+    }
+    o
 }
 
 /// The distinct origins of `faces`: splitting a face changes how many of its
@@ -197,18 +220,25 @@ impl NameIndex {
 
     /// Finds a stored reference. Candidates of a moved face are those of its
     /// origin; of a moved edge or vertex, those whose faces have the same
-    /// distinct origins, pieces ignored.
+    /// distinct origins, pieces ignored. Shell walls stored with the plain
+    /// element of the outer face also match walls that have it in the low half
+    /// of theirs.
     pub fn resolve(&self, name: &SubShapeName) -> Resolution {
         match name {
-            SubShapeName::Face(n) => self.faces.resolve(n, |n| n.origin, SubShapeId::Face),
+            SubShapeName::Face(n) => {
+                self.faces
+                    .resolve(n, |n| vec![n.origin], |n| n.piece != 0, SubShapeId::Face)
+            }
             SubShapeName::Edge(n) => {
                 self.edges
-                    .resolve(n, |n| sorted_origins(&n.faces), SubShapeId::Edge)
+                    .resolve(n, |n| sorted_origins(&n.faces), |_| false, SubShapeId::Edge)
             }
-            SubShapeName::Vertex(n) => {
-                self.vertices
-                    .resolve(n, |n| sorted_origins(&n.faces), SubShapeId::Vertex)
-            }
+            SubShapeName::Vertex(n) => self.vertices.resolve(
+                n,
+                |n| sorted_origins(&n.faces),
+                |_| false,
+                SubShapeId::Vertex,
+            ),
         }
     }
 }

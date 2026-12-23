@@ -115,7 +115,11 @@ impl Transaction<'_> {
     fn check_param(&self, param: &Param) -> Result<()> {
         param.validate()?;
         for &id in param.value.refs() {
-            self.doc.get(id)?;
+            // A sub-shape reference may outlive the node it was made on (ids
+            // are never handed out twice).
+            if !(param.value.names_sub_shapes() && id.0 < self.doc.next_id) {
+                self.doc.get(id)?;
+            }
         }
         Ok(())
     }
@@ -208,6 +212,10 @@ impl Transaction<'_> {
                 .graph
                 .dependents(x)
                 .filter(|d| !doomed.contains(d))
+                .filter(|d| {
+                    let deps = self.doc.graph.deps(*d);
+                    deps.is_none_or(|deps| !deps.soft.contains(&x))
+                })
                 .filter(|d| {
                     self.doc.nodes.get(d).is_some_and(|n| {
                         let container = self.doc.is_sequence(n.id);

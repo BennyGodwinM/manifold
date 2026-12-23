@@ -16,6 +16,10 @@ pub enum At {
     Midpoint(EntityId),
     Curve(EntityId),
     Intersection(EntityId, EntityId),
+    /// The sketch origin, or its H or V axis.
+    Origin,
+    AxisH,
+    AxisV,
     Grid,
 }
 
@@ -51,6 +55,8 @@ impl Snap {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Kinds {
     pub grid: bool,
+    /// The origin and the H and V axes.
+    pub axes: bool,
     pub point: bool,
     pub midpoint: bool,
     pub centre: bool,
@@ -113,6 +119,9 @@ impl Snapper<'_> {
         }));
         if point.is_some() {
             return point;
+        }
+        if self.kinds.axes && cursor.length() <= self.reach {
+            return Some((DVec2::ZERO, At::Origin));
         }
         if self.kinds.midpoint {
             let mid = self.nearest(model.curves.iter().filter_map(|c| {
@@ -211,11 +220,22 @@ impl Snapper<'_> {
             };
         }
         let mut snap = Snap::free(cursor);
-        self.align(&mut snap.pos, [false; 2], &mut snap.aligned);
+        // An axis comes before lining up with a point or the grid.
+        let mut held = [false; 2];
+        if self.kinds.axes {
+            for (axis, at) in [(1, At::AxisH), (0, At::AxisV)] {
+                if cursor[axis].abs() <= self.reach {
+                    snap.pos[axis] = 0.0;
+                    held[axis] = true;
+                    snap.at = Some(at);
+                }
+            }
+        }
+        self.align(&mut snap.pos, held, &mut snap.aligned);
         // Coordinates that did not line up with a point take the grid.
         let mut gridded = 0;
         for axis in 0..2 {
-            if snap.pos[axis] == cursor[axis] && self.to_grid(&mut snap.pos, axis) {
+            if !held[axis] && snap.pos[axis] == cursor[axis] && self.to_grid(&mut snap.pos, axis) {
                 gridded += 1;
             }
         }

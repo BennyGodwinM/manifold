@@ -87,8 +87,13 @@ fn param_set(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     let (_, mut param) = s.user_parameter(name)?;
     match (args.get("value"), a.text("formula")?) {
         (Some(value), None) => {
+            if let Some(formula) = &param.expr {
+                return Err(failed(format!(
+                    "'{name}' is driven by the formula '{formula}'; clear the formula first \
+                     (param.clear_formula) or change it"
+                )));
+            }
             param.value = literal(name, &param.value, value)?;
-            param.expr = None;
         }
         (None, Some(text)) => param.expr = Some(formula(text)?.to_owned()),
         (None, None) => {}
@@ -96,6 +101,16 @@ fn param_set(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     }
     annotate(&mut param, args, name)?;
     s.store_parameter("set parameter", name, param)
+}
+
+fn param_clear_formula(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("param.clear_formula", args, &["name"])?;
+    let name = a.need_text("name")?;
+    let (_, mut param) = s.user_parameter(name)?;
+    if param.expr.take().is_none() {
+        return Err(failed(format!("'{name}' has no formula")));
+    }
+    s.store_parameter("clear formula", name, param)
 }
 
 fn param_rename(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
@@ -150,7 +165,15 @@ fn drivable(s: &Session, node: NodeId, name: &str) -> Result<(Param, Param), Ses
             | ValueType::Text
     );
     if !scalar {
-        return Err(failed(format!("'{name}' cannot be driven by a formula")));
+        let instead = if target.kind == mf_feat::kinds::PLANE {
+            "; a formula gives one number, not a position or direction: make the plane an \
+             offset plane (set 'reference' to a plane or planar face) and drive 'offset'"
+        } else {
+            ""
+        };
+        return Err(failed(format!(
+            "'{name}' cannot be driven by a formula{instead}"
+        )));
     }
     let now = target
         .params
@@ -283,7 +306,7 @@ fn relations(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
 
 /// The knowledge commands, for [`crate::command_table`].
 pub(crate) fn commands() -> Vec<SessionCommand> {
-    let table: [(&str, &str, &str, CommandFn); 10] = [
+    let table: [(&str, &str, &str, CommandFn); 11] = [
         (
             "param.create",
             "New Parameter",
@@ -295,6 +318,12 @@ pub(crate) fn commands() -> Vec<SessionCommand> {
             "Edit User Parameter",
             "Change a value or formula",
             param_set,
+        ),
+        (
+            "param.clear_formula",
+            "Clear Parameter Formula",
+            "Keep the value of a user parameter, drop its formula",
+            param_clear_formula,
         ),
         (
             "param.rename",

@@ -77,6 +77,12 @@ pub const NAMES: &[&str] = &[
     "definitions",
     "axis-system",
     "parameters",
+    "thickness",
+    "rect_pattern",
+    "circ_pattern",
+    "parameter",
+    "formula",
+    "relations",
     "sk_point",
     "sk_line",
     "sk_profile",
@@ -150,6 +156,27 @@ pub fn glyph(name: &str) -> &'static [Prim] {
             Mark(&[(9.0, 5.0), (9.0, 9.0)]),
             Mark(&[(15.0, 10.0), (15.0, 14.0)]),
             Mark(&[(11.0, 15.0), (11.0, 19.0)]),
+        ],
+        // One named value: an equals sign after a letter box.
+        "parameter" => &[
+            Loop(&[(3.0, 7.0), (11.0, 7.0), (11.0, 17.0), (3.0, 17.0)]),
+            Dot(7.0, 12.0, 1.8),
+            Mark(&[(14.0, 10.0), (21.0, 10.0)]),
+            Mark(&[(14.0, 14.0), (21.0, 14.0)]),
+        ],
+        // f(x).
+        "formula" => &[
+            Line(&[(9.0, 4.0), (7.0, 5.0), (6.0, 20.0), (4.0, 21.0)]),
+            Line(&[(3.0, 11.0), (10.0, 11.0)]),
+            Mark(&[(12.0, 10.0), (21.0, 20.0)]),
+            Mark(&[(21.0, 10.0), (12.0, 20.0)]),
+        ],
+        // Two values and the arrow from one to the other.
+        "relations" => &[
+            Loop(&[(3.0, 3.0), (11.0, 3.0), (11.0, 9.0), (3.0, 9.0)]),
+            Loop(&[(13.0, 15.0), (21.0, 15.0), (21.0, 21.0), (13.0, 21.0)]),
+            Mark(&[(7.0, 9.0), (7.0, 18.0), (13.0, 18.0)]),
+            Mark(&[(10.0, 15.0), (13.0, 18.0), (10.0, 21.0)]),
         ],
         "new" => &[
             DOC,

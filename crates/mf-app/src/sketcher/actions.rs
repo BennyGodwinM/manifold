@@ -29,6 +29,7 @@ fn prompt_of(s: &mut AppState) {
 
 /// Starts a tool; the active tool asked for again (and not to repeat) stops.
 pub fn set_tool(s: &mut AppState, tool: Tool, repeat: bool) -> Result<(), String> {
+    s.picks.cycle = None;
     let k = editing(s)?;
     k.extra.mode = None;
     k.extra.chosen.clear();

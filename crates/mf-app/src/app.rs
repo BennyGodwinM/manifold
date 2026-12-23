@@ -121,7 +121,11 @@ impl App {
             log::warn!("{id} {}: {error}", serde_json::json!(args));
             let text = tr_args("ui.error.command", &[("error", error)]);
             self.state.prompt.clone_from(&text);
-            self.state.notify_error(text);
+            // What a panel cannot take is said in the panel.
+            match &mut self.state.panel {
+                Some(panel) if id.starts_with("panel.") => panel.error = Some(error.clone()),
+                _ => self.state.notify_error(text),
+            }
         }
         self.state.journals.update(&self.state.session);
         result
@@ -269,6 +273,7 @@ impl App {
         layout::crash_dialog::show(&ctx, &mut cx, self.config_dir.as_deref());
         layout::dialogs::show(&ctx, &mut cx);
         self.prefs.show(&ctx, &mut cx);
+        crate::knowledge::dialog::show(&ctx, &mut cx);
         layout::notify::show(&ctx, &mut cx);
 
         if !queue.is_empty() {
@@ -278,6 +283,7 @@ impl App {
         for (id, args) in queue {
             let _ = self.execute(&id, &args);
         }
+        crate::panel::resume(&mut self.state);
         let before = ctx.memory(|m| m.focused());
         self.dialogs(&ctx, parent);
         if self.browser.is_open() {

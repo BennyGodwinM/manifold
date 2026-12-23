@@ -1599,6 +1599,7 @@ dependencies = [
  "mf-session",
  "mf-sketch",
  "mf-tess",
+ "mf-topo",
  "rfd",
  "serde",
  "serde_json",

@@ -22,6 +22,7 @@ mod assemble;
 mod classify;
 mod contact;
 mod cuts;
+mod heal;
 mod input;
 mod merge;
 mod pcurve;
@@ -51,9 +52,22 @@ pub struct BooleanOptions {
     /// The union of bodies that only touch from outside, along a curve or at
     /// a point, keeps them as two lumps of one body. On by default.
     pub allow_touching_lumps: bool,
+    /// Give lumps of any result that meet only at points their own vertex
+    /// there, so that a difference like that of equal crossing cylinders is
+    /// two lumps of one body rather than refused. Off by default.
+    pub split_touching_lumps: bool,
     /// Join adjacent result faces that lie on one surface and have the same
-    /// name origin. Off by default.
+    /// name origin, and then the edges left divided for nothing: two on one
+    /// curve between the same two faces, at a vertex this operation made or a
+    /// joined face had. Off by default.
     pub merge_faces: bool,
+    /// Join adjacent result faces that lie on one surface and whose name
+    /// origins differ in the instance marker only, as patterns and mirrors
+    /// ask for, and then the divided edges as for `merge_faces`. The joined
+    /// face takes the name with the smallest marker (the original's where it
+    /// takes part).
+    /// Off by default.
+    pub merge_instances: bool,
 }
 
 impl Default for BooleanOptions {
@@ -64,7 +78,9 @@ impl Default for BooleanOptions {
             max_face_pairs: 400_000,
             check_volume: true,
             allow_touching_lumps: true,
+            split_touching_lumps: false,
             merge_faces: false,
+            merge_instances: false,
         }
     }
 }
@@ -139,7 +155,7 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
     }
     let mut model = input::Model::new(&cx, a, b)?;
     let cuts = cuts::find(&cx, &mut model)?;
-    let graph = split::split(&cx, &mut model, cuts)?;
+    let mut graph = split::split(&cx, &mut model, cuts)?;
     let pieces = arrange::faces(&cx, &model, &graph)?;
     let counts = contact::piece_counts(model.faces.len(), &pieces);
     let pieces = classify::classify(&cx, &model, &graph, pieces)?;
@@ -155,8 +171,11 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
     }
     let sheets: Vec<_> = kept.iter().map(|k| (k.face, k.loops.as_slice())).collect();
     contact::self_touch(&cx, &model, &graph, &sheets, &counts)?;
-    if opts.merge_faces {
-        kept = merge::merge(&cx, &model, &graph, kept)?;
+    if opts.merge_faces || opts.merge_instances {
+        let (merged, mut freed) = merge::merge(&cx, &model, &graph, kept)?;
+        kept = merged;
+        freed.extend(heal::added(&model, &kept));
+        heal::heal(&cx, &model, &mut graph, &mut kept, &freed);
     }
     let body = assemble::build(&cx, &model, &graph, &kept)?;
     if opts.check_volume {

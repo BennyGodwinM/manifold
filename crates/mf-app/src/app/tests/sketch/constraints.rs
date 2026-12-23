@@ -98,7 +98,7 @@ fn once(h: &mut Harness, action: impl FnOnce(&mut Harness)) {
 }
 
 /// The finished rectangle of the first criterion, made by interface actions.
-fn rectangle(h: &mut Harness) {
+pub(super) fn rectangle(h: &mut Harness) {
     h.click_on("Profile");
     for (x, y) in [
         (5.0, 4.0),

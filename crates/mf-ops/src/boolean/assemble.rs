@@ -90,24 +90,39 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
             )));
         }
     }
+    // A vertex where lumps of the result only touch is one vertex of each:
+    // Steinmetz differences and the like. Faces joined along edges are one
+    // lump; a pinch within a lump keeps its one vertex and is refused.
+    let lumps = if cx.opts.split_touching_lumps {
+        lumps_of(faces.len(), &uses)
+    } else {
+        vec![0; faces.len()]
+    };
     let mut b = BodyBuilder::new(BodyKind::Solid);
     let mut vertices = BTreeMap::new();
     // Pool vertices and graph edges in the order of their new ids.
     let mut vertices_in_order = Vec::new();
     let edges_in_order: Vec<usize> = uses.keys().copied().collect();
-    let mut vertex = |b: &mut BodyBuilder, v: usize| {
-        *vertices.entry(v).or_insert_with(|| {
+    // Faces at pool vertices that are shared by two or more lumps.
+    let mut at_vertex: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut vertex = |b: &mut BodyBuilder, v: usize, face: usize| {
+        let list = at_vertex.entry(v).or_default();
+        list.push(face);
+        *vertices.entry((v, lumps[face])).or_insert_with(|| {
             vertices_in_order.push(v);
             b.vertex(m.pool.points[v])
         })
     };
     let mut edges = BTreeMap::new();
-    for &e in uses.keys() {
+    for (&e, list) in &uses {
         let ge = &g.edges[e];
-        let (s, t) = (vertex(&mut b, ge.ends[0]), vertex(&mut b, ge.ends[1]));
+        let (s, t) = (
+            vertex(&mut b, ge.ends[0], list[0].0),
+            vertex(&mut b, ge.ends[1], list[0].0),
+        );
         edges.insert(e, b.edge(ge.curve.clone(), ge.range, s, t));
     }
-    for f in faces {
+    for (i, f) in faces.iter().enumerate() {
         let face = b.face(f.surface.clone(), f.reversed, f.name);
         for l in &f.loops {
             let coedges = l
@@ -122,7 +137,7 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
                             range,
                         },
                         None => CoedgeSpec::Degenerate {
-                            vertex: vertex(&mut b, h.ends[0]),
+                            vertex: vertex(&mut b, h.ends[0], i),
                             pcurve: h.pcurve.clone(),
                             range,
                         },
@@ -132,8 +147,7 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
             b.add_loop(face, coedges);
         }
     }
-    let built = b.build(cx.tol);
-    built.map_err(|source| match source {
+    let built = b.build(cx.tol).map_err(|source| match source {
         TopoError::Invalid(defects) => {
             let at = defects.first().map(|d| d.entity);
             let involved = involved(m, faces, &vertices_in_order, &edges_in_order, at);
@@ -147,7 +161,46 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
             operation: cx.op,
             source,
         },
-    })
+    })?;
+    // Lumps may touch at a point; a cavity touching the wall round it leaves
+    // no material there.
+    let ids: Vec<_> = built.face_ids().collect();
+    let cavity = |i: usize| {
+        let shell = built.face(ids[i]).map(|f| f.shell);
+        shell.and_then(|s| built.shell(s)).is_some_and(|s| s.void)
+    };
+    let touching = at_vertex
+        .values()
+        .filter(|list| list.iter().any(|&i| lumps[i] != lumps[list[0]]));
+    for list in touching {
+        if let Some(&i) = list.iter().find(|&&i| cavity(i)) {
+            return Err(cx.unsupported(format!(
+                "the result would not be manifold: a cavity would touch the wall round it \
+                 at a point, on {}",
+                m.faces[faces[i].face].describe()
+            )));
+        }
+    }
+    Ok(built)
+}
+
+/// For each face, the first face of the set joined to it along edges.
+fn lumps_of(faces: usize, uses: &BTreeMap<usize, Vec<(usize, bool)>>) -> Vec<usize> {
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut parent: Vec<usize> = (0..faces).collect();
+    for list in uses.values() {
+        for pair in list.windows(2) {
+            let (a, b) = (root(&mut parent, pair[0].0), root(&mut parent, pair[1].0));
+            parent[a.max(b)] = a.min(b);
+        }
+    }
+    (0..faces).map(|i| root(&mut parent, i)).collect()
 }
 
 /// The input faces behind the entity of a defect.

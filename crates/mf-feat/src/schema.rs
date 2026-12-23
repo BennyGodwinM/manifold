@@ -1,10 +1,20 @@
 //! Parameter schemas: what each feature kind takes, as data.
 
-use mf_doc::{IDENTITY, NodeId, SubRef, Value};
+use mf_doc::{NodeId, Value};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 
-use crate::refs;
+mod reference;
+mod shown;
+mod specs;
+
+pub use reference::MAX_EDGES;
+use reference::{
+    axis_value, edge_list, face_list, reference_json, sub_shape, thickness_groups, thickness_json,
+};
+pub use shown::ShownWhen;
+pub(crate) use shown::declare;
+pub(crate) use specs::*;
 
 /// Largest magnitude of a length or coordinate the built-in schemas accept
 /// (mm). Plug-ins and hosts may register schemas with other limits.
@@ -49,6 +59,24 @@ pub enum ValueType {
     /// A sketch line ([`Value::Int`]), a reference axis ([`Value::Ref`]) or
     /// a straight edge ([`Value::SubShape`]).
     Axis,
+    /// A list of edges of the solid before the feature
+    /// ([`Value::SubShapes`]).
+    Edges,
+    /// A list of faces of the solid before the feature
+    /// ([`Value::SubShapes`]).
+    Faces,
+    /// Groups of faces with a thickness of their own
+    /// ([`Value::ValuedSubShapes`]), written
+    /// `[{"faces": [...], "thickness": 5}]`.
+    OtherThickness,
+    /// A pulling direction: a plane node ([`Value::Ref`]), a planar face
+    /// ([`Value::SubShape`]) or three numbers ([`Value::Vector`]).
+    Direction,
+    /// Features whose solids are copied: a list of nodes
+    /// ([`Value::RefList`]), empty for the whole solid.
+    Features,
+    /// Places of a pattern, `[[i, j], ...]` ([`Value::Data`]).
+    Places,
 }
 
 /// Which display unit a UI applies to a parameter.
@@ -95,6 +123,13 @@ pub struct ParamSpec {
     pub max: Option<f64>,
     /// Display unit.
     pub unit: UnitKind,
+    /// Whether a reference parameter may be left unset.
+    pub optional: bool,
+    /// The words a text parameter accepts; empty for free text.
+    pub choices: Vec<String>,
+    /// Conditions under which the parameter applies; empty for always.
+    #[serde(skip_serializing_if = "<[ShownWhen]>::is_empty")]
+    pub shown_when: &'static [ShownWhen],
 }
 
 /// Description of a feature kind.
@@ -168,10 +203,16 @@ impl ParamSpec {
     /// Whether there is no usable default: an insert must give a value. Such
     /// a parameter's default stands for "not set" and is `null` in JSON.
     pub fn is_required(&self) -> bool {
-        matches!(
-            self.ty,
-            ValueType::Support | ValueType::SketchRef | ValueType::Axis
-        )
+        !self.optional
+            && matches!(
+                self.ty,
+                ValueType::Support
+                    | ValueType::SketchRef
+                    | ValueType::Axis
+                    | ValueType::Edges
+                    | ValueType::Faces
+                    | ValueType::Direction
+            )
     }
 
     /// Converts a JSON argument to a checked value.
@@ -179,7 +220,7 @@ impl ParamSpec {
     /// # Errors
     /// Wrong type, or outside the limits.
     pub fn parse_json(&self, json: &Json) -> Result<Value, String> {
-        if json.is_null() && self.is_required() {
+        if json.is_null() && (self.is_required() || self.optional) {
             return Ok(self.default.clone());
         }
         let number = || {
@@ -188,6 +229,8 @@ impl ParamSpec {
                 .ok_or_else(|| "expected a number".to_owned())
         };
         let value = match self.ty {
+            ValueType::Features => features_value(json)?,
+            ValueType::Places => Value::Data(json.clone()),
             ValueType::Length => Value::Length(number()?),
             ValueType::Angle => Value::Angle(number()?),
             ValueType::Real => Value::Real(number()?),
@@ -219,6 +262,20 @@ impl ParamSpec {
             ValueType::SketchData => Value::Data(json.clone()),
             ValueType::Elements => Value::Data(json.clone()),
             ValueType::Axis => axis_value(json)?,
+            ValueType::Edges => edge_list(json)?,
+            ValueType::Faces if self.optional && json.as_array().is_some_and(Vec::is_empty) => {
+                self.default.clone()
+            }
+            ValueType::Faces => face_list(json)?,
+            ValueType::OtherThickness if json.as_array().is_some_and(Vec::is_empty) => {
+                self.default.clone()
+            }
+            ValueType::OtherThickness => thickness_groups(json)?,
+            ValueType::Direction => match json {
+                Json::Array(_) => Value::Vector(numbers(json)?),
+                Json::Number(_) => Value::Ref(NodeId(json.as_u64().ok_or("expected a node id")?)),
+                _ => sub_shape(json)?,
+            },
         };
         self.check(&value)?;
         Ok(value)
@@ -246,13 +303,35 @@ impl ParamSpec {
                 Ok(())
             }
         };
+        if self.optional && *value == self.default {
+            return Ok(());
+        }
         match (self.ty, value) {
             (ValueType::Length, Value::Length(v))
             | (ValueType::Angle, Value::Angle(v))
             | (ValueType::Real, Value::Real(v)) => within(*v),
             (ValueType::Int, Value::Int(v)) => within(*v as f64),
             (ValueType::Bool, Value::Bool(_)) => Ok(()),
-            (ValueType::Text, Value::Text(t)) if t.len() <= MAX_TEXT => Ok(()),
+            (ValueType::Text, Value::Text(t)) if t.len() <= MAX_TEXT => {
+                if self.choices.is_empty() || self.choices.contains(t) {
+                    Ok(())
+                } else {
+                    Err(format!("'{t}' is not one of: {}", self.choices.join(", ")))
+                }
+            }
+            (ValueType::Edges, Value::SubShapes(list)) if !list.items().is_empty() => Ok(()),
+            (ValueType::Edges, _) => Err("a list of edges is required".to_owned()),
+            (ValueType::Faces, Value::SubShapes(list)) if !list.items().is_empty() => Ok(()),
+            (ValueType::Faces, _) => Err("a list of faces is required".to_owned()),
+            (ValueType::OtherThickness, Value::ValuedSubShapes { list, values })
+                if list.items().len() == values.len() =>
+            {
+                values.iter().try_for_each(|&v| within(v))
+            }
+            (ValueType::Direction, Value::Vector(p)) => p.iter().try_for_each(|&v| within(v)),
+            (ValueType::Direction, Value::Ref(_) | Value::SubShape(_)) => Ok(()),
+            (ValueType::Features, Value::RefList(ids)) if ids.len() <= MAX_EDGES => Ok(()),
+            (ValueType::Places, Value::Data(list)) => places(list),
             (ValueType::Point, Value::Point(p)) | (ValueType::Vector, Value::Vector(p)) => {
                 p.iter().try_for_each(|&v| within(v))
             }
@@ -280,7 +359,7 @@ impl ParamSpec {
 
     /// JSON form of a value, the inverse of [`ParamSpec::parse_json`].
     pub fn to_json(&self, value: &Value) -> Json {
-        if self.is_required() && *value == self.default {
+        if (self.is_required() || self.optional) && *value == self.default {
             return Json::Null;
         }
         match value {
@@ -299,137 +378,47 @@ impl ParamSpec {
             Value::Ref(id) if self.ty == ValueType::Axis => json!({ "node": id.0 }),
             Value::Ref(id) => json!(id.0),
             Value::RefList(ids) => json!(ids.iter().map(|i| i.0).collect::<Vec<_>>()),
-            Value::SubShape(r) => json!({
-                "node": r.node.0,
-                "name": serde_json::from_str(&r.name).unwrap_or(Json::Null),
-                "point": r.hint,
-            }),
+            Value::SubShape(r) => reference_json(r),
+            Value::SubShapes(list) => {
+                Json::Array(list.items().iter().map(reference_json).collect())
+            }
+            Value::ValuedSubShapes { list, values } => thickness_json(list, values),
             Value::Data(v) => v.clone(),
         }
     }
 }
 
+/// Most places a pattern may leave out.
+const MAX_PLACES: usize = 100_000;
+
+/// A node id or a list of them.
+fn features_value(json: &Json) -> Result<Value, String> {
+    let one = |v: &Json| {
+        v.as_u64()
+            .map(NodeId)
+            .ok_or_else(|| "expected the node id of a feature".to_owned())
+    };
+    match json {
+        Json::Array(list) if list.len() <= MAX_EDGES => list
+            .iter()
+            .map(one)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::RefList),
+        value => one(value).map(|id| Value::RefList(vec![id])),
+    }
+}
+
+/// Checks a list of pattern places.
+fn places(list: &Json) -> Result<(), String> {
+    let place = |p: &Json| {
+        p.as_array()
+            .is_some_and(|a| a.len() == 2 && a.iter().all(|v| v.as_u64().is_some_and(|v| v >= 1)))
+    };
+    list.as_array()
+        .is_some_and(|a| a.len() <= MAX_PLACES && a.iter().all(place))
+        .then_some(())
+        .ok_or_else(|| "expected a list of places [i, j] counted from 1".to_owned())
+}
+
 /// Most entity ids in a [`ValueType::Elements`] list.
 const MAX_ELEMENTS: usize = 10_000;
-
-/// A sub-shape reference from JSON. The point is required here: only the
-/// session can take it from the model.
-fn sub_shape(json: &Json) -> Result<Value, String> {
-    let (node, name, point) = refs::parse_reference(json)?;
-    Ok(Value::SubShape(SubRef {
-        node,
-        name: refs::name_text(&name)?,
-        hint: point.ok_or("the reference needs a 'point'")?,
-    }))
-}
-
-fn axis_value(json: &Json) -> Result<Value, String> {
-    let entity = |v: &Json| {
-        v.as_i64()
-            .filter(|&v| v >= 0)
-            .map(Value::Int)
-            .ok_or_else(|| "expected the id of a sketch line".to_owned())
-    };
-    let Some(object) = json.as_object() else {
-        return entity(json);
-    };
-    match (object.len(), object.get("entity"), object.get("node")) {
-        (1, Some(e), None) => entity(e),
-        (1, None, Some(n)) => n
-            .as_u64()
-            .map(|n| Value::Ref(NodeId(n)))
-            .ok_or_else(|| "expected a node id".to_owned()),
-        _ => sub_shape(json),
-    }
-}
-
-pub(crate) fn support(kind: &str, name: &str) -> ParamSpec {
-    spec(kind, name, ValueType::Support, Value::Bool(false))
-}
-
-pub(crate) fn sketch_ref(kind: &str, name: &str) -> ParamSpec {
-    spec(kind, name, ValueType::SketchRef, Value::Bool(false))
-}
-
-pub(crate) fn sketch_data(kind: &str, name: &str) -> ParamSpec {
-    let empty = serde_json::to_value(mf_sketch::Sketch::new()).unwrap_or_default();
-    spec(kind, name, ValueType::SketchData, Value::Data(empty))
-}
-
-pub(crate) fn elements(kind: &str, name: &str) -> ParamSpec {
-    spec(kind, name, ValueType::Elements, Value::Data(json!([])))
-}
-
-pub(crate) fn axis(kind: &str, name: &str) -> ParamSpec {
-    spec(kind, name, ValueType::Axis, Value::Int(-1))
-}
-
-pub(crate) fn flag(kind: &str, name: &str) -> ParamSpec {
-    spec(kind, name, ValueType::Bool, Value::Bool(false))
-}
-
-pub(crate) fn angle(kind: &str, name: &str, default: f64, min: f64, max: f64) -> ParamSpec {
-    ParamSpec {
-        min: Some(min),
-        max: Some(max),
-        ..spec(kind, name, ValueType::Angle, Value::Angle(default))
-    }
-}
-
-fn spec(kind: &str, name: &str, ty: ValueType, default: Value) -> ParamSpec {
-    let unit = match ty {
-        ValueType::Length | ValueType::Point | ValueType::Profile => UnitKind::Length,
-        ValueType::Angle => UnitKind::Angle,
-        _ => UnitKind::None,
-    };
-    let (min, max) = match ty {
-        ValueType::Length => (Some(0.0), Some(MAX_COORDINATE)),
-        ValueType::Bool
-        | ValueType::Text
-        | ValueType::Support
-        | ValueType::SketchRef
-        | ValueType::SketchData
-        | ValueType::Elements
-        | ValueType::Axis => (None, None),
-        _ => (Some(-MAX_COORDINATE), Some(MAX_COORDINATE)),
-    };
-    ParamSpec {
-        name: name.to_owned(),
-        label_key: format!("feat.{kind}.{name}"),
-        ty,
-        default,
-        min,
-        max,
-        unit,
-    }
-}
-
-pub(crate) fn length(kind: &str, name: &str, default: f64) -> ParamSpec {
-    spec(kind, name, ValueType::Length, Value::Length(default))
-}
-
-pub(crate) fn point(kind: &str, name: &str, default: [f64; 3]) -> ParamSpec {
-    spec(kind, name, ValueType::Point, Value::Point(default))
-}
-
-pub(crate) fn vector(kind: &str, name: &str, default: [f64; 3]) -> ParamSpec {
-    spec(kind, name, ValueType::Vector, Value::Vector(default))
-}
-
-pub(crate) fn placement(kind: &str) -> ParamSpec {
-    spec(
-        kind,
-        "placement",
-        ValueType::Transform,
-        Value::Transform(IDENTITY),
-    )
-}
-
-pub(crate) fn profile(kind: &str, name: &str, default: &[[f64; 2]]) -> ParamSpec {
-    spec(
-        kind,
-        name,
-        ValueType::Profile,
-        Value::Points2(default.to_vec()),
-    )
-}

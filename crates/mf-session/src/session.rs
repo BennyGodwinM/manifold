@@ -66,6 +66,9 @@ impl Session {
             .features
             .set_boolean_options(session.options.boolean);
         session
+            .features
+            .set_max_pattern_instances(session.options.max_pattern_instances);
+        session
     }
 
     /// The options.

@@ -7,6 +7,7 @@ use mf_cmd::{
 
 pub mod demo;
 mod documents;
+mod pick;
 mod sketcher;
 pub mod viewport;
 
@@ -155,6 +156,13 @@ const SIZES: &[(&str, &str, f64, f64, f64)] = &[
     ),
     ("size.text", "Text size", 14.0, 8.0, 32.0),
     ("size.text_small", "Small text size", 11.5, 7.0, 28.0),
+    (
+        "size.text_caption_min",
+        "Smallest action-bar label size",
+        9.5,
+        6.0,
+        28.0,
+    ),
     ("size.text_title", "Title text size", 16.0, 10.0, 40.0),
     ("size.topbar", "Top bar height", 46.0, 30.0, 90.0),
     ("size.tabbar", "Tab row height", 30.0, 22.0, 60.0),
@@ -289,6 +297,14 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("view.rotate_down", "Alt+Down"),
     ("view.zoom_in", "Alt+Equals"),
     ("view.zoom_out", "Alt+Minus"),
+    ("pick.next", "CloseBracket"),
+    ("pick.previous", "OpenBracket"),
+    ("pick.choose", "Ctrl+Enter"),
+    ("pick.choose_add", "Ctrl+Shift+Enter"),
+    ("pick.filter_faces", "Alt+1"),
+    ("pick.filter_edges", "Alt+2"),
+    ("pick.filter_vertices", "Alt+3"),
+    ("pick.filter_features", "Alt+4"),
     ("sketch.exit", "Ctrl+E"),
     ("sketch.repeat", "Ctrl+R"),
     ("sketch.nudge.left", "Ctrl+Left"),
@@ -387,6 +403,7 @@ pub fn settings() -> Result<Settings, SettingError> {
     documents::define(&mut s)?;
     sketcher::define(&mut s)?;
     mf_session::SessionOptions::define_settings(&mut s)?;
+    pick::define(&mut s)?;
     register_strings(&s);
     Ok(s)
 }
@@ -448,7 +465,21 @@ const MODEL: &[&str] = &[
     "part.prism",
     "part.plane",
     "part.sketch",
+    "part.pad",
+    "part.pocket",
+    "part.shaft",
+    "part.groove",
+    "part.hole",
+    "knowledge.new",
 ];
+const DRESS_UP: &[&str] = &[
+    "part.fillet",
+    "part.chamfer",
+    "part.draft",
+    "part.shell",
+    "part.thickness",
+];
+const TRANSFORM: &[&str] = &["part.rect_pattern", "part.circ_pattern", "part.mirror"];
 const REVIEW: &[&str] = &[
     "measure.mass_properties",
     "part.define_in_work",
@@ -550,6 +581,8 @@ pub fn action_bar() -> ActionBarLayout {
         sections: vec![
             Section::new("standard", "Standard", STANDARD),
             Section::new("model", "Model", MODEL),
+            Section::new("dress_up", "Dress-Up", DRESS_UP),
+            Section::new("transform", "Transform", TRANSFORM),
             Section::new("review", "Review", REVIEW),
             Section::new("view", "View", VIEW),
             Section::new("tools", "Tools", TOOLS),

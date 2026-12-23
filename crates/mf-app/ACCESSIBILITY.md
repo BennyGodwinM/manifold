@@ -12,9 +12,9 @@ registry.
 |---|---|
 | Tab / Shift+Tab | Next or previous control; a dialog keeps them inside itself |
 | F6 / Shift+F6 | Next or previous region: top bar, tree, viewport, action bar, open panel |
-| Enter, Space | Activate the focused control |
-| Escape | Close the top-most menu, list, panel or dialog; focus returns to where it was |
-| Menu key, Shift+F10 | Context menu of the focused tree row or document tab |
+| Enter, Space | Activate the focused control (in a definition panel Enter is OK, see below) |
+| Escape | End keyboard picking, else close the top-most menu, list, panel or dialog; focus returns to where it was |
+| Menu key, Shift+F10 | Context menu of the focused tree row, document tab or numeric panel field (Edit formula, Clear formula) |
 
 F6, Shift+F6 and every command shortcut below can be changed in
 Preferences, Key bindings. Tab, Enter, Space, Escape, arrows, Home and End are
@@ -37,10 +37,10 @@ fixed.
 | Section tabs | Tab | string table `section.*` | selected | Tab or Left/Right/Home/End; Down goes to the buttons |
 | Collapse toggle | Button | string table | - | In the section group |
 | Action buttons | Button | command label | disabled | Tab or Left/Right/Up/Down/Home/End; Enter |
-| Panel number and vector fields | TextInput | parameter label, axis and unit | value, invalid | First field is focused on opening; Tab; Enter accepts |
+| Panel number and vector fields | TextInput | parameter label, axis and unit | value, invalid | First field is focused on opening; Tab; Enter is OK |
 | Panel check box | CheckBox | parameter label | checked | Space |
-| Panel choices | ComboBox | parameter label | value | Enter, Tab, Enter |
-| Panel OK, Cancel, Preview | Button | string table | disabled | Tab; Enter; Escape cancels |
+| Panel choices | ComboBox | parameter label | value | Space, Tab, Enter |
+| Panel OK, Cancel, Preview | Button | string table | disabled | Tab; Space presses; Enter is OK; Escape cancels |
 | Window title bars | TitleBar | string table `ui.a11y.move_window` | - | Tab; arrows move the window |
 | Window close cross | Button | egui ("Close window", English) | - | Tab; Enter; Escape |
 | Properties, Help, Log, Crash Close | Button | string table | - | Initial focus; Enter or Escape |
@@ -62,6 +62,45 @@ fixed.
 | Viewport | Image | string table `ui.viewport.name` | value "N selected", description of its keys | F6 or Tab; arrows rotate, +/- zoom, Home fits |
 | Axis triad | Button x, y, z | string table `ui.triad.hint` | - | Tab after the viewport; Enter |
 | Scroll bars | ScrollBar | string table | - | Pointer; lists follow the focused control |
+| Selection filter (status bar): Faces, Edges, Vertices, Features | Button | string table | selected | Tab; Enter; Alt+1 to Alt+4 |
+| Panel reference field (profile, support, faces, edges, axis, direction, features, limiting face, neutral element) | Button | parameter label and what it holds | selected (takes the next pick) | Tab; then arrows to a tree row and Enter, or pick in the view (`]`, Enter) |
+| Panel reference Remove, New sketch | Button | string table, with the item | - | Tab; Space |
+| Panel axis sketch line | ComboBox | string table `panel.axis.name` | value | Space, Tab, Enter |
+| Panel thickness of a listed face | TextInput | "Thickness of {face} (unit)" | value | Tab; type |
+| Panel field menu (on a numeric field) | menu of Edit formula, Clear formula | entry text | first entry focused | Menu key or Shift+F10 opens; Tab moves; Enter |
+| Panel f(x) | Button | string table `panel.formula.button` | selected while a formula drives the field | Tab; Enter; or type `=` in the field |
+| Parameter and relation rows | TreeItem | row text | as other rows | Arrows; Enter edits; F2 edits a parameter; Delete removes a parameter or clears a formula; Menu key |
+| Parameter window | Window of TextInput, ComboBox, OK, Cancel | string table `knowledge.*` | value; refusal announced | Name is focused; Tab; Enter accepts; Escape closes |
+
+## Faces, edges and vertices
+
+| Keys | Effect |
+|---|---|
+| `]` / `[` (`pick.next`, `pick.previous`) | Highlight the next or previous face, edge or vertex that the selection filter allows, hidden ones too; its name is put in the status line |
+| Arrows | Step the highlight while picking lasts |
+| Enter, Ctrl+Enter | Select the highlight (`pick.choose`); an open panel takes it as a reference |
+| Shift+Enter, Ctrl+Shift+Enter | Add the highlight to the selection or take it out (`pick.choose_add`) |
+| Escape | End picking |
+
+`]` or `[` starts keyboard picking mode. Until it ends, the arrows, Enter,
+Shift+Enter and Escape belong to it wherever the focus was: they do not turn
+the view, walk the tree or press a button. Escape, Tab, F6, a click, typing in
+a field or moving the pointer over the view ends it. The status line says so.
+
+## Definition panels
+
+Enter is OK from any control of the panel and from the view, except while a text
+field holds a value that cannot be read (Enter then does nothing) and while a
+list is open (Enter chooses the entry). Escape is Cancel. Space presses the
+focused button, list or reference field. A focused reference field takes the
+arrows: they choose a tree row, Enter puts it into the field, Escape drops the
+choice. Errors are shown in the panel, with the field they name outlined;
+messages in the corner keep to the side of the panel.
+
+The shortcuts can be changed in Preferences. A highlighted face that is turned
+away is drawn through the solid. A new parameter is `knowledge.new` in the
+action bar, command search, or the menu of the Parameters row. A failed feature
+has a disc badge and a warned one a triangle.
 
 Standard views are Ctrl+1 to Ctrl+7, fit all is F, rotate is Alt+arrows and
 zoom is Alt+Equals and Alt+Minus, all without the viewport having focus. The
@@ -95,12 +134,16 @@ buttons or command search, and Sketch Analysis selects elements and constraints
 from its rows, after which `sketch.edit_dimension`, `sketch.reference` and
 Delete work on them.
 
+With no tool running, `]` and `[` (then the arrows too) step through the sketch
+elements and the origin, and the status line names each; Enter selects,
+Shift+Enter adds or removes, Escape ends picking. Constraints and operations
+then apply to the selection.
+
 Not reachable by keyboard:
 
-- Picking arbitrary geometry in the sketch (click, Ctrl+click, rectangle
-  selection). Sketch Analysis rows select only what they name; `sketch.select`
-  and `sketch.select_constraints` take ids for scripts and macros. Dragging
-  geometry and dimension values needs a pointer (geometry can be nudged).
+- Rectangle selection, and picking constraints (Sketch Analysis rows select
+  what they name). Dragging geometry and dimension values needs a pointer
+  (geometry can be nudged).
 - The picks and placements of the Constraint tool and of the operation tools;
   their typed values (radius, lengths, distance, angle, factor, copies) are
   fields. The right-click alternatives are also commands (`sketch.dim.*`).
@@ -111,7 +154,6 @@ Not reachable by keyboard:
 - A profile cannot be ended without a pointer except by Escape, which keeps the
   segments already placed.
 - Snapping follows the pointer; typed values are not snapped.
-- Picking a planar face as support (planes can be selected in the tree).
 
 State is not by colour alone for construction geometry (dashed) or selection
 (thicker lines, larger points). Fully, over- and inconsistently constrained
@@ -145,11 +187,14 @@ trap, focus return, Tab order, F6, arrow groups and the viewport.
 
 ## Known limits
 
+- Parameters that do not apply to the current choice (for example the length of
+  an up-to limit) are not shown and so are not in the tree; their values stay.
 - Not tried with a real screen reader (Narrator, NVDA); only the AccessKit
   output was checked.
-- Faces and edges cannot be picked in the 3-D view by keyboard. Selection is by
-  node in the tree. In the 3-D view selection is shown by a colour tint; the
-  non-colour cues are the tree outline and the announced count.
+- Faces, edges and vertices can be picked by keyboard in parts only; in a
+  product, selection is by node. In the 3-D view selection and highlight are
+  colour; the non-colour cues are the thicker edges and dots, the element's name
+  in the status line, the tree outline and the announced count.
 - A few names come from egui itself and are in English, such as "Close window".
 - The colour picker pop-up is not comfortable by keyboard; use the hex field.
 - Disabled buttons are not Tab stops.

@@ -36,9 +36,53 @@ fn param_label(name: &str) -> &'static str {
         "axis" => "Axis",
         "first_angle" => "First angle",
         "second_angle" => "Second angle",
-        _ => "Value",
+        "limit" => "Limit",
+        "limit_plane" => "Limiting plane or face",
+        "offset" => "Offset",
+        "reference" => "Offset from plane or face",
+        "edges" => "Edges",
+        "propagate" => "Propagate along tangent edges",
+        "mode" => "Mode",
+        "distance" => "Distance",
+        "second_distance" => "Second distance",
+        "angle" => "Angle",
+        "position" => "Positioning sketch",
+        "u" => "Position U",
+        "v" => "Position V",
+        "type" => "Type",
+        "diameter" => "Diameter",
+        "depth" => "Depth",
+        "extent" => "Extent",
+        "bottom" => "Bottom",
+        "bottom_angle" => "Bottom angle",
+        "counterbore_diameter" => "Counterbore diameter",
+        "counterbore_depth" => "Counterbore depth",
+        "countersink_diameter" => "Countersink diameter",
+        "countersink_angle" => "Countersink angle",
+        "taper_angle" => "Taper angle",
+        "direction" => "Direction",
+        "faces_to_remove" => "Faces to remove",
+        "thickness" => "Thickness",
+        "outside_thickness" => "Outside thickness",
+        "other_thickness" => "Other thickness faces",
+        "faces" => "Faces",
+        "neutral" => "Neutral element",
+        "pull" => "Pulling direction",
+        other => crate::pattern::param_label(other).unwrap_or("Value"),
     }
 }
+
+/// Messages of the built-in features that depend on a number.
+const ERRORS: [(&str, &str); 2] = [
+    (
+        "feat.error.no_profile_one",
+        "the sketch has no closed profile (1 problem found)",
+    ),
+    (
+        "feat.error.no_profile_many",
+        "the sketch has no closed profile ({count} problems found)",
+    ),
+];
 
 /// The container of user parameters: a node without a result.
 fn register_parameters(registry: &mut FeatureRegistry) {
@@ -60,10 +104,17 @@ fn register_parameters(registry: &mut FeatureRegistry) {
 
 pub(crate) fn register_builtins(registry: &mut FeatureRegistry, context: &Arc<Context>) {
     register_parameters(registry);
+    mf_diag::i18n::register(&ERRORS);
+    mf_diag::i18n::register(&crate::refs::STRINGS);
     let mut all = builtins();
     all.push(crate::sketch::kind());
     all.extend(crate::sweeps::kinds());
-    for k in all {
+    all.extend(crate::dress::kinds());
+    all.extend(crate::dress_faces::kinds());
+    all.push(crate::hole::kind());
+    all.extend(crate::pattern::kinds());
+    for mut k in all {
+        crate::schema::declare(k.kind, &mut k.params);
         let schema = FeatureSchema {
             kind: k.kind.to_owned(),
             label_key: format!("feat.{}.label", k.kind),

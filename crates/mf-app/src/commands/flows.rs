@@ -36,7 +36,18 @@ pub fn session(s: &mut AppState, id: &str, args: &Args) -> Result<(), String> {
         "doc.recover" => recover(s, args),
         "edit.undo" | "edit.redo" => history(s, id, args),
         "feature.delete" if !has("node") && s.sketch.is_some() => crate::sketcher::delete_chosen(s),
+        "feature.delete" if !has("node") && s.tree.chosen.is_some() => {
+            super::knowledge::delete_chosen(s)
+        }
         "feature.delete" if !has("node") => delete_selected(s),
+        "feature.rename" if !has("node") && s.tree.chosen.is_some() => {
+            match s.tree.chosen.and_then(|id| s.tree.item(id)).cloned() {
+                Some(crate::knowledge::Item::Parameter(name)) => {
+                    crate::knowledge::dialog::edit(s, &name)
+                }
+                _ => Err(crate::strings::tr("ui.error.select_first")),
+            }
+        }
         "feature.rename" if !has("node") => {
             let node = selected(s)?;
             s.tree.begin_rename(node);
@@ -290,15 +301,29 @@ fn component(s: &mut AppState) -> Result<(), String> {
     ask(s, Purpose::Component)
 }
 
+/// Mass properties of the node asked for. From the interface, something with
+/// no solid (a plane, a sketch) stands for the whole part, and a part without
+/// one is a plain message saying what to select, not an error.
 fn measure(s: &mut AppState, args: &Args) -> Result<(), String> {
     let mut args = args.clone();
-    if !args.contains_key("node") {
-        let root = s.session.active().map(|d| d.document().root());
-        let node = s.selection().first().copied().or(root);
-        let node = node.ok_or_else(|| tr("ui.error.no_document"))?;
-        args.insert("node".to_owned(), Value::from(node.0));
+    let root = s.session.active().map(|d| d.document().root());
+    let asked = args.get("node").and_then(Value::as_u64).map(NodeId);
+    let node = asked.or_else(|| s.selection().first().copied()).or(root);
+    let mut node = node.ok_or_else(|| tr("ui.error.no_document"))?;
+    let measurable = |s: &mut AppState, n: NodeId| s.session.mass_of(n).is_ok();
+    if s.interactive && !measurable(s, node) {
+        match root.filter(|&r| r != node && measurable(s, r)) {
+            Some(r) => node = r,
+            None => {
+                let name = crate::doc::node_name(&s.session, root.unwrap_or(node));
+                let text = tr_args("ui.prompt.nothing_to_measure", &[("name", &name)]);
+                s.prompt.clone_from(&text);
+                s.notify(text);
+                return Ok(());
+            }
+        }
     }
-    let node = NodeId(args.get("node").and_then(Value::as_u64).unwrap_or(0));
+    args.insert("node".to_owned(), Value::from(node.0));
     let report: Report = run(s, "measure.mass_properties", &args)?;
     s.properties = Some(Properties::measured(node, s.epoch, &report.data));
     Ok(())

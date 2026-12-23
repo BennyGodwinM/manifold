@@ -7,6 +7,7 @@
 
 mod keys;
 pub mod node;
+pub mod picking;
 
 use egui::{Context, EventFilter, Id, Popup, Response, Stroke, StrokeKind, Ui};
 
@@ -75,6 +76,8 @@ pub struct Focus {
     last: Drawn,
     /// Open windows, the newest last, with the focus each took over.
     stack: Vec<(Overlay, Option<Id>)>,
+    /// Keyboard picking mode has taken the keys.
+    pub(crate) picking: bool,
     /// The window waiting to place the focus on its first control.
     initial: Option<(Overlay, u8)>,
     /// A widget to focus, and how often it has been asked for.
@@ -88,6 +91,8 @@ pub struct Focus {
     pub(crate) keyboard_menu: Option<Id>,
     /// The next menu entry drawn takes the focus.
     menu_first: u8,
+    /// The pass in which a menu entry last asked for the keyboard.
+    menu_pass: u64,
     /// Title bars drawn this frame, which the arrows move.
     title_bars: Vec<Id>,
     /// Set by the search field while its result list shows.
@@ -127,6 +132,11 @@ impl Focus {
     }
 
     /// True if `id` was drawn as part of `region` in the last frame.
+    /// The window on top, which has the keys.
+    pub fn top(&self) -> Option<Overlay> {
+        self.stack.last().map(|s| s.0)
+    }
+
     pub fn in_region(&self, region: Region, id: Id) -> bool {
         self.last.regions[region as usize].contains(&id)
             || self.now.regions[region as usize].contains(&id)
@@ -163,9 +173,12 @@ impl Focus {
 
     /// Call for every entry of a menu, in order.
     pub fn menu_entry(&mut self, response: &Response) {
-        if self.menu_first == 0 {
+        // Only the first entry of a pass asks; a later one would take it over.
+        let pass = response.ctx.cumulative_pass_nr();
+        if self.menu_first == 0 || self.menu_pass == pass {
             return;
         }
+        self.menu_pass = pass;
         if response.has_focus() {
             self.menu_first = 0;
         } else {
@@ -264,6 +277,8 @@ pub fn begin(
     if capturing {
         return;
     }
+    picking::begin(ctx, state, queue);
+    crate::panel::keys::begin(ctx, state);
     keys::escape(ctx, state, queue);
     keys::arrows(ctx, &mut state.focus);
     keys::regions(ctx, state);

@@ -9,8 +9,10 @@ use mf_topo::Body;
 
 use crate::combine::{ASSEMBLE, CombineMode, combine};
 use crate::context::Context;
+use crate::plane::plane;
 use crate::registry::{FeatureEval, FeatureOutput};
 use crate::schema::{FeatureSchema, ParamSpec, Produces, profile_points};
+use crate::schema::{flag, offset, optional, support};
 use crate::schema::{length, placement, point, profile, vector};
 
 /// Reference plane.
@@ -37,6 +39,8 @@ pub const GROUP: &str = "asm.group";
 /// Reads parameters, falling back to the schema defaults.
 pub(crate) struct Params<'a> {
     pub(crate) node: &'a Node,
+    /// Settings and records shared by the evaluators.
+    pub(crate) context: &'a Context,
     schema: &'a FeatureSchema,
     /// The re-attach ratio of sub-shape references.
     pub(crate) margin: f64,
@@ -69,6 +73,13 @@ impl Params<'_> {
         }
     }
 
+    pub(crate) fn text(&self, name: &str) -> Result<&str, String> {
+        match self.value(name)? {
+            Value::Text(v) => Ok(v),
+            _ => Err(format!("{name}: expected text")),
+        }
+    }
+
     pub(crate) fn flag(&self, name: &str) -> Result<bool, String> {
         match self.value(name)? {
             Value::Bool(v) => Ok(*v),
@@ -76,7 +87,7 @@ impl Params<'_> {
         }
     }
 
-    fn vec3(&self, name: &str) -> Result<DVec3, String> {
+    pub(crate) fn vec3(&self, name: &str) -> Result<DVec3, String> {
         match self.value(name)? {
             Value::Point(p) | Value::Vector(p) => Ok(DVec3::from_array(*p)),
             _ => Err(format!("{name}: expected three numbers")),
@@ -104,6 +115,7 @@ impl FeatureEval for Builtin {
     fn evaluate(&self, node: &Node, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
         let params = Params {
             node,
+            context: &self.context,
             schema: &self.schema,
             margin: self.context.reference_margin(),
             boolean: self.context.boolean(),
@@ -114,7 +126,7 @@ impl FeatureEval for Builtin {
 
 /// The solid an input feature produced; `None` if it has no material (an
 /// empty nested body).
-fn solid_of(inputs: &Inputs, id: Option<NodeId>) -> Result<Option<Arc<Body>>, String> {
+pub(crate) fn solid_of(inputs: &Inputs, id: Option<NodeId>) -> Result<Option<Arc<Body>>, String> {
     let Some(id) = id else {
         return Ok(None);
     };
@@ -149,18 +161,10 @@ pub(crate) fn combined(
         CombineMode::Add => p.added(),
         other => other,
     };
-    combine(previous.as_ref(), Arc::new(tool), mode, tol, &p.boolean).map(FeatureOutput::Solid)
-}
-
-fn plane(p: &Params<'_>, _: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
-    Frame::from_origin_zx(
-        p.vec3("origin")?,
-        p.vec3("normal")?,
-        p.vec3("x_direction")?,
-        tol,
-    )
-    .map(FeatureOutput::Frame)
-    .map_err(|e| e.to_string())
+    let tool = Arc::new(tool);
+    let result = combine(previous.as_ref(), tool.clone(), mode, tol, &p.boolean)?;
+    p.context.tools.record(&result, p.node.id, &tool, mode);
+    Ok(FeatureOutput::Solid(result))
 }
 
 fn axis_system(p: &Params<'_>, _: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
@@ -268,6 +272,9 @@ pub(crate) fn builtins() -> Vec<Kind> {
                 point(PLANE, "origin", [0.0; 3]),
                 vector(PLANE, "normal", [0.0, 0.0, 1.0]),
                 vector(PLANE, "x_direction", [1.0, 0.0, 0.0]),
+                optional(support(PLANE, "reference")),
+                offset(PLANE, "offset"),
+                flag(PLANE, "reverse"),
             ],
             Some(plane as Function),
         ),

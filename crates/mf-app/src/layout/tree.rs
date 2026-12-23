@@ -21,6 +21,8 @@ use crate::theme::Look;
 pub(super) struct Events {
     pub(super) commands: Vec<(&'static str, Args)>,
     toggle: Option<NodeId>,
+    /// The parameter or relation row to choose, or none.
+    pub(super) chosen: Option<Option<NodeId>>,
     pub(super) rename: Option<NodeId>,
     hovered: Option<NodeId>,
     /// Text of the rename field, and whether editing ended.
@@ -107,6 +109,9 @@ fn apply(cx: &mut Ctx, events: Events) {
         cx.state.tree.begin_rename(node);
     }
     cx.state.tree.hovered = events.hovered;
+    if let Some(chosen) = events.chosen {
+        cx.state.tree.chosen = chosen;
+    }
     for (id, args) in events.commands {
         cx.queue.push((id.to_owned(), args));
     }
@@ -235,7 +240,7 @@ fn draw_row(
     if stops {
         cx.state.focus.entry(Region::Tree, response.id);
     }
-    let selected = selection.contains(&data.id);
+    let selected = selection.contains(&data.id) || tree.chosen == Some(data.id);
     if selected {
         // Outlined as well as filled, so that colour is not the only cue.
         ui.painter().rect(
@@ -269,10 +274,21 @@ fn draw_row(
     }
     let warned = data.state == TreeState::Warning;
     if failed(data) || warned {
-        // The same badge, in the accent colour for a warning.
-        let fill = if warned { look.c.accent } else { look.c.error };
+        // A disc for a failure and a triangle for a warning, so that colour is
+        // not the only difference.
         let at = icon.right_bottom();
-        ui.painter().circle_filled(at, s.gap * 0.8, fill);
+        if warned {
+            let r = s.gap;
+            let corners = vec![
+                at + Vec2::new(0.0, -r),
+                at + Vec2::new(r, r * 0.8),
+                at + Vec2::new(-r, r * 0.8),
+            ];
+            let shape = egui::Shape::convex_polygon(corners, look.c.accent, Stroke::NONE);
+            ui.painter().add(shape);
+        } else {
+            ui.painter().circle_filled(at, s.gap * 0.8, look.c.error);
+        }
         ui.painter().text(
             at,
             Align2::CENTER_CENTER,
@@ -341,6 +357,10 @@ fn pointer(
     events: &mut Events,
 ) {
     let data = row.node;
+    if crate::knowledge::synthetic(data.id) || data.kind == mf_doc::PARAMETERS_KIND {
+        super::tree_knowledge::pointer(ui, cx, tree, row, response, events);
+        return;
+    }
     let editable = cx
         .state
         .session
@@ -360,6 +380,8 @@ fn pointer(
     {
         events.commands.push(("feature.edit", node_args(data.id)));
     } else if response.clicked() {
+        events.chosen = Some(None);
+        cx.state.picks.selected.clear();
         let additive = ui.input(|i| i.modifiers.command || i.modifiers.shift);
         let mut nodes = if additive {
             selection.to_vec()

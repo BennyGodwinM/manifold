@@ -1,6 +1,7 @@
 //! The pieces of the 3DEXPERIENCE-style window.
 
 pub mod action_bar;
+pub mod caption;
 pub mod crash_dialog;
 pub mod dialogs;
 pub mod log_viewer;
@@ -12,6 +13,7 @@ pub mod top_bar;
 pub mod tree;
 mod tree_access;
 mod tree_keys;
+mod tree_knowledge;
 mod tree_menu;
 
 use mf_cmd::Args;

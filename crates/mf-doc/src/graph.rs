@@ -16,29 +16,46 @@ pub(crate) struct Deps {
     pub previous: Option<NodeId>,
     /// Result feature of a sequence container.
     pub result: Option<NodeId>,
+    /// Nodes named only by sub-shape references into the node's own body:
+    /// not inputs; their sub-shapes are looked up in `previous`.
+    pub soft: SmallVec<[NodeId; 1]>,
 }
 
 impl Deps {
-    /// Collects the inputs of a node; the parameter `skip` is not an input.
+    /// Collects the inputs of a node; the parameter `skip` is not an input,
+    /// and neither is a sub-shape's node for which `is_soft` holds.
     pub fn of(
         node: &Node,
         previous: Option<NodeId>,
         result: Option<NodeId>,
         skip: Option<&str>,
+        is_soft: impl Fn(NodeId) -> bool,
     ) -> Self {
         let mut list: SmallVec<[NodeId; 2]> = previous.into_iter().chain(result).collect();
         let mut seen: HashSet<NodeId> = list.iter().copied().collect();
+        let mut soft: SmallVec<[NodeId; 1]> = SmallVec::new();
+        let mut hard = HashSet::new();
         for (_, param) in node.params.iter().filter(|p| Some(p.0) != skip) {
+            let named = param.value.names_sub_shapes();
             for &id in param.value.refs() {
+                if named && is_soft(id) {
+                    if !soft.contains(&id) {
+                        soft.push(id);
+                    }
+                    continue;
+                }
+                hard.insert(id);
                 if seen.insert(id) {
                     list.push(id);
                 }
             }
         }
+        soft.retain(|id| !hard.contains(id));
         Self {
             list,
             previous,
             result,
+            soft,
         }
     }
 }

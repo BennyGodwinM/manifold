@@ -1,0 +1,165 @@
+//! The faces of the old body in the new one: their loops along the shortened
+//! edges, the trim lines and the end curves.
+
+use mf_geom::{ParamCurve, Surface};
+use mf_math::Interval;
+use mf_topo::{CoedgeSpec, EdgeId, FaceId, VertexId};
+
+use super::build::Build;
+use crate::error::OpsError;
+use crate::primitives::{degenerate, use_edge};
+
+/// A coedge of a loop being assembled.
+struct Use {
+    /// `None` for an edge that has vanished.
+    spec: Option<CoedgeSpec>,
+    edge: Option<EdgeId>,
+    end: VertexId,
+    /// The old vertex it ended at.
+    old_end: Option<VertexId>,
+}
+
+impl Build<'_> {
+    pub(super) fn old_faces(&mut self) -> Result<(), OpsError> {
+        for fid in self.body.face_ids() {
+            let face = self
+                .body
+                .face(fid)
+                .ok_or_else(|| self.cx.invalid("missing face".into()))?
+                .clone();
+            let mut loops = Vec::with_capacity(face.loops.len());
+            for &l in &face.loops {
+                let mut chain = Vec::new();
+                for c in self.body.coedges_of_loop(l) {
+                    chain.push(self.old_use(&face.surface, c)?);
+                }
+                self.close_trims(fid, &face.surface, &mut chain)?;
+                chain.retain(|u| u.spec.is_some());
+                loops.push(chain);
+            }
+            // A face used up is left with no edges, or with one edge run there
+            // and back.
+            let used_up = self.collapse
+                && matches!(&loops[..], [l] if l.is_empty()
+                    || matches!(&l[..], [a, b] if a.edge == b.edge));
+            if used_up {
+                continue;
+            }
+            let new = self.b.face(face.surface.clone(), face.reversed, face.name);
+            for chain in loops {
+                self.b
+                    .add_loop(new, chain.into_iter().filter_map(|u| u.spec).collect());
+            }
+        }
+        Ok(())
+    }
+
+    fn old_use(&self, surface: &Surface, id: mf_topo::CoedgeId) -> Result<Use, OpsError> {
+        let c = self
+            .body
+            .coedge(id)
+            .ok_or_else(|| self.cx.invalid("missing coedge".into()))?;
+        let old_end = self.body.coedge_vertices(id).map(|v| v.1);
+        let Some(edge) = c.edge else {
+            let v = self.vertex(c.vertex.unwrap_or(VertexId(u32::MAX)))?;
+            return Ok(Use {
+                spec: Some(degenerate(v, (c.pcurve.clone(), c.pcurve_range))),
+                edge: None,
+                end: v,
+                old_end,
+            });
+        };
+        if let Some(s) = self.strips.iter().position(|s| s.edge == edge) {
+            let i = usize::from(self.strips[s].coedges[0] != id);
+            let Some((rail, flipped)) = &self.rails[s][i] else {
+                return Ok(Use {
+                    spec: None,
+                    edge: None,
+                    end: self.points[self.plan.ends[s][0].map_or(0, |e| e.points[i])],
+                    old_end,
+                });
+            };
+            let back = c.reversed != *flipped;
+            let near = c.pcurve.eval(c.pcurve_range.mid());
+            let (spec, _) = self.coedge(surface, rail, back, Some((0.5, near)))?;
+            return Ok(Use {
+                spec: Some(spec),
+                edge: Some(rail.id),
+                end: rail.ends[usize::from(!back)],
+                old_end,
+            });
+        }
+        if let Some(&v) = self.gone.get(&edge) {
+            return Ok(Use {
+                spec: None,
+                edge: None,
+                end: v,
+                old_end,
+            });
+        }
+        let e = self.kept.get(&edge).ok_or_else(|| self.cx.no_edge(edge))?;
+        let old = self.body.edge(edge).ok_or_else(|| self.cx.no_edge(edge))?;
+        // Parameters correspond by fraction, so a shortened edge needs only the
+        // matching part of its pcurve.
+        let at = |t: f64| (t - old.range.lo) / old.range.length();
+        let (mut f0, mut f1) = (at(e.range.lo), at(e.range.hi));
+        if c.reversed {
+            (f0, f1) = (1.0 - f1, 1.0 - f0);
+        }
+        let pc = if e.range == old.range {
+            (c.pcurve.clone(), c.pcurve_range)
+        } else if f0 >= -1e-9 && f1 <= 1.0 + 1e-9 {
+            let r = c.pcurve_range;
+            (c.pcurve.clone(), Interval::new(r.lerp(f0), r.lerp(f1)))
+        } else {
+            let near = c.pcurve.eval(c.pcurve_range.mid());
+            let (spec, _) = self.coedge(surface, e, c.reversed, Some((0.5, near)))?;
+            return Ok(Use {
+                spec: Some(spec),
+                edge: Some(e.id),
+                end: e.ends[usize::from(!c.reversed)],
+                old_end,
+            });
+        };
+        Ok(Use {
+            spec: Some(use_edge(e.id, c.reversed, pc)),
+            edge: Some(e.id),
+            end: e.ends[usize::from(!c.reversed)],
+            old_end,
+        })
+    }
+
+    /// Puts the end curves across the corners this loop had.
+    fn close_trims(
+        &self,
+        face: FaceId,
+        surface: &Surface,
+        chain: &mut Vec<Use>,
+    ) -> Result<(), OpsError> {
+        for &(f, v, curve) in &self.plan.trims {
+            if f != face {
+                continue;
+            }
+            let Some(at) = chain.iter().position(|u| u.old_end == Some(v)) else {
+                continue;
+            };
+            let e = &self.curves[curve];
+            let back = chain[at].end != e.ends[0];
+            let (from, to) = (usize::from(back), usize::from(!back));
+            if chain[at].end != e.ends[from] {
+                return Err(self
+                    .cx
+                    .unsupported(format!("the face at vertex {v} does not close up")));
+            }
+            let (spec, _) = self.coedge(surface, e, back, None)?;
+            let added = Use {
+                spec: Some(spec),
+                edge: Some(e.id),
+                end: e.ends[to],
+                old_end: None,
+            };
+            chain.insert(at + 1, added);
+        }
+        Ok(())
+    }
+}

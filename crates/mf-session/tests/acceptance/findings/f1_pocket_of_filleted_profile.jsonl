@@ -1,0 +1,8 @@
+{"id":"doc.new_part","args":{"name":"Finding"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[60,0]},{"op":"add_point","at":[60,40]},{"op":"add_point","at":[0,40]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0}]}}
+{"id":"feature.insert","args":{"kind":"part.pad","params":{"profile":6,"length":12}}}
+{"id":"sketch.create","args":{"support":{"node":7,"face":{"role":"end_cap"}}}}
+{"id":"sketch.edit","args":{"node":8,"ops":[{"op":"add_point","at":[10,10]},{"op":"add_point","at":[30,10]},{"op":"add_point","at":[30,30]},{"op":"add_point","at":[10,30]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"fillet","a":4,"b":5,"radius":5},{"op":"fillet","a":5,"b":6,"radius":5},{"op":"fillet","a":6,"b":7,"radius":5},{"op":"fillet","a":7,"b":4,"radius":5}]}}
+{"id":"feature.insert","args":{"kind":"part.pocket","params":{"profile":8,"length":4}}}
+{"id":"measure.mass_properties","args":{"node":5}}

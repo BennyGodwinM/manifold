@@ -11,6 +11,9 @@ add a new file for the new version and a test for it.
 | `v3_part_with_display.mfd` | Schema 3: block, cylinder (in work) and sphere in one body, with its `DISP` cache. |
 | `v3_sketches.mfd` | Schema 3: three sketches (on a plane and on a face), two pads, a shaft, a sub-shape reference, with its `DISP` cache. |
 | `v3_knowledge.mfd` | Schema 3: user parameters, two driven sketch dimensions (one named), a pad driven by a parameter, with its `DISP` cache. |
+| `v3_part_dressup.mfd` | Schema 3: a pad, Draft Angle, Shell and Thickness (with a face of another thickness), with its `DISP` cache. |
+| `v3_patterns.mfd` | Schema 3: a pad, a rectangular pattern of a boss, a circular pattern and a mirror of a hole, with its `DISP` cache. |
+| `v3_offset_plane.mfd` | Schema 3: a pad driven by a parameter, a plane offset from xy by a formula, a sketch on it and a pocket, with its `DISP` cache. |
 
 None of these files stores the hidden `assemble` parameter of solid features,
 so each opens with its features assembled (separate lumps, volumes summed), as

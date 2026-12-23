@@ -9,6 +9,8 @@ use super::{Harness, Pos2};
 use crate::sketcher::Projector;
 
 mod constraints;
+mod design;
+mod design_perf;
 mod operations;
 mod perf;
 mod select;
@@ -292,7 +294,9 @@ fn the_sketch_command_alone_asks_for_a_support() {
 
 #[test]
 fn a_planar_face_picked_in_the_view_supports_a_sketch() {
-    let mut h = Harness::rendering();
+    let Some(mut h) = Harness::rendering() else {
+        return;
+    };
     h.run("doc.new_part", json!({"name": "Box"}));
     h.run(
         "feature.insert",

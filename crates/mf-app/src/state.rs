@@ -47,10 +47,16 @@ pub struct AppState {
     pub sections: HashMap<String, String>,
     pub prompt: String,
     pub panel: Option<FeaturePanel>,
+    /// A panel waiting for its profile to be sketched.
+    pub panel_stash: Option<crate::panel::Stash>,
+    /// The open parameter window.
+    pub knowledge: Option<crate::knowledge::dialog::Dialog>,
     /// The sketch being edited in the Sketcher workbench.
     pub sketch: Option<Box<crate::sketcher::Sketcher>>,
     /// The Sketch command is waiting for a plane or planar face.
     pub sketch_pick: bool,
+    /// Sub-elements hovered and selected.
+    pub picks: crate::pick::Picks,
     /// Node whose properties are shown.
     pub properties: Option<crate::layout::properties::Properties>,
     pub confirm: Option<Confirm>,
@@ -122,8 +128,11 @@ impl AppState {
                 .collect(),
             prompt: tr("ui.prompt.idle"),
             panel: None,
+            panel_stash: None,
+            knowledge: None,
             sketch: None,
             sketch_pick: false,
+            picks: Default::default(),
             properties: None,
             confirm: None,
             recovery: Vec::new(),
@@ -180,7 +189,14 @@ impl AppState {
         }
         crate::sketcher::sync(self);
         self.scene.sync(&mut self.session);
-        self.tree.sync(&mut self.session, self.epoch);
+        let shown = (
+            self.flag("tree.show_parameters"),
+            self.flag("tree.show_relations"),
+        );
+        let units = self.units();
+        self.tree.sync(&mut self.session, self.epoch, shown, units);
+        crate::pick::warm(self);
+        crate::pick::prune(self);
     }
 
     /// Everything changed, for instance after a failed command.

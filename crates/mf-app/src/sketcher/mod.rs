@@ -14,6 +14,7 @@ mod fields;
 mod geometric;
 mod input;
 mod interact;
+mod keyboard;
 mod measure;
 mod model;
 mod operate;
@@ -57,6 +58,7 @@ pub use fields::show as field_bar;
 pub use geometric::Geo;
 pub use input::viewport as pointer;
 pub use interact::{arc_operation, nudge, operate};
+pub use keyboard::{cycle, take_element};
 pub use operate::Op;
 pub use plane::Projector;
 pub use session::{enter, exit, look_at_sketch, pick_face, start, sync};
@@ -125,6 +127,7 @@ fn kinds_of(s: &AppState) -> Kinds {
     let on = |name: &str| s.flag(&format!("sketch.snap.{name}"));
     Kinds {
         grid: on("grid"),
+        axes: on("axes"),
         point: on("point"),
         midpoint: on("midpoint"),
         centre: on("centre"),

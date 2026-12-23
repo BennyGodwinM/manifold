@@ -4,7 +4,27 @@ use egui::{Align, Layout, Ui};
 use mf_session::Mode;
 
 use super::Ctx;
+use crate::pick::Filter;
 use crate::strings::{tr, tr_args};
+
+/// The selection filter, as buttons; drawn right to left.
+fn filter(ui: &mut Ui, cx: &mut Ctx) {
+    let words = ["features", "vertices", "edges", "faces"];
+    for ((setting, command), word) in Filter::KEYS.into_iter().rev().zip(words) {
+        let on = cx.state.flag(setting);
+        let text = tr(&format!("pick.filter.{word}"));
+        let button = ui.add(egui::Button::selectable(on, text.clone()).small());
+        crate::a11y::node::button(&button, &text);
+        crate::a11y::node::edit(&button, |n| n.set_toggled(on.into()));
+        cx.state
+            .focus
+            .region(crate::a11y::Region::Viewport, button.id);
+        let button = button.on_hover_text(tr(&format!("cmd.{command}.tooltip")));
+        if button.clicked() {
+            cx.invoke(command);
+        }
+    }
+}
 
 pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
     let look = *cx.look;
@@ -25,6 +45,14 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
             let dim = |t: String| egui::RichText::new(t).color(look.c.text_dim);
             ui.label(dim(units));
             ui.separator();
+            filter(ui, cx);
+            ui.separator();
+            // The element under the pointer or the keyboard, by name.
+            if let Some(element) = cx.state.picks.hover.clone() {
+                let name = crate::pick::label(cx.state, &element);
+                crate::a11y::node::announce(&ui.label(egui::RichText::new(name).strong()));
+                ui.separator();
+            }
             crate::a11y::node::announce(&ui.label(dim(selected)));
             if let Some(sketch) = crate::sketcher::status(cx.state) {
                 ui.separator();

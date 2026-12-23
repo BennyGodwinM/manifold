@@ -24,7 +24,9 @@ mod ends;
 mod faces;
 mod guard;
 mod junction;
+mod kept;
 mod meet;
+mod names;
 mod pcurve;
 mod plan;
 mod section;
@@ -38,6 +40,7 @@ use mf_math::Tol;
 use mf_topo::{Body, BodyKind, EdgeId, FaceId, FaceName, NameIndex, Role, VertexId};
 
 use crate::error::OpsError;
+use names::{edge_element, vertex_element};
 
 /// Limits and switches of a fillet or chamfer.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -278,6 +281,8 @@ fn run(
         .zip(first)
         .map(|(d, f)| strip::finish(&cx, body, d, shape, f))
         .collect::<Result<Vec<_>, _>>()?;
+    let fillet = matches!(shape, Shape::Fillet(_));
+    guard::overlaps(&cx, body, &strips, fillet)?;
     let plan = ends::plan(&cx, body, &strips)?;
 
     let names = NameIndex::new(body, tol);
@@ -301,7 +306,14 @@ fn run(
         .map(|c| FaceName::new(opts.feature, role, vertex_element(&names, c.vertex)))
         .collect();
 
-    let built = build::build(&cx, body, &strips, &plan, &blend_names, &corner_names);
+    let built = build::build(
+        &cx,
+        body,
+        &strips,
+        &plan,
+        [&blend_names, &corner_names],
+        !fillet,
+    );
     // A collision explains a failure better than the checker does.
     guard::check(&cx, body, &strips)?;
     built
@@ -353,51 +365,4 @@ fn first_sides(body: &Body, drafts: &[strip::Draft]) -> Vec<usize> {
         }
     }
     first.into_iter().map(|f| f.unwrap_or(0)).collect()
-}
-
-/// FNV-1a, which does not change between builds.
-fn hash(words: impl IntoIterator<Item = u64>) -> u64 {
-    words
-        .into_iter()
-        .flat_map(u64::to_le_bytes)
-        .fold(0xcbf2_9ce4_8422_2325, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        })
-}
-
-fn words(n: &FaceName) -> [u64; 4] {
-    let role = match n.origin.role {
-        Role::Primitive => 0,
-        Role::StartCap => 1,
-        Role::EndCap => 2,
-        Role::Side => 3,
-        Role::Blend => 4,
-        Role::Other(k) => 0x1_0000 + u64::from(k),
-    };
-    [n.origin.feature, role, n.origin.element, u64::from(n.piece)]
-}
-
-fn edge_element(names: &NameIndex, edge: EdgeId, faces: [FaceId; 2], body: &Body) -> u64 {
-    match names.name_of_edge(edge) {
-        Some(n) => hash(n.faces.iter().flat_map(words).chain([u64::from(n.piece)])),
-        // Unnamed input: the ids are all there is.
-        None => hash(
-            faces
-                .map(|f| u64::from(f.0))
-                .into_iter()
-                .chain([u64::from(edge.0), body.edge_ids().len() as u64]),
-        ),
-    }
-}
-
-fn vertex_element(names: &NameIndex, v: VertexId) -> u64 {
-    match names.name_of_vertex(v) {
-        Some(n) => hash(
-            n.faces
-                .iter()
-                .flat_map(words)
-                .chain([u64::from(n.piece), 1]),
-        ),
-        None => hash([u64::from(v.0), 1]),
-    }
 }

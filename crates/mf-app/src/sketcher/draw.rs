@@ -173,7 +173,7 @@ fn snap_glyph(painter: &egui::Painter, look: &Look, at: Pos2, snap: &Snap) {
     let stroke = Stroke::new(s.line, c.snap);
     // A marker on the point itself.
     match snap.at {
-        Some(At::Point(_) | At::Centre(_)) => {
+        Some(At::Point(_) | At::Centre(_) | At::Origin) => {
             painter.circle_stroke(at, half * 0.9, stroke);
         }
         Some(At::Midpoint(_)) => {
@@ -183,7 +183,7 @@ fn snap_glyph(painter: &egui::Painter, look: &Look, at: Pos2, snap: &Snap) {
                 stroke,
             ));
         }
-        Some(At::Curve(_) | At::Intersection(..)) => {
+        Some(At::Curve(_) | At::Intersection(..) | At::AxisH | At::AxisV) => {
             painter.line_segment([at - Vec2::splat(half), at + Vec2::splat(half)], stroke);
             painter.line_segment(
                 [at + Vec2::new(-half, half), at + Vec2::new(half, -half)],

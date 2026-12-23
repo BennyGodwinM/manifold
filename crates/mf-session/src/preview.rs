@@ -103,7 +103,12 @@ impl Session {
                 .and_then(|s| s.param(name))
                 .ok_or_else(|| failed(format!("{kind} has no parameter '{name}'")))?;
             let value = spec
-                .parse_json(&crate::refs::complete(doc, spec, json)?)
+                .parse_json(&crate::refs::complete(
+                    doc,
+                    crate::refs::container(doc, node),
+                    spec,
+                    json,
+                )?)
                 .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
             // An unchanged value keeps its formula; a new one is refused.
             let param = doc.get(node)?.params.get(name);

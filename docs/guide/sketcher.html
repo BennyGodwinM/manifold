@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Using the Sketcher - Manifold</title>
+<meta name="description" content="How to draw, constrain and check a sketch in Manifold: tools, snapping, typed values, dimensions, colours, dragging and Sketch Analysis." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html" aria-current="page">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Using the Sketcher</h1>
+<p class="lead">A sketch is a flat drawing on a plane or on a flat face. Part Design features turn sketches into solids. This page shows how to draw one in the window.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>Entering and leaving</h2>
+<ul>
+<li><strong>New sketch:</strong> select a reference plane in the tree, or click a flat face, then press <strong>Sketch</strong> in the <em>Model</em> section of the action bar. With nothing suitable selected, Manifold asks for a plane or a planar face.</li>
+<li><strong>Existing sketch:</strong> double-click it in the tree, or use <em>Edit</em> in its context menu.</li>
+<li><strong>Leave:</strong> press <strong>Exit Workbench</strong> or <kbd>Ctrl</kbd>+<kbd>E</kbd>. The view and the workbench you had before come back.</li>
+</ul>
+<p>Entering turns the view to look straight at the plane and dims the solids. On a face, the sketch origin is the part origin projected onto the face, and the horizontal axis follows the part's X axis where it can (otherwise Y).</p>
+<p>From the keyboard: <kbd>Ctrl</kbd>+<kbd>F</kbd>, type <em>Sketch</em>, <kbd>Enter</kbd>.</p>
+
+<h2>Drawing tools</h2>
+<p>The <em>Sketch</em> section holds the tools. The prompt at the bottom left says what to click next. <kbd>Esc</kbd> gives up the tool without leaving anything half-drawn. Double-click a tool button to keep the tool until <kbd>Esc</kbd>; <kbd>Ctrl</kbd>+<kbd>R</kbd> starts the last tool again.</p>
+<div class="scroll"><table>
+<thead><tr><th>Tool</th><th>Clicks</th><th>Values you can type</th></tr></thead>
+<tbody>
+<tr><td>Point</td><td>the point</td><td>H, V</td></tr>
+<tr><td>Line</td><td>start, end</td><td>H, V, then also Length, Angle</td></tr>
+<tr><td>Profile</td><td>a chain of points; double-click to end. <em>Tangent Arc</em> (in the <em>Edit</em> section) makes the next piece an arc</td><td>H, V, Length, Angle</td></tr>
+<tr><td>Rectangle</td><td>corner, opposite corner</td><td>Width, Height</td></tr>
+<tr><td>Centred Rectangle</td><td>centre, corner</td><td>Width, Height</td></tr>
+<tr><td>Circle</td><td>centre, a point on it</td><td>Radius</td></tr>
+<tr><td>3-Point Circle</td><td>three points on it</td><td></td></tr>
+<tr><td>Arc</td><td>centre, start, end (the arc runs the way you moved the pointer)</td><td>Radius, Angle</td></tr>
+<tr><td>3-Point Arc</td><td>three points</td><td></td></tr>
+<tr><td>Ellipse</td><td>centre, end of the first axis, a point on it</td><td>Radius, Angle</td></tr>
+<tr><td>Spline</td><td>points; double-click or <kbd>Enter</kbd> to end</td><td></td></tr>
+</tbody></table></div>
+
+<h2>Typing values</h2>
+<p>While a tool is active, a box at the top of the view shows its fields. Start typing a number and it goes into the first field; <kbd>Tab</kbd> moves to the next; <kbd>Enter</kbd> places the point. <em>H</em> and <em>V</em> are the horizontal and vertical coordinates. A typed length, size or radius also creates a dimension (setting <em>Create dimensions for typed values</em>, on by default).</p>
+<figure>
+<img src="../assets/guide/tutorial-02-rectangle-typing.png" width="1600" height="900" alt="The Centred Rectangle tool in use: a rectangle preview follows the pointer and a box at the top has empty Width and Height fields." />
+<figcaption>Centred Rectangle after the first click. Type the width, press Tab, type the height.</figcaption>
+</figure>
+
+<h2>Snapping and detected constraints</h2>
+<p>Near something useful, the pointer jumps to it and a yellow mark shows what was found: a ring for an end point, a triangle with <em>M</em> for a midpoint, a dotted line with <em>H</em> or <em>V</em> for horizontal or vertical. Snaps also exist for the grid, centres, curves, intersections, alignment, parallel, perpendicular and tangent. The sketch origin and the H and V axes snap too: a point put on the origin stays there, and a point put on an axis stays on it. Each can be switched off in Preferences. Hold <kbd>Shift</kbd> to suspend snapping.</p>
+<p>When you click on a snap, the matching constraint is added (setting <em>Create detected constraints</em>).</p>
+<figure>
+<img src="../assets/guide/sketch-snap-endpoint.png" width="1100" height="650" alt="The pointer snapped to the upper end of a line, marked by a yellow ring." />
+<figcaption>End point snap.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/sketch-snap-midpoint.png" width="1100" height="650" alt="A yellow triangle and the letter M at the middle of a line." />
+<figcaption>Midpoint snap.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/sketch-snap-horizontal.png" width="1100" height="650" alt="A second line being drawn, with a dotted guide and the letter H showing that it is horizontal." />
+<figcaption>Horizontal detection while drawing a line.</figcaption>
+</figure>
+
+<h3>The origin is not tied automatically</h3>
+<p>Unlike what you may expect from CATIA, clicking the centre of a circle or of a centred rectangle on the sketch origin, or typing <code>0</code>, <code>0</code>, does not tie it to the origin. The sketch keeps two degrees of freedom. To hold the centre, select the centre point and press <strong>Fix</strong>.</p>
+
+<h2>Constraints and dimensions</h2>
+<p>A <em>constraint</em> is a rule, such as "these two lines are parallel". A <em>dimension</em> is a constraint with a value.</p>
+<ul>
+<li><strong>Buttons:</strong> select elements, then press Horizontal, Vertical, Coincidence, Concentricity, Tangency, Parallelism, Perpendicularity, Fix or Equal in the <em>Constraints</em> section.</li>
+<li><strong>Dialog:</strong> <em>Constraints Defined in Dialog Box</em> offers the kinds that fit the selection, including Midpoint, Equidistant point, Symmetry and Point on curve. Entries that do not fit are greyed.</li>
+<li><strong>Constraint tool:</strong> press <em>Constraint</em>, click one or two elements, then click where the value goes.</li>
+<li><strong>Change a value:</strong> double-click the dimension and type a value or a <a href="parameters-and-formulas.html">formula</a>. Drag a value to move its label.</li>
+</ul>
+<figure>
+<img src="../assets/guide/sketch-constraint-dialog.png" width="1600" height="900" alt="Two selected lines, drawn in orange, and the Constraint Definition window with a check box for each constraint kind." />
+<figcaption>The dialog for two selected lines.</figcaption>
+</figure>
+<p>A dimension that would over-constrain the sketch is not added silently. Manifold asks whether to add it as a <em>reference</em> (driven) dimension, which only measures.</p>
+<figure>
+<img src="../assets/guide/sketch-over-constrain-offer.png" width="1600" height="900" alt="A question box: This dimension over-constrains the sketch. Add it as a reference (driven) dimension? Buttons Add as Reference, Add Anyway and Do Not Add." />
+<figcaption>The question about an over-constraining dimension.</figcaption>
+</figure>
+
+<h2>What the colours mean</h2>
+<p>These are the colours of the default dark theme. The light theme uses darker shades, and every colour can be changed in Preferences.</p>
+<div class="scroll"><table>
+<thead><tr><th>Colour</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>White</td><td>under-constrained: it can still move</td></tr>
+<tr><td>Green</td><td>fully constrained</td></tr>
+<tr><td>Purple</td><td>over-constrained: a rule is repeated</td></tr>
+<tr><td>Red</td><td>inconsistent: rules contradict each other</td></tr>
+<tr><td>Grey, dashed</td><td>construction geometry</td></tr>
+<tr><td>Orange</td><td>selected</td></tr>
+<tr><td>Blue</td><td>under the pointer</td></tr>
+<tr><td>Yellow</td><td>snap mark</td></tr>
+</tbody></table></div>
+<figure>
+<img src="../assets/guide/sketch-colours.png" width="1100" height="650" alt="Four horizontal lines: white, green, purple with two Horizontal symbols, and red with dimensions 60 and 80." />
+<figcaption>From top to bottom: under-constrained, fully constrained, over-constrained (Horizontal twice), inconsistent (lengths 60 and 80).</figcaption>
+</figure>
+<p>The status line shows the sketch name and its remaining degrees of freedom, for example <em>Sketch.1 · 2 DOF</em>, and the number of conflicting constraints when there are any.</p>
+
+<h2>Selecting and dragging</h2>
+<ul>
+<li>Click selects; <kbd>Ctrl</kbd>+click adds or removes. <kbd>Delete</kbd> deletes.</li>
+<li>Drag a point or curve. The sketch is solved as you move, and the whole drag is one undo step.</li>
+<li>Drag from empty space to select with a box: left to right takes what is wholly inside, right to left also takes what it crosses.</li>
+<li><kbd>Ctrl</kbd>+arrow keys nudge the selection (1&#160;mm by default).</li>
+</ul>
+<p>With no tool running, <kbd>]</kbd> and <kbd>[</kbd> step through the sketch elements and the status line names each one. While this lasts the arrow keys step too, <kbd>Enter</kbd> selects, <kbd>Shift</kbd>+<kbd>Enter</kbd> adds and <kbd>Esc</kbd> ends it. Constraints then apply to the selection.</p>
+
+<h2>Operations</h2>
+<div class="scroll"><table>
+<thead><tr><th>Button</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Corner</td><td>Round a corner with an arc</td></tr>
+<tr><td>Chamfer</td><td>Cut a corner with a line</td></tr>
+<tr><td>Trim</td><td>Trim or extend two curves to where they meet</td></tr>
+<tr><td>Quick Trim</td><td>Click the piece of a curve to remove; <em>Break and keep</em> only splits it</td></tr>
+<tr><td>Break</td><td>Split a curve at a point</td></tr>
+<tr><td>Extend</td><td>Lengthen a curve to the next one</td></tr>
+<tr><td>Offset</td><td>Copy a chain of curves at a distance</td></tr>
+<tr><td>Mirror</td><td>Copy elements mirrored about a line</td></tr>
+<tr><td>Symmetry</td><td>Move elements to the other side of a line</td></tr>
+<tr><td>Translate, Rotate, Scale</td><td>Move, turn or resize elements, or make copies</td></tr>
+<tr><td>Close Arc, Complement</td><td>Make an arc a full circle, or take the rest of its circle</td></tr>
+</tbody></table></div>
+<figure>
+<img src="../assets/guide/sketch-quick-trim.png" width="1600" height="900" alt="Quick Trim over a line that crosses a circle: the piece inside the circle is marked in red." />
+<figcaption>Quick Trim marks the piece a click will remove.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/sketch-quick-trim-done.png" width="1100" height="650" alt="The same sketch after the click: the line now stops at the circle on both sides." />
+<figcaption>After the click.</figcaption>
+</figure>
+<p><strong>Construction</strong> geometry helps you place things but is not part of a profile. The <em>Construction</em> button applies to new geometry and to the selection. How operations treat constraints is described in <a href="sketch-profiles.html">Profiles and sketch tools</a>.</p>
+
+<h2>Sketch Analysis</h2>
+<p><em>Sketch Analysis</em> (in the <em>Constraints</em> section) lists what would stop a feature or confuse the solver: open profiles, isolated points, duplicated geometry, inconsistent and over-constraining constraints. Click a row to select what it names.</p>
+<figure>
+<img src="../assets/guide/sketch-analysis.png" width="1600" height="900" alt="The Sketch Analysis window listing Open profile (curves: 2) and Isolated point beside an open two-line profile." />
+<figcaption>An open profile and a lone point.</figcaption>
+</figure>
+<p>See also: <a href="part-design-first-part.html">First part, step by step</a>, <a href="sketch-constraints.html">Sketch constraints</a>, <a href="scripting.html">Scripting</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

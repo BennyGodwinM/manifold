@@ -99,6 +99,10 @@ fn select(s: &mut AppState, args: &Args) -> Result<(), String> {
         None if toggle => return Ok(()),
         None => {}
     }
+    // Whole parts and single elements are not selected together.
+    if !toggle {
+        s.picks.selected.clear();
+    }
     select_nodes(s, &nodes)
 }
 
@@ -115,6 +119,9 @@ pub fn select_nodes(s: &mut AppState, nodes: &[u64]) -> Result<(), String> {
 
 /// Escape: the panel first, then the properties, then the selection.
 fn deselect(s: &mut AppState) -> Result<(), String> {
+    if s.knowledge.take().is_some() {
+        return Ok(());
+    }
     if s.panel.is_some() {
         crate::panel::cancel(s);
     } else if s.sketch.is_some() || s.sketch_pick {
@@ -138,6 +145,7 @@ fn panel(r: &mut Registry) -> Result<(), CommandError> {
         r,
         ("panel.cancel", "Cancel", "Undo the preview", "close"),
         |s, _| {
+            s.knowledge = None;
             crate::panel::cancel(s);
             Ok(())
         },
@@ -148,6 +156,48 @@ fn panel(r: &mut Registry) -> Result<(), CommandError> {
         |s, _| {
             crate::panel::apply(s);
             Ok(())
+        },
+    )?;
+    add(
+        r,
+        (
+            "panel.pick",
+            "Pick Reference",
+            "Put the picked element into the panel",
+            "feature",
+        ),
+        |s, args| {
+            let (element, _) = super::pick::element_of(args).map_err(failed)?;
+            crate::panel::take(s, &element).map_err(failed)
+        },
+    )?;
+    add(
+        r,
+        (
+            "panel.pick_node",
+            "Pick Object",
+            "Put the picked object into the panel",
+            "feature",
+        ),
+        |s, args| {
+            if let Some(node) = args.get("node").and_then(Value::as_u64) {
+                crate::panel::take_node(s, NodeId(node));
+            }
+            Ok(())
+        },
+    )?;
+    add(
+        r,
+        (
+            "panel.new_sketch",
+            "New Sketch",
+            "Sketch a profile for the panel",
+            "sketch",
+        ),
+        |s, args| {
+            let field = args.get("field").and_then(Value::as_u64);
+            let field = usize::try_from(field.unwrap_or_default()).unwrap_or_default();
+            crate::panel::new_sketch(s, field).map_err(failed)
         },
     )?;
     add(

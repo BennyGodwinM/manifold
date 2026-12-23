@@ -69,13 +69,13 @@ impl Kind {
     fn case(self) -> (&'static str, Option<[f64; 2]>, [f64; 2]) {
         match self {
             Self::Grid => ("point", None, [10.4, 6.5]),
-            Self::Point => ("line", Some([0.0, 30.0]), [-39.4, -30.5]),
+            Self::Point => ("line", Some([6.0, 30.0]), [-39.4, -30.5]),
             Self::Midpoint => ("point", None, [-24.6, -21.4]),
-            Self::Centre => ("line", Some([0.0, 30.0]), [20.5, 15.6]),
+            Self::Centre => ("line", Some([6.0, 30.0]), [20.5, 15.6]),
             Self::Curve => ("point", None, [-30.3, -23.6]),
             Self::Intersection => ("point", None, [-19.5, -17.6]),
-            Self::Horizontal => ("line", Some([0.0, -4.0]), [30.3, -3.5]),
-            Self::Vertical => ("line", Some([0.0, -30.0]), [0.6, -8.3]),
+            Self::Horizontal => ("line", Some([6.0, -4.0]), [30.3, -3.5]),
+            Self::Vertical => ("line", Some([6.0, -30.0]), [6.6, -8.3]),
             Self::Alignment => ("point", None, [-10.6, 34.3]),
             Self::Parallel => ("line", Some([-4.0, 26.0]), [11.2, 34.6]),
             Self::Perpendicular => ("line", Some([14.0, -34.0]), [2.4, -14.4]),

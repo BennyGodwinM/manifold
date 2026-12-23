@@ -333,7 +333,7 @@ fn lost_reference_names_feature_and_name() {
         .iter()
         .find(|e| e.node == sketch)
         .expect("an error");
-    for part in ["is lost", "Sketch.2", "feature #7", "element 5"] {
+    for part in ["no longer exists", "Sketch.2", "Pad.1 / side face 5"] {
         assert!(error.message.contains(part), "{part}: {}", error.message);
     }
     let r = run(&mut s, "edit.undo", json!({}));
@@ -346,7 +346,7 @@ fn references_are_checked_when_made() {
     for (support, expect) in [
         (
             json!({ "node": 7, "face": { "role": "side", "element": 99 } }),
-            "there is no",
+            "does not exist",
         ),
         (
             json!({ "node": 6, "face": { "role": "end_cap" } }),

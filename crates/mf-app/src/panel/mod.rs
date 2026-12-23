@@ -4,14 +4,19 @@
 //! Cancel leaves no trace and OK leaves exactly one undo step.
 
 mod fields;
+pub(crate) mod keys;
+mod reference;
+mod refs;
 pub mod view;
+mod widgets;
 
 use mf_cmd::Args;
 use mf_doc::NodeId;
 use mf_session::{DocId, Report};
 use serde_json::{Map, Value as Json};
 
-pub use fields::Field;
+pub use fields::{Field, RefKind};
+pub use refs::{Stash, new_sketch, referenced, resume, take, take_node};
 
 use crate::doc::run::{after, record};
 use crate::state::AppState;
@@ -34,11 +39,45 @@ pub struct FeaturePanel {
     accepted: bool,
     /// When to preview the typed values.
     pub due: Option<f64>,
+    /// The reference field that picks go to.
+    pub active: Option<usize>,
+    /// The selection last looked at, to notice a pick in the tree.
+    seen: Vec<NodeId>,
+    /// The reference fields' buttons, as drawn last.
+    references: Vec<(egui::Id, usize)>,
+    /// The tree row chosen by keyboard for the reference field.
+    row: Option<NodeId>,
 }
 
 impl FeaturePanel {
     fn texts(&self) -> Vec<Vec<String>> {
-        self.fields.iter().map(|f| f.texts.clone()).collect()
+        let text = |f: &Field| match &f.formula {
+            Some(formula) => vec![format!("={formula}")],
+            None => f.texts.clone(),
+        };
+        self.fields.iter().map(text).collect()
+    }
+
+    /// A failure with the parameters called by their labels.
+    fn worded(&self, mut error: String) -> String {
+        for field in &self.fields {
+            let name = &field.spec.name;
+            error = error.replace(
+                &format!("parameter '{name}'"),
+                &format!("'{}'", field.label),
+            );
+            if name.contains('_') {
+                error = error.replace(name.as_str(), &field.label);
+            }
+        }
+        error
+    }
+
+    /// Whether the failure shown names this field.
+    pub(crate) fn blames(&self, field: usize) -> bool {
+        let label = self.fields.get(field).map(|f| f.label.to_lowercase());
+        let error = self.error.as_ref().map(|e| e.to_lowercase());
+        label.zip(error).is_some_and(|(l, e)| e.contains(&l))
     }
 
     /// True if the preview does not show the typed values.
@@ -51,9 +90,39 @@ impl FeaturePanel {
         let units = state.units();
         self.fields
             .iter()
-            .filter(|f| f.changed())
-            .map(|f| Ok((f.spec.name.clone(), f.json(units)?)))
+            .filter(|f| f.changed() && f.formula.is_none())
+            // A parameter that does not apply keeps what the document has.
+            .filter(|f| f.applies(&self.fields))
+            // An empty reference keeps the feature's own default, unless it
+            // may be left unset.
+            .filter_map(|f| match f.json(units) {
+                Ok(Json::Null) if !f.spec.optional => None,
+                json => Some(json.map(|j| (f.spec.name.clone(), j))),
+            })
             .collect()
+    }
+
+    /// The formulas to clear and to set, as command arguments for `node`.
+    fn formulas(&self, node: NodeId) -> Vec<(&'static str, Args)> {
+        let mut out = Vec::new();
+        for field in self
+            .fields
+            .iter()
+            .filter(|f| f.formula != f.initial_formula)
+        {
+            let mut args = Args::from([
+                ("node".to_owned(), Json::from(node.0)),
+                ("name".to_owned(), Json::from(field.spec.name.clone())),
+            ]);
+            if field.initial_formula.is_some() {
+                out.push(("feature.clear_formula", args.clone()));
+            }
+            if let Some(formula) = &field.formula {
+                args.insert("formula".to_owned(), Json::from(formula.clone()));
+                out.push(("feature.set_formula", args));
+            }
+        }
+        out
     }
 
     /// The command that reproduces what OK keeps.
@@ -92,12 +161,13 @@ fn open(s: &mut AppState, kind: &str, editing: Option<NodeId>) -> Result<(), Str
         .params
         .iter()
         .map(|spec| {
-            let value = node.and_then(|n| n.params.value(&spec.name));
-            Field::new(spec, value.unwrap_or(&spec.default), units)
+            let param = node.and_then(|n| n.params.get(&spec.name));
+            let value = param.map_or(&spec.default, |p| &p.value);
+            Field::new(spec, value, units).driven(param.and_then(|p| p.expr.clone()))
         })
         .collect();
     let name = node.map_or_else(|| tr(&schema.label_key), |n| n.name.clone());
-    s.panel = Some(FeaturePanel {
+    let mut panel = FeaturePanel {
         kind: kind.to_owned(),
         title: tr_args("panel.title", &[("name", &name)]),
         editing,
@@ -108,7 +178,13 @@ fn open(s: &mut AppState, kind: &str, editing: Option<NodeId>) -> Result<(), Str
         applied: None,
         accepted: false,
         due: None,
-    });
+        active: None,
+        seen: Vec::new(),
+        references: Vec::new(),
+        row: None,
+    };
+    refs::preselect(s, &mut panel);
+    s.panel = Some(panel);
     apply(s);
     Ok(())
 }
@@ -143,15 +219,44 @@ fn tentative(
     let text = |e: mf_session::SessionError| e.to_string();
     s.session.begin_preview().map_err(text)?;
     s.session.reset_preview().map_err(text)?;
-    match panel.editing {
-        Some(_) if params.is_empty() => Ok(None),
-        Some(node) => s.session.set_parameters(node, params).map(Some),
-        None => s
-            .session
-            .insert_feature(&panel.kind, None, params, None)
-            .map(Some),
+    let formulas = panel.editing.map(|node| panel.formulas(node));
+    // A formula must go before its value can be typed over.
+    for (id, args) in formulas.iter().flatten() {
+        if *id == "feature.clear_formula" {
+            s.session.execute(id, args).map_err(text)?;
+        }
     }
-    .map_err(text)
+    let mut report = match panel.editing {
+        Some(_) if params.is_empty() => None,
+        Some(node) => Some(s.session.set_parameters(node, params).map_err(text)?),
+        None => Some(
+            s.session
+                .insert_feature(&panel.kind, None, params, None)
+                .map_err(text)?,
+        ),
+    };
+    let node = panel.editing.or_else(|| report.as_ref()?.node);
+    let Some(node) = node else { return Ok(report) };
+    let formulas = formulas.unwrap_or_else(|| panel.formulas(node));
+    for (id, args) in &formulas {
+        if *id != "feature.set_formula" {
+            continue;
+        }
+        let mut done = s.session.execute(id, args).map_err(text)?;
+        // A formula that cannot be worked out is refused.
+        let name = args.get("name").and_then(Json::as_str).unwrap_or_default();
+        let wrong = s.session.active().and_then(|d| {
+            let mut errors = d.document().formula_errors();
+            let found = errors.find(|e| e.0 == node && e.1 == name);
+            found.map(|e| e.2.to_owned())
+        });
+        if let Some(message) = wrong {
+            return Err(message);
+        }
+        done.node = Some(node);
+        report = Some(done);
+    }
+    Ok(report)
 }
 
 /// Previews the typed values.
@@ -169,11 +274,13 @@ pub fn apply(s: &mut AppState) {
             panel.accepted = true;
             panel.node = panel.editing.or(report.as_ref().and_then(|r| r.node));
             after(s, "panel.preview", &report.unwrap_or_default());
-            panel.error = panel.node.and_then(|node| node_error(s, node));
+            let failed = panel.node.and_then(|node| node_error(s, node));
+            panel.error = failed.map(|e| panel.worded(e));
+            show_driven(s, &mut panel);
         }
         Err(e) => {
             panel.accepted = false;
-            panel.error = Some(e);
+            panel.error = Some(panel.worded(e));
             // Show the document as it was rather than an older attempt.
             if let Err(e) = s.session.reset_preview() {
                 log::debug!("preview: {e}");
@@ -182,6 +289,21 @@ pub fn apply(s: &mut AppState) {
         }
     }
     s.panel = Some(panel);
+}
+
+/// Shows the values that formulas worked out.
+fn show_driven(s: &AppState, panel: &mut FeaturePanel) {
+    let units = s.units();
+    let node = panel
+        .node
+        .and_then(|n| s.session.active()?.document().node(n));
+    let Some(node) = node else { return };
+    for field in panel.fields.iter_mut().filter(|f| f.formula.is_some()) {
+        if let Some(value) = node.params.value(&field.spec.name) {
+            field.texts = Field::new(&field.spec, value, units).texts;
+        }
+    }
+    panel.applied = Some(panel.texts());
 }
 
 fn node_error(s: &AppState, node: NodeId) -> Option<String> {
@@ -207,15 +329,34 @@ pub fn ok(s: &mut AppState) {
             return;
         }
     };
-    if let Err(e) = s.session.commit_preview() {
+    let formulas = panel.node.map_or_else(Vec::new, |n| panel.formulas(n));
+    // Formulas take transactions of their own; they still undo as one step.
+    let committed = if formulas.is_empty() {
+        s.session.commit_preview()
+    } else {
+        let label = if panel.editing.is_none() {
+            "insert"
+        } else {
+            "set parameter"
+        };
+        s.session.commit_preview_as_one_step(label)
+    };
+    if let Err(e) = committed {
         s.notify_error(e.to_string());
     }
     if panel.editing.is_none() || !params.is_empty() {
         let (id, args) = panel.command(params);
         record(s, id, &args);
     }
+    for (id, args) in &formulas {
+        record(s, id, args);
+    }
     s.refresh_all();
     if let Some(node) = panel.node {
+        // While the panel was open the error stood in it; now say it once.
+        if let Some(error) = node_error(s, node) {
+            s.notify_error(error);
+        }
         let name = crate::doc::node_name(&s.session, node);
         s.prompt = tr_args("ui.prompt.feature_done", &[("name", &name)]);
     }

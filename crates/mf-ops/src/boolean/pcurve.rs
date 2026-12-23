@@ -11,6 +11,17 @@ const TRACK: usize = 64;
 /// A fitted pcurve aims to be this much closer to its curve than the
 /// tolerance, so that areas and volumes are not limited by the fit.
 const FINE: f64 = 4e-3;
+/// The part of [`FINE`] an ellipse is followed to: the two ellipses of equal
+/// crossing cylinders bound nothing but curved faces, so no error of their
+/// pcurves is hidden by a flat neighbour.
+const FINE_ELLIPSE: f64 = FINE / 8.0;
+
+fn fineness(curve: &Curve3) -> f64 {
+    match curve {
+        Curve3::Ellipse(_) => FINE_ELLIPSE,
+        _ => FINE,
+    }
+}
 /// Degree of a fitted pcurve.
 pub(crate) const DEGREE: usize = 5;
 /// Most spans of a fitted pcurve.
@@ -282,7 +293,7 @@ pub(crate) fn pcurve(
         (Curve2::Line(line), r)
     } else {
         track
-            .spline(FINE * tol.linear)
+            .spline(fineness(curve) * tol.linear)
             .or_else(|| track.spline(0.25 * tol.linear))?
     };
     follows(surface, &found, curve, range, tol).then_some(found)

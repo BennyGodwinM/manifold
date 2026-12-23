@@ -699,7 +699,11 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
             if name == IN_WORK && tree.sequences.contains_key(&node.kind) {
                 continue;
             }
-            if let Some(r) = param.value.refs().iter().find(|r| !nodes.contains_key(r)) {
+            // A sub-shape reference may name a node that was deleted since.
+            let gone = |r: &&NodeId| {
+                !nodes.contains_key(r) && !(param.value.names_sub_shapes() && r.0 < tree.next_id)
+            };
+            if let Some(r) = param.value.refs().iter().find(gone) {
                 return Err(bad(format!("node {} references missing {r}", node.id)));
             }
         }

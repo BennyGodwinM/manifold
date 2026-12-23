@@ -367,6 +367,9 @@ fn arrows_move_within_the_action_bar_and_the_tabs() {
     h.tap(Key::ArrowUp);
     assert_eq!(h.focused(), "Model");
     h.tap(Key::ArrowRight);
+    assert_eq!(h.focused(), "Dress-Up");
+    h.tap(Key::ArrowRight);
+    h.tap(Key::ArrowRight);
     assert_eq!(h.focused(), "Review");
     h.tap(Key::Enter);
     h.tap(Key::ArrowDown);

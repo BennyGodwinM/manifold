@@ -23,7 +23,7 @@ const MAX_NAME: usize = 256;
 /// The sketch a new value of a parameter makes a feature consume.
 pub(crate) fn consumed_by(doc: &Document, name: &str, value: &Value) -> Option<NodeId> {
     match value {
-        Value::Ref(id) if name == "profile" => doc
+        Value::Ref(id) if name == "profile" || name == "position" => doc
             .node(*id)
             .is_some_and(|n| n.kind == SKETCH)
             .then_some(*id),
@@ -173,7 +173,12 @@ impl Session {
         }
         let doc = &self.open_ref()?.document;
         let value = spec
-            .parse_json(&refs::complete(doc, &spec, value)?)
+            .parse_json(&refs::complete(
+                doc,
+                refs::container(doc, node),
+                &spec,
+                value,
+            )?)
             .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
         crate::knowledge::check_not_driven(doc, node, name)?;
         let instance = kind == INSTANCE_KIND && name == PLACEMENT;

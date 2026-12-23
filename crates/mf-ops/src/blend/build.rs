@@ -1,11 +1,15 @@
 //! Assembling the new body from the old one and the plan.
+//!
+//! Chamfers may use a face up exactly. The trim lines then left without length
+//! and the edges between them vanish, two trim lines on top of each other
+//! become one edge, and the face bounded by nothing else is left out.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 use mf_geom::{Curve3, ParamCurve, Surface};
 use mf_math::{DVec2, Interval};
-use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, FaceId, TopoError, VertexId};
+use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, TopoError, VertexId};
 
 use super::Cx;
 use super::pcurve::{Pcurve, pcurve, reversed, shifted};
@@ -13,7 +17,7 @@ use super::plan::Plan;
 use super::strip::Strip;
 use super::sweep::Sweep;
 use crate::error::OpsError;
-use crate::primitives::{degenerate, use_edge};
+use crate::primitives::use_edge;
 
 /// An edge of the new body with its geometry.
 #[derive(Clone)]
@@ -25,24 +29,22 @@ pub(super) struct New {
     pub(super) ends: [VertexId; 2],
 }
 
-/// A coedge of a loop being assembled.
-struct Use {
-    spec: CoedgeSpec,
-    end: VertexId,
-    /// The old vertex it ended at.
-    old_end: Option<VertexId>,
-}
-
 pub(super) struct Build<'a> {
     pub(super) cx: &'a Cx<'a>,
-    body: &'a Body,
+    pub(super) body: &'a Body,
     pub(super) strips: &'a [Strip],
     pub(super) plan: &'a Plan,
     pub(super) b: BodyBuilder,
-    vertices: BTreeMap<VertexId, VertexId>,
-    points: Vec<VertexId>,
-    kept: BTreeMap<EdgeId, New>,
-    pub(super) rails: Vec<[New; 2]>,
+    pub(super) vertices: BTreeMap<VertexId, VertexId>,
+    pub(super) points: Vec<VertexId>,
+    pub(super) kept: BTreeMap<EdgeId, New>,
+    /// The trim lines of each strip: none where they have no length, and
+    /// whether the edge runs against the strip.
+    pub(super) rails: Vec<[Option<(New, bool)>; 2]>,
+    /// Old edges that have vanished, with the vertex left of each.
+    pub(super) gone: BTreeMap<EdgeId, VertexId>,
+    /// Whether faces may be used up: chamfers, not fillets.
+    pub(super) collapse: bool,
     pub(super) curves: Vec<New>,
 }
 
@@ -57,7 +59,7 @@ impl Build<'_> {
         }
     }
 
-    fn vertex(&self, v: VertexId) -> Result<VertexId, OpsError> {
+    pub(super) fn vertex(&self, v: VertexId) -> Result<VertexId, OpsError> {
         self.vertices.get(&v).copied().ok_or_else(|| {
             self.cx
                 .unsupported(format!("vertex {v} is used by something the blend removes"))
@@ -112,6 +114,15 @@ impl Build<'_> {
                 lo: range[0],
                 hi: range[1],
             };
+            let at = |v: VertexId| self.points.iter().position(|&p| p == v);
+            if self.collapse
+                && new[0] == new[1]
+                && at(new[0]).is_some()
+                && (range.hi - range.lo).abs() <= 2.0 * self.cx.tol.linear
+            {
+                self.gone.insert(id, new[0]);
+                continue;
+            }
             let length = e
                 .curve
                 .length(range, self.cx.tol)
@@ -149,17 +160,24 @@ impl Build<'_> {
                     Sweep::Linear(_) => 1.0,
                     Sweep::Revolved(_) => strip.section.ends[i].x,
                 };
+                let ends = [self.points[p], self.points[q]];
                 if (range.hi - range.lo) * scale <= 2.0 * self.cx.tol.linear {
+                    if self.collapse && ends[0] == ends[1] {
+                        made.push(None);
+                        continue;
+                    }
                     return Err(self.too_large(format!(
                         "a trim line of edge {} has no length left",
                         strip.edge
                     )));
                 }
-                let ends = [self.points[p], self.points[q]];
-                made.push(self.add(strip.rails[i].clone(), range, ends));
+                made.push(Some(match self.shared_rail(&strip.rails[i], ends) {
+                    Some(other) => other,
+                    None => (self.add(strip.rails[i].clone(), range, ends), false),
+                }));
             }
-            if let [a, b] = &made[..] {
-                self.rails.push([a.clone(), b.clone()]);
+            if let Ok(pair) = <[_; 2]>::try_from(made) {
+                self.rails.push(pair);
             }
         }
         for c in &self.plan.curves {
@@ -168,6 +186,23 @@ impl Build<'_> {
             self.curves.push(made);
         }
         Ok(())
+    }
+
+    /// The straight trim line already made between these two vertices, when
+    /// faces may be used up.
+    fn shared_rail(&self, line: &Curve3, ends: [VertexId; 2]) -> Option<(New, bool)> {
+        let straight = |c: &Curve3| matches!(c, Curve3::Line(_));
+        if !self.collapse || !straight(line) {
+            return None;
+        }
+        let made = self.rails.iter().flatten().flatten();
+        made.filter(|(e, _)| straight(&e.curve)).find_map(|(e, _)| {
+            if e.ends == ends {
+                Some((e.clone(), false))
+            } else {
+                (e.ends == [ends[1], ends[0]]).then(|| (e.clone(), true))
+            }
+        })
     }
 
     /// The coedge of a new edge run forwards or backwards on `surface`.
@@ -188,115 +223,6 @@ impl Build<'_> {
         }
         Ok((use_edge(e.id, back, pc.clone()), pc))
     }
-
-    fn old_faces(&mut self) -> Result<(), OpsError> {
-        for fid in self.body.face_ids() {
-            let face = self
-                .body
-                .face(fid)
-                .ok_or_else(|| self.cx.invalid("missing face".into()))?
-                .clone();
-            let new = self.b.face(face.surface.clone(), face.reversed, face.name);
-            for &l in &face.loops {
-                let mut chain = Vec::new();
-                for c in self.body.coedges_of_loop(l) {
-                    chain.push(self.old_use(&face.surface, c)?);
-                }
-                self.close_trims(fid, &face.surface, &mut chain)?;
-                self.b
-                    .add_loop(new, chain.into_iter().map(|u| u.spec).collect());
-            }
-        }
-        Ok(())
-    }
-
-    fn old_use(&self, surface: &Surface, id: mf_topo::CoedgeId) -> Result<Use, OpsError> {
-        let c = self
-            .body
-            .coedge(id)
-            .ok_or_else(|| self.cx.invalid("missing coedge".into()))?;
-        let old_end = self.body.coedge_vertices(id).map(|v| v.1);
-        let Some(edge) = c.edge else {
-            let v = self.vertex(c.vertex.unwrap_or(VertexId(u32::MAX)))?;
-            return Ok(Use {
-                spec: degenerate(v, (c.pcurve.clone(), c.pcurve_range)),
-                end: v,
-                old_end,
-            });
-        };
-        if let Some(s) = self.strips.iter().position(|s| s.edge == edge) {
-            let i = usize::from(self.strips[s].coedges[0] != id);
-            let rail = &self.rails[s][i];
-            let near = c.pcurve.eval(c.pcurve_range.mid());
-            let (spec, _) = self.coedge(surface, rail, c.reversed, Some((0.5, near)))?;
-            return Ok(Use {
-                spec,
-                end: rail.ends[usize::from(!c.reversed)],
-                old_end,
-            });
-        }
-        let e = self.kept.get(&edge).ok_or_else(|| self.cx.no_edge(edge))?;
-        let old = self.body.edge(edge).ok_or_else(|| self.cx.no_edge(edge))?;
-        // Parameters correspond by fraction, so a shortened edge needs only the
-        // matching part of its pcurve.
-        let at = |t: f64| (t - old.range.lo) / old.range.length();
-        let (mut f0, mut f1) = (at(e.range.lo), at(e.range.hi));
-        if c.reversed {
-            (f0, f1) = (1.0 - f1, 1.0 - f0);
-        }
-        let pc = if e.range == old.range {
-            (c.pcurve.clone(), c.pcurve_range)
-        } else if f0 >= -1e-9 && f1 <= 1.0 + 1e-9 {
-            let r = c.pcurve_range;
-            (c.pcurve.clone(), Interval::new(r.lerp(f0), r.lerp(f1)))
-        } else {
-            let near = c.pcurve.eval(c.pcurve_range.mid());
-            let (spec, _) = self.coedge(surface, e, c.reversed, Some((0.5, near)))?;
-            return Ok(Use {
-                spec,
-                end: e.ends[usize::from(!c.reversed)],
-                old_end,
-            });
-        };
-        Ok(Use {
-            spec: use_edge(e.id, c.reversed, pc),
-            end: e.ends[usize::from(!c.reversed)],
-            old_end,
-        })
-    }
-
-    /// Puts the end curves across the corners this loop had.
-    fn close_trims(
-        &self,
-        face: FaceId,
-        surface: &Surface,
-        chain: &mut Vec<Use>,
-    ) -> Result<(), OpsError> {
-        for &(f, v, curve) in &self.plan.trims {
-            if f != face {
-                continue;
-            }
-            let Some(at) = chain.iter().position(|u| u.old_end == Some(v)) else {
-                continue;
-            };
-            let e = &self.curves[curve];
-            let back = chain[at].end != e.ends[0];
-            let (from, to) = (usize::from(back), usize::from(!back));
-            if chain[at].end != e.ends[from] {
-                return Err(self
-                    .cx
-                    .unsupported(format!("the face at vertex {v} does not close up")));
-            }
-            let (spec, _) = self.coedge(surface, e, back, None)?;
-            let added = Use {
-                spec,
-                end: e.ends[to],
-                old_end: None,
-            };
-            chain.insert(at + 1, added);
-        }
-        Ok(())
-    }
 }
 
 pub(crate) fn build(
@@ -304,8 +230,8 @@ pub(crate) fn build(
     body: &Body,
     strips: &[Strip],
     plan: &Plan,
-    blend_names: &[mf_topo::FaceName],
-    corner_names: &[mf_topo::FaceName],
+    [blend_names, corner_names]: [&[mf_topo::FaceName]; 2],
+    collapse: bool,
 ) -> Result<Body, OpsError> {
     let mut x = Build {
         cx,
@@ -317,6 +243,8 @@ pub(crate) fn build(
         points: Vec::new(),
         kept: BTreeMap::new(),
         rails: Vec::new(),
+        gone: BTreeMap::new(),
+        collapse,
         curves: Vec::new(),
     };
     let removed: BTreeSet<VertexId> = strips
@@ -332,7 +260,19 @@ pub(crate) fn build(
             x.vertices.insert(v, new);
         }
     }
-    x.points = plan.points.iter().map(|&(_, p)| x.b.vertex(p)).collect();
+    // Trim lines from two old corners may end at one point of a used-up face.
+    let mut points: Vec<VertexId> = Vec::with_capacity(plan.points.len());
+    for (n, &(_, p)) in plan.points.iter().enumerate() {
+        let near = 4.0 * cx.tol.linear;
+        let same = plan.points[..n]
+            .iter()
+            .position(|q| q.1.distance(p) <= near);
+        points.push(match same.filter(|_| collapse) {
+            Some(i) => points[i],
+            None => x.b.vertex(p),
+        });
+    }
+    x.points = points;
     x.old_edges()?;
     x.rails()?;
     x.old_faces()?;

@@ -12,6 +12,31 @@ use crate::strings::{tr, tr_args};
 /// Components of an orientation shorter than this have no direction.
 const NO_DIRECTION: f64 = 1e-9;
 
+/// What a picked field takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefKind {
+    Sketch,
+    Axis,
+    Support,
+    Faces,
+    Edges,
+    /// Faces that each have a thickness of their own.
+    Valued,
+    /// A plane, a planar face or a straight edge.
+    Direction,
+    /// Features of the body.
+    Features,
+}
+
+impl RefKind {
+    pub fn list(self) -> bool {
+        matches!(
+            self,
+            Self::Faces | Self::Edges | Self::Valued | Self::Features
+        )
+    }
+}
+
 pub struct Field {
     pub spec: ParamSpec,
     pub label: String,
@@ -19,6 +44,9 @@ pub struct Field {
     /// Z direction, X direction).
     pub texts: Vec<String>,
     initial: Vec<String>,
+    /// The formula driving the value, without the leading `=`.
+    pub formula: Option<String>,
+    pub initial_formula: Option<String>,
     /// The placement as it was, so that an unchanged orientation stays exact.
     matrix: [f64; 16],
 }
@@ -31,12 +59,16 @@ impl Field {
     pub fn new(spec: &ParamSpec, value: &Value, units: Units) -> Self {
         let mut matrix = mf_doc::IDENTITY;
         let texts = match value {
+            // How a schema says that a reference is not set.
+            Value::Bool(_) if spec.ty != ValueType::Bool => vec![String::new()],
             Value::Length(v) | Value::Angle(v) | Value::Real(v) => {
                 vec![show(units, spec.unit, *v)]
             }
             Value::Int(v) => vec![v.to_string()],
             Value::Bool(v) => vec![v.to_string()],
             Value::Point(p) => triple(units, UnitKind::Length, *p).to_vec(),
+            // A direction given by numbers, where one can also be picked.
+            Value::Vector(p) if spec.ty != ValueType::Vector => vec![json!(p).to_string()],
             Value::Vector(p) => triple(units, UnitKind::None, *p).to_vec(),
             Value::Transform(m) => {
                 matrix = *m;
@@ -62,6 +94,8 @@ impl Field {
             // References and lists are shown and typed as JSON.
             _ => vec![match spec.to_json(value) {
                 Json::Null => String::new(),
+                // An empty list reads better as an empty field.
+                Json::Array(items) if items.is_empty() => String::new(),
                 json => json.to_string(),
             }],
         };
@@ -70,12 +104,78 @@ impl Field {
             spec: spec.clone(),
             initial: texts.clone(),
             texts,
+            formula: None,
+            initial_formula: None,
             matrix,
         }
     }
 
+    /// The field of a value that a formula drives.
+    pub fn driven(mut self, formula: Option<String>) -> Self {
+        self.formula = formula.clone();
+        self.initial_formula = formula;
+        self
+    }
+
     pub fn changed(&self) -> bool {
-        self.texts != self.initial
+        self.texts != self.initial && self.formula.is_none() || self.formula != self.initial_formula
+    }
+
+    /// Whether a formula may drive the value.
+    pub fn numeric(&self) -> bool {
+        matches!(
+            self.spec.ty,
+            ValueType::Length | ValueType::Angle | ValueType::Real | ValueType::Int
+        )
+    }
+
+    /// Takes over what was typed: `=...` is a formula, anything else a value.
+    pub fn type_in(&mut self, typed: String) {
+        match typed.trim_start().strip_prefix('=') {
+            Some(formula) => self.formula = Some(formula.to_owned()),
+            None => {
+                self.formula = None;
+                self.texts = vec![typed];
+            }
+        }
+    }
+
+    /// What the field stands for, if it is filled by picking.
+    pub fn reference(&self) -> Option<RefKind> {
+        match self.spec.ty {
+            ValueType::SketchRef => Some(RefKind::Sketch),
+            ValueType::Axis => Some(RefKind::Axis),
+            ValueType::Support => Some(RefKind::Support),
+            ValueType::Edges => Some(RefKind::Edges),
+            ValueType::Faces => Some(RefKind::Faces),
+            ValueType::OtherThickness => Some(RefKind::Valued),
+            ValueType::Direction => Some(RefKind::Direction),
+            ValueType::Features => Some(RefKind::Features),
+            _ => None,
+        }
+    }
+
+    /// Whether the schema's "shown when" rules hold among `fields`.
+    pub fn applies(&self, fields: &[Field]) -> bool {
+        self.spec.shown_when.iter().all(|rule| {
+            let other = fields.iter().find(|f| f.spec.name == rule.param);
+            let held = other.and_then(|f| f.texts.first());
+            held.is_none_or(|held| rule.values.contains(&held.as_str()))
+        })
+    }
+
+    /// The value as JSON, `Null` while there is none.
+    pub fn value(&self) -> Json {
+        let text = self.texts.first().map_or("", String::as_str);
+        serde_json::from_str(text).unwrap_or_default()
+    }
+
+    pub fn set_value(&mut self, value: &Json) {
+        self.texts = vec![match value {
+            Json::Null => String::new(),
+            Json::Array(items) if items.is_empty() => String::new(),
+            value => value.to_string(),
+        }];
     }
 
     fn bad(&self, text: &str) -> String {
@@ -149,11 +249,16 @@ impl Field {
             ValueType::Vector => json!(self.vector(units, UnitKind::None, 0)?),
             ValueType::Transform => self.placement(units)?,
             ValueType::Profile => self.profile(units)?,
-            ValueType::Support
-            | ValueType::SketchRef
-            | ValueType::SketchData
-            | ValueType::Elements
-            | ValueType::Axis => serde_json::from_str(text).map_err(|_| self.bad(text))?,
+            // References and lists.
+            _ if text.is_empty() => match &self.spec.default {
+                Value::Data(Json::Array(_)) => json!([]),
+                // Clearing an optional list empties it.
+                _ if self.spec.optional && self.reference().is_some_and(RefKind::list) => {
+                    json!([])
+                }
+                _ => Json::Null,
+            },
+            _ => serde_json::from_str(text).map_err(|_| self.bad(text))?,
         })
     }
 }

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Part Design features - Manifold</title>
+<meta name="description" content="Reference for Pad, Pocket, Shaft, Groove, Hole, Edge Fillet, Chamfer, Draft Angle, Shell, Thickness, the patterns and Mirror: fields, limits and refusals." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html" aria-current="page">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Part Design features</h1>
+<p class="lead">What each feature does, what its panel asks for, and what it refuses.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>How every panel works</h2>
+<ul>
+<li>Elements selected before you press the button go into the panel's lists. Picking one that is already listed removes it. A list shows how many are picked, with a <em>Remove</em> button for each.</li>
+<li>An empty field reads <em>Pick in view or tree</em>. Press it, then pick. A profile field also has <em>New sketch</em>; the panel returns when you leave the Sketcher.</li>
+<li>The preview follows your values; <em>Preview</em> updates it at once. <strong>OK</strong> or <kbd>Enter</kbd> is one undo step; <strong>Cancel</strong> or <kbd>Esc</kbd> leaves no trace.</li>
+<li>Every number takes a unit or a <a href="parameters-and-formulas.html">formula</a>.</li>
+<li>A feature that cannot be built says why in the panel. You may still press <strong>OK</strong>; the feature then stays in the tree marked as failed (see <a href="history.html">History and repair</a>).</li>
+<li>Double-click a feature in the tree to open its panel again.</li>
+</ul>
+
+<h2>Pad and Pocket</h2>
+<p><em>Pad</em> sweeps a closed <a href="sketch-profiles.html">profile</a> along the sketch normal and adds the solid. <em>Pocket</em> sweeps it into the material and removes it. The <a href="part-design-first-part.html">tutorial</a> shows both.</p>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Profile</td><td>the sketch. When it holds several profiles, <em>Loops</em> takes curve numbers to sweep only some; empty sweeps all</td></tr>
+<tr><td>Length</td><td>depth of the sweep (default 10)</td></tr>
+<tr><td>Second length</td><td>depth on the other side (not with Mirrored extent)</td></tr>
+<tr><td>Mirrored extent</td><td>the same length on both sides</td></tr>
+<tr><td>Draft angle</td><td>taper of the walls; profiles of lines and arcs only</td></tr>
+<tr><td>Reverse direction</td><td>sweep the other way</td></tr>
+<tr><td>Limit</td><td>Dimension, Up to last, Up to next, or Up to plane</td></tr>
+<tr><td>Limiting plane or face, Offset</td><td>for Up to plane only</td></tr>
+</tbody></table></div>
+<p><strong>Refused:</strong> an open or invalid profile; an "up to" limit together with a draft, a second length or a mirrored extent; an offset without Up to plane; an "up to" limit with no solid to reach; no face ahead to stop at, or a profile that only partly meets the solid; a limiting plane parallel to the sweep, behind the profile or crossing it; a closed cavity in the way.</p>
+<figure>
+<img src="../assets/guide/tutorial-07-pocket-panel.png" width="1600" height="900" alt="The Pocket Definition panel with its profile, length, second length, mirrored extent, draft angle, reverse direction and limit fields." />
+<figcaption>Pocket. The Pad panel has the same fields.</figcaption>
+</figure>
+
+<h2>Shaft and Groove</h2>
+<p><em>Shaft</em> revolves a profile about an axis and adds the solid; <em>Groove</em> removes it. The <em>Axis</em> is a line of the sketch (often a construction line), chosen from the <em>Sketch line…</em> list, or a straight edge or axis that lies in the sketch plane. <em>First angle</em> (default 360°) and <em>Second angle</em> turn each way.</p>
+<p><strong>Refused:</strong> an axis outside the sketch plane, an edge that is not straight, or a sketch element that is not a line.</p>
+<figure>
+<img src="../assets/guide/feature-shaft.png" width="1600" height="900" alt="A stepped bush made by Shaft, with the Shaft panel: profile, axis Line number 14, angles 360 and 0." />
+<figcaption>Shaft.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/feature-groove.png" width="1600" height="900" alt="The bush with a ring-shaped groove, with the Groove panel." />
+<figcaption>Groove.</figcaption>
+</figure>
+
+<h2>Hole</h2>
+<p>Drills one hole in a flat face (<em>Support</em>). Its place is a <em>Positioning sketch</em> holding exactly one point; <em>Position U</em> and <em>V</em> move that point on the face. A click on the face creates the sketch for you. Unlike CATIA's Hole, one feature makes one hole: use a pattern for more.</p>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Meaning (default)</th></tr></thead>
+<tbody>
+<tr><td>Type</td><td>Simple, Counterbored, Countersunk, Tapered</td></tr>
+<tr><td>Diameter</td><td>6</td></tr>
+<tr><td>Extent</td><td>Blind, Through all, Up to last, Up to next</td></tr>
+<tr><td>Depth, Bottom, Bottom angle</td><td>blind holes: depth 10; flat or V bottom, 118°</td></tr>
+<tr><td>Counterbore diameter, depth</td><td>11 and 3</td></tr>
+<tr><td>Countersink diameter, angle</td><td>11 and 90°</td></tr>
+<tr><td>Taper angle</td><td>5° (within ±89°)</td></tr>
+<tr><td>Direction</td><td>Normal (into the material) or Reversed</td></tr>
+</tbody></table></div>
+<p>The panel shows only the fields the chosen type and extent use. <strong>Refused:</strong> a support that is not flat; a positioning sketch without exactly one point, or a point off the face; a counterbore, countersink or bottom as deep as the hole or deeper; a counterbore or countersink not wider than the hole; an angle outside 0–180°; a taper that closes the hole.</p>
+<figure>
+<img src="../assets/guide/feature-hole.png" width="1600" height="900" alt="A plate with a simple, a counterbored and a countersunk hole, and the panel of the countersunk one." />
+<figcaption>Simple, counterbored and countersunk holes.</figcaption>
+</figure>
+
+<h2>Edge Fillet</h2>
+<p>Rounds edges with a constant <em>Radius</em> (default 2). <em>Propagate along tangent edges</em> (on) also rounds the edges that run smoothly on from the picked ones.</p>
+<p><strong>Refused:</strong> no edge; a radius too large for the neighbouring faces; edges other than straight and circular ones between planes, cylinders, cones and spheres; free-form blends. The message names the edge by its number in your list.</p>
+<figure>
+<img src="../assets/guide/feature-fillet.png" width="1600" height="900" alt="A block with three upright edges rounded, and the Edge Fillet panel listing the three edges." />
+<figcaption>Edge Fillet.</figcaption>
+</figure>
+
+<h2>Chamfer</h2>
+<p>Bevels edges. <em>Mode</em> is Distance (equal setback), Two distances, or Distance angle. It offers <em>Second distance</em> or <em>Angle</em> accordingly, and the same propagation switch.</p>
+<p><strong>Refused:</strong> the same kinds of edges as the fillet, and a chamfer that reaches past the faces or never meets the second one.</p>
+<figure>
+<img src="../assets/guide/feature-chamfer.png" width="1600" height="900" alt="Two top edges bevelled at distance 5 and angle 30, with the Chamfer panel." />
+<figcaption>Chamfer in Distance angle mode.</figcaption>
+</figure>
+
+<h2>Draft Angle</h2>
+<p>Tilts <em>Faces</em> by <em>Angle</em> (default 5°) about where they meet the <em>Neutral element</em>. The <em>Pulling direction</em> is the normal of the neutral element unless you give another. <em>Reverse direction</em> tilts the other way.</p>
+<p><strong>Refused:</strong> drafting a wall without the faces that meet it smoothly (such as its fillet); a cylinder other than along its axis; a cone.</p>
+<figure>
+<img src="../assets/guide/feature-draft.png" width="1600" height="900" alt="A block whose four side faces lean inwards by 10 degrees, neutral element xy plane." />
+<figcaption>Draft Angle.</figcaption>
+</figure>
+
+<h2>Shell</h2>
+<p>Hollows the solid, leaving walls of <em>Thickness</em> (default 1) inwards. <em>Faces to remove</em> are left open; with none, the result is a closed hollow body. <em>Outside thickness</em> adds material outwards. <em>Other thickness faces</em> get their own value.</p>
+<p><strong>Refused:</strong> no thickness at all; removing every face; an other thickness that is not positive; smoothly meeting faces that are not treated together.</p>
+<figure>
+<img src="../assets/guide/feature-shell.png" width="1600" height="900" alt="An open tray with 3 millimetre walls and the Shell panel." />
+<figcaption>Shell with the top face removed.</figcaption>
+</figure>
+
+<h2>Thickness</h2>
+<p>Adds material to picked faces, or removes it with a negative value. Faces listed under <em>Other thickness faces</em> have their own value, typed beside each.</p>
+<p><strong>Refused:</strong> a zero thickness; a face with two other thicknesses; smoothly meeting faces moved separately.</p>
+<figure>
+<img src="../assets/guide/feature-thickness.png" width="1600" height="900" alt="A block with the top face moved by 6 millimetres and one side face by 12, previewed see-through." />
+<figcaption>Thickness with one face at its own value.</figcaption>
+</figure>
+
+<h2>Rectangular Pattern</h2>
+<p>Repeats a feature in rows. <em>Object to copy</em> empty means the whole solid. Give <em>First direction</em> (a straight edge, a plane for its normal, or an axis), <em>Instances</em> and <em>Spacing</em>; the second direction is optional. A negative spacing goes the other way. <em>Row of the original</em> places the original elsewhere in the grid. <em>Instances left out</em> takes pairs such as <code>[[3,2]]</code>: third in the first direction, second in the second.</p>
+<figure>
+<img src="../assets/guide/feature-rect-pattern.png" width="1600" height="900" alt="A plate with a grid of holes, and the Rectangular Pattern panel with 5 by 3 instances." />
+<figcaption>Rectangular Pattern of a hole, one instance left out.</figcaption>
+</figure>
+
+<h2>Circular Pattern</h2>
+<p>Repeats about an <em>Axis</em> through the <em>Axis point</em>. <em>Angles given by</em>: Angular spacing, Total angle, or Complete crown (the instances share 360°). <em>Circles</em> and <em>Circle spacing</em> add rings.</p>
+<figure>
+<img src="../assets/guide/feature-circ-pattern.png" width="1600" height="900" alt="A disc with six holes on a circle, and the Circular Pattern panel." />
+<figcaption>Circular Pattern, complete crown.</figcaption>
+</figure>
+
+<h2>Mirror</h2>
+<p>Copies a feature, or the whole solid, about a plane or flat face (<em>Mirroring element</em>).</p>
+<figure>
+<img src="../assets/guide/feature-mirror.png" width="1600" height="900" alt="An L-shaped pad mirrored about the yz plane into one T-shaped solid." />
+<figcaption>Mirror.</figcaption>
+</figure>
+
+<h2>What patterns and Mirror refuse</h2>
+<ul>
+<li>Only features with a solid of their own can be the object: Pad, Pocket, Shaft, Groove and Hole. Fillets, chamfers, other dress-up features and patterns cannot; leave the object empty to copy the whole solid.</li>
+<li>There must be a solid before the feature.</li>
+<li>The second direction must not be parallel to the first, spacings must not be zero, and a vertex gives no direction.</li>
+<li>A circular pattern of several circles needs an object away from the axis.</li>
+</ul>
+<p>Faces that end up in one plane across a mirror plane or between instances keep a visible edge between them.</p>
+
+<h2>Where booleans stop</h2>
+<p>A feature that adds or removes material is declined when surfaces cross where they are tangent, or when the result would have a wall of zero thickness. Move or resize slightly. See <a href="booleans.html">Boolean operations</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

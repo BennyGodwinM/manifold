@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Selecting faces and edges - Manifold</title>
+<meta name="description" content="Picking faces, edges and vertices with the pointer or the keyboard, the selection filter, and how references survive edits." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html" aria-current="page">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Selecting faces and edges</h1>
+<p class="lead">Features point at faces and edges of earlier features. This page shows how to pick them and what happens to those references when the model changes.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>With the pointer</h2>
+<p>Point at a solid. The face, edge or vertex that a click would take is highlighted, and the status line names it, for example <em>Pad.1 / end face</em>. Names say which feature made the element: start face, end face, side face N, fillet face, chamfer face, or the edge or corner between named faces.</p>
+<figure>
+<img src="../assets/guide/select-hover-face.png" width="1600" height="900" alt="The top face of a block highlighted in blue and named Pad.1 / end face in the status line." />
+<figcaption>Pointing at a face.</figcaption>
+</figure>
+<p>Click to select. <kbd>Ctrl</kbd>+click adds an element or takes it out.</p>
+<figure>
+<img src="../assets/guide/select-two-edges.png" width="1600" height="900" alt="Top view of a block with two edges selected in orange." />
+<figcaption>Two edges selected, seen from the top.</figcaption>
+</figure>
+<p>An edge or a corner within reach of the pointer wins over the face behind or beside it.</p>
+
+<h2>The selection filter</h2>
+<p>The <em>Faces</em>, <em>Edges</em>, <em>Vertices</em> and <em>Features</em> switches at the bottom right say what can be picked (<kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>Alt</kbd>+<kbd>4</kbd>). With Vertices off, a click on a corner gives an edge. A panel field accepts only what it can use; while a sketch support is asked for, only faces are offered.</p>
+
+<h2>With the keyboard</h2>
+<div class="scroll"><table>
+<thead><tr><th>Key</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><kbd>]</kbd> / <kbd>[</kbd></td><td>highlight the next or previous face, edge or vertex</td></tr>
+<tr><td>arrow keys</td><td>step on, once <kbd>]</kbd> or <kbd>[</kbd> has started picking</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>select it</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>add it or take it out</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>end picking</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>select it from anywhere, including into an open panel</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd></td><td>add it or take it out from anywhere</td></tr>
+</tbody></table></div>
+<figure>
+<img src="../assets/guide/select-keyboard.png" width="1600" height="900" alt="A side face highlighted by the keyboard; the prompt reads Pad.1 / side face 4: Enter selects, Shift+Enter adds, arrows step, Esc ends." />
+<figcaption>Stepping through the elements.</figcaption>
+</figure>
+<p>Picking lasts until <kbd>Esc</kbd>, <kbd>Tab</kbd>, <kbd>F6</kbd> or a move of the pointer over the view. Until then the arrow keys neither turn the view nor walk the tree.</p>
+
+<h2>How references survive edits</h2>
+<p>A feature remembers each picked element by a <a href="persistent-names.html">persistent name</a> (made from the features and sketch elements that created it) and by a point near where it was. Changing dimensions keeps the names, so fillets and holes follow.</p>
+<ul>
+<li><strong>Found by name:</strong> nothing to see.</li>
+<li><strong>Re-attached:</strong> the named element is gone, but related ones remain and one is clearly nearest to the remembered point (by default twice as near as the next; setting <em>Re-attach a lost reference when this much nearer</em>). The feature builds and carries a warning that the reference was re-attached. Open it and check that it took the element you meant.</li>
+<li><strong>Lost:</strong> there is no candidate. The feature fails with a message such as "Edge Fillet.1: the edge between Pad.1 / side face 4 and Pad.1 / side face 5 no longer exists".</li>
+<li><strong>Ambiguous:</strong> several candidates are about as near. The feature fails instead of guessing.</li>
+</ul>
+<p>To repair a failed reference, open the feature, remove the old entry and pick the element again. In the picture, a corner of the profile was redrawn as two new lines, so the edge the fillet used no longer exists.</p>
+<figure>
+<img src="../assets/guide/history-lost-reference.png" width="1600" height="900" alt="The Edge Fillet panel with an error saying the edge between Pad.1 / side face 4 and Pad.1 / side face 5 no longer exists; the fillet is marked in the tree." />
+<figcaption>A lost reference.</figcaption>
+</figure>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

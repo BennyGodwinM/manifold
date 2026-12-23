@@ -326,7 +326,12 @@ impl Document {
 
     /// Nodes that directly depend on this node, in id order.
     pub fn dependents_of(&self, id: NodeId) -> Vec<NodeId> {
-        self.graph.dependents(id).collect()
+        // A node that only names sub-shapes of `id` in its own body finds
+        // them again without it.
+        self.graph
+            .dependents(id)
+            .filter(|&d| self.graph.deps(d).is_none_or(|x| !x.soft.contains(&id)))
+            .collect()
     }
 
     /// All nodes ordered so that every input precedes its dependents.
@@ -736,6 +741,11 @@ impl Document {
         if new_refers || old.as_ref().is_some_and(|p| !p.value.refs().is_empty()) {
             let previous = self.graph.deps(id).and_then(|d| d.previous);
             self.relink(id, previous, edges);
+            // Which solid the references of its siblings and of itself are
+            // looked up in can move with them.
+            if let Some(parent) = self.nodes.get(&id).and_then(|n| n.parent) {
+                self.relink_sequence(parent, edges);
+            }
         }
         if name == IN_WORK {
             self.relink_sequence(id, edges);

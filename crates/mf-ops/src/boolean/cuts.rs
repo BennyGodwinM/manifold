@@ -10,7 +10,7 @@ use mf_geom::{
 use mf_math::{Aabb3, DVec2, DVec3, Tol};
 
 use super::Cx;
-use super::input::{FaceIn, Model, Pool};
+use super::input::{FaceIn, Model};
 use super::refit::refit;
 use super::region::{Place, into_window};
 use crate::error::OpsError;
@@ -243,7 +243,9 @@ pub(crate) fn find(cx: &Cx, m: &mut Model) -> Result<Cuts, OpsError> {
     }
     for pc in &out.curves {
         for c in &pc.curves {
-            add_ends(&mut m.pool, c);
+            for p in ends(cx, m, pc.faces, c).into_iter().flatten() {
+                m.pool.add(p);
+            }
         }
     }
     for (pair, p) in contacts {
@@ -255,17 +257,29 @@ pub(crate) fn find(cx: &Cx, m: &mut Model) -> Result<Cuts, OpsError> {
     Ok(out)
 }
 
-/// The ends of a curve become vertices; a closed conic needs none, as its
-/// parameter may run past them.
-fn add_ends(pool: &mut Pool, c: &IntersectionCurve) {
+/// The ends of an open curve of a face pair that are to become vertices: those
+/// on both faces. An end off a face lies where the widened window cut the
+/// curve; as a vertex it would divide edges that only pass near it (a line
+/// touching a circle tangentially stays within tolerance of it for a while).
+/// A closed conic needs none, as its parameter may run past them.
+pub(crate) fn ends(
+    cx: &Cx,
+    m: &Model,
+    faces: [usize; 2],
+    c: &IntersectionCurve,
+) -> [Option<DVec3>; 2] {
     let whole = c
         .curve
         .period()
         .is_some_and(|p| c.range.length() >= p - 1e-9);
-    if !whole {
-        pool.add(c.curve.eval(c.range.lo));
-        pool.add(c.curve.eval(c.range.hi));
+    if whole {
+        return [None, None];
     }
+    [c.range.lo, c.range.hi].map(|t| {
+        let p = c.curve.eval(t);
+        let on = |f: usize| m.place(&m.faces[f], p, cx.tol) != Place::Out;
+        faces.into_iter().all(on).then_some(p)
+    })
 }
 
 /// Parameters on a surface, on the turn of a window.

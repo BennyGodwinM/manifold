@@ -97,6 +97,8 @@ pub fn viewport(ui: &Ui, cx: &mut Ctx, response: &Response, projector: &Projecto
     let primary_start = response.drag_started_by(PointerButton::Primary);
     let primary_stop = response.drag_stopped_by(PointerButton::Primary);
     let tol = tolerance(cx.state);
+    // While the keyboard picks, a resting pointer leaves the highlight alone.
+    let keyboard = cx.state.picks.cycle.is_some();
     let Some(k) = cx.state.sketch.as_deref_mut() else {
         return;
     };
@@ -213,8 +215,10 @@ pub fn viewport(ui: &Ui, cx: &mut Ctx, response: &Response, projector: &Projecto
         .filter(|_| element.is_none())
         .and_then(|p| constraint_hit(&k.extra, p, pick, true))
         .map(|h| h.id);
-    k.extra.hover_constraint = labelled.or(lined);
-    k.hover = element.filter(|_| labelled.is_none());
+    if !keyboard {
+        k.extra.hover_constraint = labelled.or(lined);
+        k.hover = element.filter(|_| labelled.is_none());
+    }
     if taken {
         return;
     }

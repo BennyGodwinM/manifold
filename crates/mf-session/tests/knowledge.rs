@@ -362,6 +362,8 @@ fn every_failure_keeps_the_last_good_value() {
     one_error(&report, &["formula of Thickness", "above the maximum 200"]);
     assert_eq!(parameter(&mut s, "Thickness")["value"], 20.0);
     volume(&mut s, 80_000.0);
+    // A typed value needs the formula cleared first.
+    run(&mut s, "param.clear_formula", json!({"name": "Thickness"}));
     let why = fail(
         &mut s,
         "param.set",
@@ -386,6 +388,7 @@ fn every_failure_keeps_the_last_good_value() {
     );
     one_error(&report, &["formula of Count", "'2.5'", "whole number"]);
     assert_eq!(parameter(&mut s, "Count")["value"], 3);
+    run(&mut s, "param.clear_formula", json!({"name": "Count"}));
     let why = fail(&mut s, "param.set", json!({"name": "Count", "value": 2.5}));
     assert!(why.contains("whole number"), "{why}");
     let report = run(

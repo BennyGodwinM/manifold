@@ -12,6 +12,16 @@
 //! [`IN_WORK`] names a position, not an input: it creates no dependency, so a
 //! suppressed in-work child does not block the container. A value that is not
 //! a child of the container gives no result feature; the evaluator reports it.
+//!
+//! # Sub-shape references within a body
+//!
+//! A face, edge or vertex of the node's own body is named by its persistent
+//! name and looked up in the solid before the node, so the node the reference
+//! records is not an input: suppressing, deleting or moving it breaks nothing
+//! while the sub-shape is still there. A child that is not a feature but holds
+//! such a reference (a sketch on a face) is given the feature before it as its
+//! predecessor: before its own place, or before the first feature that uses
+//! it, whichever comes first.
 
 use crate::document::{Document, NewEdges};
 use crate::error::{DocError, Result};
@@ -47,13 +57,78 @@ impl Rules<'_> {
     /// Order predecessor of a node of `kind` at `index` below `parent`.
     pub fn previous(&self, parent: NodeId, index: usize, kind: &str) -> Option<NodeId> {
         let parent = self.nodes.get(&parent)?;
-        let chain = self.chain(parent, kind)?;
-        parent.children[..index.min(parent.children.len())]
+        let (chain, end) = match self.chain(parent, kind) {
+            Some(chain) => (chain, index),
+            None => {
+                let features = self.sequences.get(&parent.kind)?;
+                let node = self.nodes.get(parent.children.get(index)?)?;
+                let soft = node.params.iter().any(|(_, p)| {
+                    p.value.names_sub_shapes()
+                        && p.value.refs().iter().any(|&r| self.is_soft(node, r))
+                });
+                if !soft {
+                    return None;
+                }
+                (features, index.min(self.first_user(parent, node.id)))
+            }
+        };
+        parent.children[..end.min(parent.children.len())]
             .iter()
             .rev()
             .filter_map(|c| self.nodes.get(c))
             .find(|n| !n.is_suppressed() && chain.contains(&n.kind))
             .map(|n| n.id)
+    }
+
+    /// Whether a sub-shape reference of `node` to `id` is looked up in the
+    /// solid before `node`: `id` belongs to `node`'s body (or is gone).
+    fn is_soft(&self, node: &Node, id: NodeId) -> bool {
+        let Some(mut at) = self.nodes.get(&id) else {
+            return true;
+        };
+        let body = node.parent.and_then(|p| self.nodes.get(&p));
+        let Some(body) = body.filter(|_| id != node.id) else {
+            return false;
+        };
+        let Some(features) = self.sequences.get(&body.kind) else {
+            return false;
+        };
+        loop {
+            if at.id == body.id {
+                return true;
+            }
+            if at.parent == Some(body.id) {
+                return features.contains(&at.kind);
+            }
+            match at.parent.and_then(|p| self.nodes.get(&p)) {
+                Some(up) => at = up,
+                None => return false,
+            }
+        }
+    }
+
+    /// The place in `body` of the first child that uses `id`, directly or
+    /// through other children; `usize::MAX` if none does.
+    fn first_user(&self, body: &Node, id: NodeId) -> usize {
+        let mut users = BTreeSet::from([id]);
+        let mut first = usize::MAX;
+        loop {
+            let before = users.len();
+            for (at, child) in body.children.iter().enumerate() {
+                let Some(node) = self.nodes.get(child) else {
+                    continue;
+                };
+                let uses = node.params.iter().any(|(_, p)| {
+                    !p.value.names_sub_shapes() && p.value.refs().iter().any(|r| users.contains(r))
+                });
+                if uses && users.insert(node.id) {
+                    first = first.min(at);
+                }
+            }
+            if users.len() == before {
+                return first;
+            }
+        }
     }
 
     /// The result feature of a sequence container.
@@ -75,7 +150,9 @@ impl Rules<'_> {
     /// All inputs of a node whose order predecessor is `previous`.
     pub fn deps(&self, node: &Node, previous: Option<NodeId>) -> Deps {
         let skip = self.sequences.contains_key(&node.kind).then_some(IN_WORK);
-        Deps::of(node, previous, self.result(node), skip)
+        Deps::of(node, previous, self.result(node), skip, |id| {
+            self.is_soft(node, id)
+        })
     }
 }
 
@@ -95,6 +172,16 @@ impl Document {
             .is_some_and(|n| self.sequences.contains_key(&n.kind))
     }
 
+    /// The node whose result a sub-shape reference of `consumer` to `node`
+    /// is looked up in: `node` itself, or the solid before `consumer` when
+    /// `node` belongs to its body. `None` if there is no solid before it.
+    pub fn reference_source(&self, consumer: NodeId, node: NodeId) -> Option<NodeId> {
+        match self.graph.deps(consumer) {
+            Some(deps) if deps.soft.contains(&node) => deps.previous,
+            _ => Some(node),
+        }
+    }
+
     /// Declared sequence containers with their feature kinds.
     pub fn sequence_kinds(&self) -> impl Iterator<Item = (&str, &BTreeSet<String>)> {
         self.sequences.iter().map(|(k, v)| (k.as_str(), v))
@@ -104,6 +191,11 @@ impl Document {
     /// feature at or before its in-work child.
     pub fn result_feature(&self, id: NodeId) -> Option<NodeId> {
         self.rules().result(self.nodes.get(&id)?)
+    }
+
+    /// The feature an order-dependent node builds on: its predecessor.
+    pub fn previous_feature(&self, id: NodeId) -> Option<NodeId> {
+        self.graph.deps(id).and_then(|d| d.previous)
     }
 
     /// Declares `container` as a sequence container whose features are the

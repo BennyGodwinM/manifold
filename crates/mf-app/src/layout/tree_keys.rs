@@ -53,7 +53,9 @@ pub fn pressed(ctx: &Context, cx: &mut Ctx) {
         .tree
         .visible_nodes()
         .find(|&n| focused == Some(row_id(n)));
-    let start = on_row.or_else(|| cx.state.selection().last().copied());
+    let start = on_row
+        .or(cx.state.tree.chosen)
+        .or_else(|| cx.state.selection().last().copied());
     let mut cursor = start;
     for (key, step) in KEYS {
         let times = crate::a11y::plain(ctx, key);
@@ -68,6 +70,13 @@ pub fn pressed(ctx: &Context, cx: &mut Ctx) {
         cx.state.focus.want(row_id(node));
     }
     cx.state.tree.reveal = Some(node);
+    // Parameters and relations are chosen, not selected in the document.
+    if crate::knowledge::synthetic(node) {
+        cx.state.tree.chosen = Some(node);
+        cx.queue.push(("select.clear".to_owned(), Args::new()));
+        return;
+    }
+    cx.state.tree.chosen = None;
     let args = Args::from([("nodes".to_owned(), json!([node.0]))]);
     cx.queue.push(("select.set".to_owned(), args));
 }

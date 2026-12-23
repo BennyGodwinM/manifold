@@ -65,7 +65,12 @@ impl Build<'_> {
             let c1 = self.curves[e1.curve].clone();
             let forward = self.plan.curves[e0.curve].from == e0.points[0];
             let backward = self.plan.curves[e1.curve].from == e1.points[1];
-            let uses = [(r0, true), (c0, !forward), (r1, false), (c1, !backward)];
+            // A trim line without length leaves a three-sided face.
+            let mut uses = Vec::with_capacity(4);
+            uses.extend(r0.map(|(e, flipped)| (e, !flipped)));
+            uses.push((c0, !forward));
+            uses.extend(r1);
+            uses.push((c1, !backward));
             self.new_face(strip.surface.clone(), strip.reversed, names[s], &uses)?;
         }
         Ok(())

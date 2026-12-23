@@ -135,6 +135,8 @@ fn centred_rectangle() {
     assert_eq!(
         kinds(&s),
         [
+            // The centre, clicked on the origin, stays there.
+            "Fix",
             "Horizontal",
             "Horizontal",
             "Midpoint",
@@ -216,7 +218,7 @@ fn ellipse() {
 fn spline_ends_on_enter_or_a_double_click() {
     let is_spline = |g: &Geometry| matches!(g, Geometry::Spline { .. });
     let mut h = with_tool("spline");
-    clicks(&mut h, &[[-30.0, 0.0], [-10.0, 14.0], [10.0, -14.0]]);
+    clicks(&mut h, &[[-30.0, 2.0], [-10.0, 14.0], [10.0, -14.0]]);
     assert_eq!(count(&current(&h), is_spline), 0);
     h.key(Key::Enter, Modifiers::NONE);
     let s = current(&h);
@@ -284,7 +286,8 @@ fn a_typed_length_and_angle_place_and_dimension_the_line() {
             assert!(has(&s, |c| matches!(c, K::Angle { b, value, .. }
                 if *b == line && (*value - FRAC_PI_6).abs() < 1e-9)));
         } else {
-            assert_eq!(s.constraints().count(), 0, "{:?}", kinds(&s));
+            // Only the start, which stays on the origin.
+            assert_eq!(kinds(&s), ["Fix"]);
         }
     }
 }

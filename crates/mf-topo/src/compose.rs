@@ -7,7 +7,7 @@ use mf_math::Tol;
 use crate::body::{Body, BodyData};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, FaceId, LoopId, ShellId, VertexId};
-use crate::name::{FaceName, Origin, assign};
+use crate::name::{FaceName, Origin, assign, nested};
 
 impl Body {
     /// The body with `feature` set on every face origin whose feature is 0.
@@ -37,6 +37,18 @@ impl Body {
             for (piece, (_, i)) in (1..).zip(faces) {
                 data.faces[i].name = Some(FaceName { origin, piece });
             }
+        }
+        Body { data }
+    }
+
+    /// The body as the copy `marker` (see [`crate::name::instance_marker`]):
+    /// every named face gets that instance, or a combination of it with the
+    /// one it has. Pieces are kept.
+    #[must_use]
+    pub fn with_instance(&self, marker: u64) -> Body {
+        let mut data = self.data.clone();
+        for name in data.faces.iter_mut().filter_map(|f| f.name.as_mut()) {
+            name.origin.instance = nested(name.origin.instance, marker);
         }
         Body { data }
     }

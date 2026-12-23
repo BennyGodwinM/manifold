@@ -213,6 +213,7 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
         .search(&search.text)
         .into_iter()
         .filter(|m| planned || cx.registry.enabled(&m.id, cx.state))
+        .filter(|m| crate::commands::listed(cx.state, &m.id))
         .take(usize::try_from(limit).unwrap_or(1))
         .map(|m| (m.id.clone(), m.label.clone()))
         .collect();

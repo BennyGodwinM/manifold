@@ -12,9 +12,11 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use crate::combine::CombineMode;
 use crate::kinds::{Kind, Params, combined};
+use crate::limits;
 use crate::refs;
 use crate::registry::FeatureOutput;
 use crate::schema::{Produces, angle, axis, elements, flag, length, sketch_ref};
+use crate::schema::{choice, offset, optional, support};
 use crate::sketch::SketchOutput;
 
 /// Extrusion adding material.
@@ -84,9 +86,12 @@ fn regions(p: &Params<'_>, sketch: &SketchOutput) -> Result<Vec<Profile>, String
     }
     if out.is_empty() {
         let problems = sketch.profiles.diagnostics.len();
-        return Err(format!(
-            "the sketch has no closed profile ({problems} problems found)"
-        ));
+        let key = match problems {
+            1 => "feat.error.no_profile_one",
+            _ => "feat.error.no_profile_many",
+        };
+        let count = problems.to_string();
+        return Err(mf_diag::i18n::tr_args(key, &[("count", &count)]));
     }
     Ok(out)
 }
@@ -129,6 +134,39 @@ fn linear(
     // A pad goes along the sketch normal, a pocket into the material.
     let along = (mode != CombineMode::Remove) != p.flag("reverse")?;
     let draft = p.number("draft")?;
+    let limit = p.text("limit")?;
+    if limit != limits::DIMENSION {
+        if draft != 0.0 || second != 0.0 || p.flag("mirrored")? {
+            return Err(format!(
+                "'{limit}' cannot be combined with a draft, a second length or a mirrored extent"
+            ));
+        }
+        let limit = limits::Limit::of(p, inputs, tol, limit)?;
+        let mut bodies = Vec::with_capacity(regions.len());
+        for region in &regions {
+            let prism = |from: f64, to: f64| {
+                let (from, to) = if along { (from, to) } else { (-to, -from) };
+                extrude(region, sketch.frame, from, to, None, 0.0, tol)
+                    .map(|b| b.with_feature(p.node.id.0))
+                    .map_err(|e| e.to_string())
+            };
+            let sweep = limits::Sweep {
+                origin: sketch.frame.origin,
+                direction: if along {
+                    sketch.frame.z
+                } else {
+                    -sketch.frame.z
+                },
+                prism: &prism,
+            };
+            bodies.extend(limits::up_to(p, inputs, tol, &limit, &sweep, mode)?);
+        }
+        let body = limits::together(bodies, tol)?;
+        return combined(p, inputs, tol, body, mode);
+    }
+    if p.number("offset")? != 0.0 {
+        return Err("an offset applies to 'up_to_plane' only".into());
+    }
     let (start, end, draft) = if along {
         (-second, length, draft)
     } else {
@@ -233,6 +271,9 @@ fn linear_params(kind: &str) -> Vec<crate::schema::ParamSpec> {
         flag(kind, "mirrored"),
         angle(kind, "draft", 0.0, -MAX_DRAFT, MAX_DRAFT),
         flag(kind, "reverse"),
+        choice(kind, "limit", &limits::NAMES),
+        optional(support(kind, "limit_plane")),
+        offset(kind, "offset"),
     ]
 }
 

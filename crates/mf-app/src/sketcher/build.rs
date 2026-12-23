@@ -67,9 +67,35 @@ impl Builder {
         {
             return Some(id);
         }
+        // A point at the origin is the fixed origin point itself.
+        if self.detect && snap.pos == DVec2::ZERO {
+            return self.origin(&Tol::default());
+        }
         let id = self.bare(snap.pos)?;
         self.at(id, snap);
         Some(id)
+    }
+
+    /// Holds a point that lies on the origin or an axis there, whether it was
+    /// snapped or typed.
+    fn on_axes(&mut self, point: EntityId, at: DVec2) {
+        let zero = [at.x == 0.0, at.y == 0.0];
+        if !self.detect || zero == [false; 2] {
+            return;
+        }
+        let Some(origin) = self.origin(&Tol::default()).filter(|&o| o != point) else {
+            return;
+        };
+        let (a, b) = (origin, point);
+        match zero {
+            [true, true] => self.constrain(ConstraintKind::Coincident {
+                a: point,
+                b: origin,
+            }),
+            // On the H axis: level with the origin.
+            [false, true] => self.constrain(ConstraintKind::VerticalDistance { a, b, value: 0.0 }),
+            _ => self.constrain(ConstraintKind::HorizontalDistance { a, b, value: 0.0 }),
+        }
     }
 
     /// Constraints that hold a point to the curves it snapped to.
@@ -86,6 +112,7 @@ impl Builder {
             }
             _ => {}
         }
+        self.on_axes(point, snap.pos);
     }
 
     /// Constraints on a line from what its direction snapped to.

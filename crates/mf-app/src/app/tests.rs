@@ -1,11 +1,15 @@
 //! Drives the whole shell headlessly: synthetic input in, widgets found
 //! through the accessibility tree.
 
+#[path = "../../../mf-render/tests/support/mod.rs"]
+mod gpu_support;
+
 mod access;
 mod closing;
 mod documents;
 mod sketch;
 mod tree;
+mod usability;
 mod viewport;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, accesskit};
@@ -40,6 +44,8 @@ struct Harness {
     dir: TestDir,
     /// The accessibility tree of the last frame.
     access: Option<accesskit::TreeUpdate>,
+    /// This test's turn on the GPU. Last, so it outlives the renderer in `app`.
+    turn: Option<gpu_support::TestGpu>,
 }
 
 impl Harness {
@@ -47,10 +53,14 @@ impl Harness {
         Self::with(None)
     }
 
-    /// With a real renderer on a headless device.
-    fn rendering() -> Self {
-        let (device, queue) = mf_render::headless_device().unwrap();
-        Self::with(Some(Gpu::new(device, queue, Box::new(Textures))))
+    /// With a real renderer on the shared headless device; `None` means the
+    /// test is to be skipped. Only one such harness can exist at a time.
+    fn rendering() -> Option<Self> {
+        let gpu = gpu_support::test_gpu()?;
+        let renderer = Gpu::new(gpu.device.clone(), gpu.queue.clone(), Box::new(Textures));
+        let mut harness = Self::with(Some(renderer));
+        harness.turn = Some(gpu);
+        Some(harness)
     }
 
     fn with(gpu: Option<Gpu>) -> Self {
@@ -89,6 +99,7 @@ impl Harness {
             time: 0.0,
             dir,
             access: None,
+            turn: None,
         };
         harness.settle();
         harness
@@ -265,7 +276,8 @@ fn an_action_bar_button_opens_its_panel_and_ok_keeps_the_feature() {
 #[test]
 fn section_tabs_collapse_and_planned_commands() {
     let mut h = Harness::new();
-    assert!(h.find("Refine").is_none() && h.find("Pad").is_none());
+    assert!(h.find("Translate").is_none());
+    assert!(h.find("Pad").is_some(), "features are on the first page");
     h.click_on("Review");
     assert!(h.find("Mass Properties").is_some());
     assert!(h.find("Torus").is_none());
@@ -278,9 +290,9 @@ fn section_tabs_collapse_and_planned_commands() {
         .set("ui.show_planned_commands", SettingValue::Bool(true))
         .unwrap();
     h.settle();
-    h.click_on("Refine");
-    assert!(h.find("Edge Fillet").is_some());
-    h.click_on("Edge Fillet");
+    h.click_on("Transform");
+    assert!(h.find("Translate").is_some());
+    h.click_on("Translate");
     assert!(h.app.state.panel.is_none() && h.app.state.notices.is_empty());
 }
 

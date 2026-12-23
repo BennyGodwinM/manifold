@@ -20,10 +20,18 @@ use mf_doc::{Document, NodeId, NodeState, SubRef, Value};
 use mf_geom::Surface;
 use mf_math::{DVec3, Frame, Tol};
 use mf_tess::{Mesh, TessOptions, tessellate};
-use mf_topo::{Body, FaceId, NameIndex, Resolution, Role, SubShapeId, SubShapeName};
+use mf_topo::{Body, FaceId, NameIndex, Resolution, SubShapeId, SubShapeName};
+
+mod origin;
+mod words;
+
+pub(crate) use words::{STRINGS, named};
+pub use words::{face_role, words};
 
 pub use crate::reference_json::parse_reference;
 use crate::registry::FeatureOutput;
+pub(crate) use origin::missing_maker;
+pub use origin::{maker, makers};
 
 /// Default of the re-attach ratio: the next nearest candidate must be at least
 /// this many times as far from the hint as the nearest.
@@ -58,30 +66,19 @@ pub fn parse_name(text: &str) -> Result<SubShapeName, String> {
     serde_json::from_str(text).map_err(|e| format!("bad sub-shape name: {e}"))
 }
 
-fn role_text(role: Role) -> &'static str {
-    match role {
-        Role::Primitive => "primitive face",
-        Role::StartCap => "start cap",
-        Role::EndCap => "end cap",
-        Role::Side => "side",
-        Role::Blend => "blend",
-        Role::Other(_) => "face",
-    }
+/// A name in words, its features by number (see [`words`]).
+pub fn describe(name: &SubShapeName) -> String {
+    words(name, &|_| None)
 }
 
-/// A name in words, with the stored form.
-pub fn describe(name: &SubShapeName) -> String {
-    let what = match name {
-        SubShapeName::Face(f) => format!(
-            "face ({} of element {} of feature #{})",
-            role_text(f.origin.role),
-            f.origin.element,
-            f.origin.feature
-        ),
-        SubShapeName::Edge(_) => "edge".to_owned(),
-        SubShapeName::Vertex(_) => "vertex".to_owned(),
-    };
-    format!("{what} {}", name_text(name).unwrap_or_default())
+/// A reference that cannot be followed: said in words, its stored form logged.
+fn broken(key: &str, name: &SubShapeName, stored: &str, args: &[(&str, &str)]) -> String {
+    let what = describe(name);
+    let mut all = vec![("what", what.as_str())];
+    all.extend_from_slice(args);
+    let message = words::text(key, &all);
+    log::warn!("{message}: {stored}");
+    message
 }
 
 /// Closest point to `p` on the triangle `a b c`.
@@ -170,38 +167,76 @@ fn closest(body: &Body, mesh: &Mesh, id: SubShapeId, p: DVec3) -> Option<DVec3> 
     }
 }
 
-/// Finds a referenced sub-shape on `body`, the current result of the node the
-/// reference names.
+/// Finds referenced sub-shapes on one body, meshing and naming it once.
+pub struct Resolver<'a> {
+    body: &'a Body,
+    names: NameIndex,
+    mesh: Option<Mesh>,
+    margin: f64,
+    tol: Tol,
+}
+
+impl<'a> Resolver<'a> {
+    /// For references into `body`, the current result they were made on.
+    pub fn new(body: &'a Body, margin: f64, tol: &Tol) -> Self {
+        Self {
+            body,
+            names: NameIndex::new(body, tol),
+            mesh: None,
+            margin,
+            tol: *tol,
+        }
+    }
+
+    /// Finds one reference.
+    ///
+    /// # Errors
+    /// The name is lost, or its candidates cannot be told apart.
+    pub fn find(&mut self, r: &SubRef) -> Result<Found, String> {
+        let name = parse_name(&r.name)?;
+        let lost = || broken("ref.lost", &name, &r.name, &[]);
+        let candidates = match self.names.resolve(&name) {
+            Resolution::Exact(id) => vec![(id, false)],
+            Resolution::Moved(ids) => ids.into_iter().map(|id| (id, true)).collect(),
+            Resolution::Lost => return Err(lost()),
+        };
+        if self.mesh.is_none() {
+            let mesh = tessellate(self.body, &TessOptions::default()).map_err(|e| e.to_string())?;
+            self.mesh = Some(mesh);
+        }
+        let Some(mesh) = &self.mesh else {
+            return Err(lost());
+        };
+        let hint = DVec3::from_array(r.hint);
+        let mut found = Vec::with_capacity(candidates.len());
+        for (id, moved) in candidates {
+            let point = closest(self.body, mesh, id, hint).ok_or_else(lost)?;
+            found.push((point.distance(hint), Found { id, point, moved }));
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        match found.as_slice() {
+            [(_, only)] => Ok(*only),
+            [(d0, best), (d1, _), ..] if d0 * self.margin < *d1 && d1 - d0 > self.tol.linear => {
+                Ok(*best)
+            }
+            _ => Err(broken(
+                "ref.ambiguous",
+                &name,
+                &r.name,
+                &[("count", &found.len().to_string())],
+            )),
+        }
+    }
+}
+
+/// Finds a referenced sub-shape on `body`: the solid before the feature that
+/// holds the reference (see [`Document::reference_source`]).
 ///
 /// # Errors
 /// The name is lost, or its candidates cannot be told apart.
 pub fn resolve(body: &Body, r: &SubRef, margin: f64, tol: &Tol) -> Result<Found, String> {
-    let name = parse_name(&r.name)?;
-    let what = || format!("reference to {} of feature #{}", describe(&name), r.node.0);
-    let candidates = match NameIndex::new(body, tol).resolve(&name) {
-        Resolution::Exact(id) => vec![(id, false)],
-        Resolution::Moved(ids) => ids.into_iter().map(|id| (id, true)).collect(),
-        Resolution::Lost => return Err(format!("{} is lost", what())),
-    };
-    let mesh = tessellate(body, &TessOptions::default()).map_err(|e| e.to_string())?;
-    let hint = DVec3::from_array(r.hint);
-    let mut found = Vec::with_capacity(candidates.len());
-    for (id, moved) in candidates {
-        let point = closest(body, &mesh, id, hint).ok_or_else(|| format!("{} is lost", what()))?;
-        found.push((point.distance(hint), Found { id, point, moved }));
-    }
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    match found.as_slice() {
-        [(_, only)] => Ok(*only),
-        [(d0, best), (d1, _), ..] if d0 * margin < *d1 && d1 - d0 > tol.linear => Ok(*best),
-        _ => Err(format!(
-            "{} is ambiguous: {} candidates are about as near",
-            what(),
-            found.len()
-        )),
-    }
+    Resolver::new(body, margin, tol).find(r)
 }
-
 /// The sketch frame of a planar face; see the module documentation.
 ///
 /// # Errors
@@ -223,14 +258,26 @@ pub struct Followed {
     pub node: NodeId,
     /// The parameter holding it.
     pub param: String,
+    /// Its place in a list of references; 0 for a single one.
+    pub item: usize,
     /// Set when it was re-attached.
     pub warning: Option<String>,
     /// The new hint, when the old one no longer lies there.
     pub hint: Option<[f64; 3]>,
 }
 
+/// The solid of a node's current result.
+fn solid(doc: &Document, id: NodeId) -> Option<&std::sync::Arc<Body>> {
+    match doc.output_as::<FeatureOutput>(id)? {
+        FeatureOutput::Solid(body) => Some(body),
+        _ => None,
+    }
+}
+
 /// Resolves the references of every successfully rebuilt node again, for the
-/// warnings and the hints.
+/// warnings and the hints. A single reference is looked up where
+/// [`Document::reference_source`] says, a list of edges on the solid before
+/// the feature that holds it.
 pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
     let t = doc.tolerance();
     let tol = Tol {
@@ -240,42 +287,57 @@ pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
     let mut out = Vec::new();
     for node in doc.nodes().filter(|n| n.state == NodeState::UpToDate) {
         for (param, p) in node.params.iter() {
-            let Value::SubShape(r) = &p.value else {
+            let (references, body) = match &p.value {
+                Value::SubShape(r) => {
+                    let source = doc.reference_source(node.id, r.node);
+                    (std::slice::from_ref(r), source.and_then(|s| solid(doc, s)))
+                }
+                Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => (
+                    list.items(),
+                    doc.previous_feature(node.id).and_then(|id| solid(doc, id)),
+                ),
+                _ => continue,
+            };
+            let Some(body) = body else {
                 continue;
             };
-            let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(r.node) else {
-                continue;
-            };
-            let Ok(found) = resolve(body, r, margin, &tol) else {
-                continue;
-            };
-            let warning = found.moved.then(|| {
-                let what = parse_name(&r.name).map_or_else(|e| e, |n| describe(&n));
-                format!("{}: reference to {what} was re-attached", node.name)
-            });
-            // Single precision meshes: smaller shifts of curved sub-shapes are noise.
-            let shift = found.point.distance(DVec3::from_array(r.hint));
-            let hint = (shift > 100.0 * tol.linear).then(|| found.point.to_array());
-            if warning.is_some() || hint.is_some() {
-                out.push(Followed {
-                    node: node.id,
-                    param: param.to_owned(),
-                    warning,
-                    hint,
+            let mut resolver = Resolver::new(body, margin, &tol);
+            for (item, r) in references.iter().enumerate() {
+                let Ok(found) = resolver.find(r) else {
+                    continue;
+                };
+                let warning = found.moved.then(|| {
+                    let called = |id| doc.node(id).map(|n| n.name.clone());
+                    let what = parse_name(&r.name).map_or_else(|e| e, |n| words(&n, &called));
+                    let message = words::text("ref.reattached", &[("what", &what)]);
+                    log::info!("{message}: {}", r.name);
+                    format!("{}: {message}", node.name)
                 });
+                // Single precision meshes: smaller shifts of curved sub-shapes
+                // are noise.
+                let shift = found.point.distance(DVec3::from_array(r.hint));
+                let hint = (shift > 100.0 * tol.linear).then(|| found.point.to_array());
+                if warning.is_some() || hint.is_some() {
+                    out.push(Followed {
+                        node: node.id,
+                        param: param.to_owned(),
+                        item,
+                        warning,
+                        hint,
+                    });
+                }
             }
         }
     }
     out
 }
-
 /// A point on the sub-shape named exactly `name`: the one nearest the middle
 /// of its mesh. This is the hint of a reference made without a picked point.
 ///
 /// # Errors
 /// The body has no sub-shape of this name.
 pub fn pick_point(body: &Body, name: &SubShapeName, tol: &Tol) -> Result<[f64; 3], String> {
-    let missing = || format!("there is no {}", describe(name));
+    let missing = || format!("{} does not exist", describe(name));
     let Resolution::Exact(id) = NameIndex::new(body, tol).resolve(name) else {
         return Err(missing());
     };

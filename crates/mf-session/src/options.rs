@@ -44,6 +44,8 @@ pub struct SessionOptions {
     pub max_sketch_ops: usize,
     /// Limits and switches of the boolean operations of a rebuild.
     pub boolean: BooleanOptions,
+    /// Most instances one pattern may have.
+    pub max_pattern_instances: usize,
 }
 
 impl Default for SessionOptions {
@@ -62,9 +64,13 @@ impl Default for SessionOptions {
             units: Units::default(),
             reference_margin: mf_feat::refs::DEFAULT_REFERENCE_MARGIN,
             sketch_dash: mf_feat::DEFAULT_SKETCH_DASH,
+            max_pattern_instances: mf_feat::pattern::DEFAULT_MAX_PATTERN_INSTANCES,
             max_sketch_entities: 20_000,
             max_sketch_ops: 10_000,
-            boolean: BooleanOptions::default(),
+            boolean: BooleanOptions {
+                merge_faces: true,
+                ..BooleanOptions::default()
+            },
         }
     }
 }
@@ -181,6 +187,19 @@ impl SessionOptions {
             d.boolean.max_face_pairs,
             100_000_000,
         ))?;
+        settings.define(SettingDef::bool(
+            "model.boolean_merge_faces",
+            "Modelling",
+            "Join the pieces of a face that a feature's boolean operation split",
+            d.boolean.merge_faces,
+        ))?;
+        settings.define(int(
+            "model.max_pattern_instances",
+            "Modelling",
+            "Most instances in one pattern",
+            d.max_pattern_instances,
+            1_000_000,
+        ))?;
         settings.define(int(
             "sketch.max_entities",
             "Modelling",
@@ -236,6 +255,11 @@ impl SessionOptions {
         out.boolean.max_faces = count("model.boolean_max_faces").unwrap_or(out.boolean.max_faces);
         out.boolean.max_face_pairs =
             count("model.boolean_max_face_pairs").unwrap_or(out.boolean.max_face_pairs);
+        if let Some(v) = settings.get_bool("model.boolean_merge_faces") {
+            out.boolean.merge_faces = v;
+        }
+        out.max_pattern_instances =
+            count("model.max_pattern_instances").unwrap_or(out.max_pattern_instances);
         out.max_sketch_entities = count("sketch.max_entities").unwrap_or(out.max_sketch_entities);
         out.max_sketch_ops = count("sketch.max_ops").unwrap_or(out.max_sketch_ops);
         if let Some(v) = settings.get_float("model.reference_margin") {

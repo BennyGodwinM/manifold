@@ -148,7 +148,7 @@ impl OpenDocument {
                 self.warnings.insert(f.node, warning);
             }
             if let Some(hint) = f.hint {
-                hints.push((f.node, f.param, hint));
+                hints.push((f.node, f.param, f.item, hint));
             }
         }
         self.document.refresh_hints(&hints, join_last_step);

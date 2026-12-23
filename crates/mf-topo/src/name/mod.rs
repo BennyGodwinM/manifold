@@ -12,6 +12,16 @@
 //! modelling operation names every face. Two faces with equal names are a
 //! defect.
 //!
+//! # Copies
+//!
+//! Patterns and mirrors copy geometry. A copy keeps the [`Origin`] of each face
+//! and sets its `instance` to an [`instance_marker`] of the copying feature and
+//! the place of the copy, so that faces of different instances never share a
+//! name and a name does not change when the number of instances does. The
+//! original has instance 0 and is stored as before.
+//! [`Body::with_instance`](crate::Body::with_instance) marks a body; marking a
+//! copy again (a pattern of a pattern) gives a hash of both markers.
+//!
 //! # Pieces
 //!
 //! The same rule numbers faces of one origin, edges between one pair of face
@@ -85,11 +95,14 @@
 //! that occurs in two or more of its inputs. All other pieces are untouched.
 
 mod index;
+mod instance;
 mod pieces;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 pub use index::{NameIndex, Resolution, SubShapeId};
+pub(crate) use instance::nested;
+pub use instance::{MAX_INSTANCE_INDEX, instance_marker, instance_parts};
 pub(crate) use pieces::assign;
 
 /// Most faces accepted round one vertex in a stored [`VertexName`].
@@ -119,6 +132,8 @@ impl Role {
     pub const FILLET: Role = Role::Other(0xF111);
     /// The face of a chamfer, corner triangles included.
     pub const CHAMFER: Role = Role::Other(0xC4A0);
+    /// A wall face made by a shell, offset from another face.
+    pub const SHELL: Role = Role::Other(0x5E11);
 }
 
 impl Serialize for Role {
@@ -152,9 +167,9 @@ impl<'de> Deserialize<'de> for Role {
     }
 }
 
-/// Where a face came from. Serialised as `[feature, role, element]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "(u64, Role, u64)", into = "(u64, Role, u64)")]
+/// Where a face came from. Serialised as `[feature, role, element]`, and
+/// `[feature, role, element, instance]` for a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Origin {
     /// Generating feature; 0 while not yet assigned.
     pub feature: u64,
@@ -164,6 +179,9 @@ pub struct Origin {
     /// the profile element id for [`Role::Side`], otherwise 0 or a value
     /// defined by the operation.
     pub element: u64,
+    /// Which copy of the feature's geometry: 0 for the original, otherwise an
+    /// [`instance_marker`].
+    pub instance: u64,
 }
 
 impl From<(u64, Role, u64)> for Origin {
@@ -172,19 +190,14 @@ impl From<(u64, Role, u64)> for Origin {
             feature,
             role,
             element,
+            instance: 0,
         }
     }
 }
 
-impl From<Origin> for (u64, Role, u64) {
-    fn from(o: Origin) -> Self {
-        (o.feature, o.role, o.element)
-    }
-}
-
-/// The stored name of a face. Serialised as `[feature, role, element, piece]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "(u64, Role, u64, u32)", into = "(u64, Role, u64, u32)")]
+/// The stored name of a face. Serialised as `[feature, role, element, piece]`,
+/// and `[feature, role, element, piece, instance]` for a copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FaceName {
     /// Where the face came from.
     pub origin: Origin,
@@ -200,24 +213,10 @@ impl FaceName {
                 feature,
                 role,
                 element,
+                instance: 0,
             },
             piece: 0,
         }
-    }
-}
-
-impl From<(u64, Role, u64, u32)> for FaceName {
-    fn from((feature, role, element, piece): (u64, Role, u64, u32)) -> Self {
-        FaceName {
-            piece,
-            ..FaceName::new(feature, role, element)
-        }
-    }
-}
-
-impl From<FaceName> for (u64, Role, u64, u32) {
-    fn from(n: FaceName) -> Self {
-        (n.origin.feature, n.origin.role, n.origin.element, n.piece)
     }
 }
 

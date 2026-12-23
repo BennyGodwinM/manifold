@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Parameters in the window - Manifold</title>
+<meta name="description" content="User parameters, formulas in panel fields and dimensions, the Parameters and Relations nodes of the tree, renaming and units." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html" aria-current="page">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Parameters in the window</h1>
+<p class="lead">A parameter is a named value. A formula computes a value from parameters. This page shows where to type them; the language itself is described in <a href="formulas.html">Parameters and formulas</a>.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>A new parameter</h2>
+<p>Press <strong>New Parameter</strong> in the <em>Model</em> section. Give a <em>Name</em>, a <em>Type</em> (Length, Angle, Real, Integer, Boolean, Text, Mass, Area, Volume or Density) and a <em>Value or formula</em>. Start with <code>=</code> to type a formula. <kbd>Enter</kbd> or <strong>OK</strong> creates it.</p>
+<figure>
+<img src="../assets/guide/param-new.png" width="1600" height="900" alt="The New Parameter window with name Width, type Length and value 60." />
+<figcaption>A length parameter.</figcaption>
+</figure>
+
+<h2>Formulas in fields</h2>
+<p>In a panel field, type <code>=</code> and the formula, or press the <strong>f(x)</strong> button beside the field. The right-click menu has <em>Edit formula</em> and <em>Clear formula</em>. The formula shows while the field has the keyboard; otherwise the field shows the computed value. A formula that cannot be computed is refused in the panel.</p>
+<figure>
+<img src="../assets/guide/param-formula-field.png" width="1600" height="900" alt="The Pad panel with the Length field holding the formula Width divided by 4 and the f(x) button lit." />
+<figcaption>A formula on a pad length.</figcaption>
+</figure>
+<p>Sketch dimensions take formulas too: double-click the dimension and type the formula.</p>
+
+<h2>Parameters and Relations in the tree</h2>
+<p>The <em>Parameters</em> node lists each parameter with its value or formula (point at a formula to see the value). The <em>Relations</em> node lists every formula with what it drives, such as <code>Pad.1\length = Width / 4</code>. Both can be hidden in Preferences. Double-click a row, or press <kbd>Enter</kbd> on it, to edit it. Its context menu has <em>Edit</em> and <em>Delete</em> (for a relation: <em>Clear formula</em>). A parameter that a formula uses cannot be deleted.</p>
+<figure>
+<img src="../assets/guide/param-tree.png" width="1600" height="900" alt="A tree with a Parameters node holding Width = 60 mm and Depth = Width / 2 + 10mm, and a Relations node with two formulas." />
+<figcaption>The two nodes.</figcaption>
+</figure>
+
+<h2>Renaming</h2>
+<p>Renaming a parameter rewrites the formulas that use it, so nothing breaks. See <a href="formulas.html">Parameters and formulas</a> for the rules on names and for what happens when a formula fails.</p>
+
+<h2>Units</h2>
+<p>Numbers in a length or angle field are in the display units (millimetres and degrees by default; the status line shows them). You may write a unit, such as <code>2.5 cm</code>. Inside a formula, give units to constants: <code>Width / 2 + 10mm</code>.</p>
+<p>Scripts differ in one point: a plain number passed to a command is in internal units, so angles are in radians. See <a href="scripting.html">Scripting</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

@@ -2,25 +2,36 @@
 //! the user's settings. Shared with the registry, so that a change reaches the
 //! evaluators already handed out.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 use mf_ops::BooleanOptions;
 
+use crate::pattern::DEFAULT_MAX_PATTERN_INSTANCES;
 use crate::refs::DEFAULT_REFERENCE_MARGIN;
+use crate::tools::Tools;
 
 #[derive(Debug)]
 pub(crate) struct Context {
     /// Bits of the re-attach ratio of sub-shape references.
     margin: AtomicU64,
     boolean: RwLock<BooleanOptions>,
+    /// Most instances one pattern may have.
+    max_instances: AtomicUsize,
+    /// The solids of features, for patterns and mirrors.
+    pub(crate) tools: Tools,
 }
 
 impl Default for Context {
     fn default() -> Self {
         Self {
             margin: AtomicU64::new(DEFAULT_REFERENCE_MARGIN.to_bits()),
-            boolean: RwLock::default(),
+            boolean: RwLock::new(BooleanOptions {
+                merge_faces: true,
+                ..BooleanOptions::default()
+            }),
+            max_instances: AtomicUsize::new(DEFAULT_MAX_PATTERN_INSTANCES),
+            tools: Tools::default(),
         }
     }
 }
@@ -34,6 +45,14 @@ impl Context {
     pub(crate) fn set_reference_margin(&self, margin: f64) {
         self.margin
             .store(margin.max(1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn max_instances(&self) -> usize {
+        self.max_instances.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_max_instances(&self, max: usize) {
+        self.max_instances.store(max, Ordering::Relaxed);
     }
 
     pub(crate) fn boolean(&self) -> BooleanOptions {

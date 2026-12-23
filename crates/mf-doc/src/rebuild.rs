@@ -18,7 +18,11 @@ pub type Output = Arc<dyn Any + Send + Sync>;
 /// depends on and the document's tolerance and units.
 #[derive(Clone, Default)]
 pub struct Inputs {
-    entries: Vec<(NodeId, Option<Output>)>,
+    entries: Vec<(NodeId, String, Option<Output>)>,
+    soft: Vec<NodeId>,
+    /// The nodes of the body, when `soft` is not empty: name and whether
+    /// suppressed.
+    members: Vec<(NodeId, String, bool)>,
     previous: Option<NodeId>,
     result: Option<NodeId>,
     tolerance: Tolerance,
@@ -50,15 +54,36 @@ impl Inputs {
     /// Input node ids: order predecessor first, then the result feature,
     /// then references.
     pub fn ids(&self) -> impl Iterator<Item = NodeId> + '_ {
-        self.entries.iter().map(|(id, _)| *id)
+        self.entries.iter().map(|(id, _, _)| *id)
     }
 
-    /// Result of an input node; `None` if it produces none.
+    /// Result of an input node; `None` if it produces none. For a node that
+    /// only sub-shape references into the body name, the result of the
+    /// preceding feature, where those sub-shapes are looked up.
     pub fn get(&self, id: NodeId) -> Option<&Output> {
+        let id = if self.is_soft(id) { self.previous? } else { id };
         self.entries
             .iter()
-            .find(|(i, _)| *i == id)
-            .and_then(|(_, o)| o.as_ref())
+            .find(|(i, _, _)| *i == id)
+            .and_then(|(_, _, o)| o.as_ref())
+    }
+
+    /// Whether [`Inputs::get`] answers for `id` with the preceding feature.
+    pub fn is_soft(&self, id: NodeId) -> bool {
+        self.soft.contains(&id)
+    }
+
+    /// Name of an input node.
+    pub fn name(&self, id: NodeId) -> Option<&str> {
+        let entry = self.entries.iter().find(|(i, _, _)| *i == id);
+        entry.map(|(_, name, _)| name.as_str())
+    }
+
+    /// Name and suppression of a node of the body, when a reference is soft;
+    /// `None` if there is no such node.
+    pub fn member(&self, id: NodeId) -> Option<(&str, bool)> {
+        let found = self.members.iter().find(|(i, _, _)| *i == id);
+        found.map(|(_, name, off)| (name.as_str(), *off))
     }
 
     /// Result of an input node, if it has type `T`.
@@ -139,11 +164,21 @@ impl Document {
             let deps = self.graph.deps(id);
             let mut inputs = Inputs {
                 entries: Vec::new(),
+                soft: deps.map_or_else(Vec::new, |d| d.soft.to_vec()),
+                members: Vec::new(),
                 previous: deps.and_then(|d| d.previous),
                 result: deps.and_then(|d| d.result),
                 tolerance: self.tolerance,
                 units: self.units,
             };
+            if !inputs.soft.is_empty() {
+                let mut stack: Vec<NodeId> = node.parent.into_iter().collect();
+                while let Some(n) = stack.pop().and_then(|x| self.nodes.get(&x)) {
+                    stack.extend(n.children.iter().copied());
+                    let member = (n.id, n.name.clone(), n.is_suppressed());
+                    inputs.members.push(member);
+                }
+            }
             let mut blocked = None;
             for &input in self.graph.inputs(id) {
                 let Some(source) = self.nodes.get(&input) else {
@@ -165,9 +200,11 @@ impl Document {
                     NodeState::Suppressed => {
                         blocked = Some(format!("depends on suppressed node '{}'", source.name));
                     }
-                    _ => inputs
-                        .entries
-                        .push((input, self.outputs.get(&input).cloned())),
+                    _ => inputs.entries.push((
+                        input,
+                        source.name.clone(),
+                        self.outputs.get(&input).cloned(),
+                    )),
                 }
                 if blocked.is_some() {
                     break;

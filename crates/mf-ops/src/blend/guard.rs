@@ -2,7 +2,7 @@
 //! boundary may lie inside the sliver between the edge and the blend face.
 
 use mf_geom::ParamCurve;
-use mf_math::DVec2;
+use mf_math::{DVec2, DVec3};
 use mf_topo::{Body, EdgeId};
 
 use super::Cx;
@@ -95,6 +95,93 @@ pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsErr
                         "the radius or setback is too large: the blend of edge {} would cut \
                          through edge {id}",
                         s.edge
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A straight blend on one flat face: its edge and how far onto the face the
+/// blend reaches.
+struct Band {
+    /// A point of the edge and its direction.
+    from: DVec3,
+    along: DVec3,
+    length: f64,
+    /// From the edge towards the trim line, of unit length.
+    into: DVec3,
+    width: f64,
+}
+
+fn band(s: &Strip, side: usize) -> Option<Band> {
+    let (Sweep::Linear(frame), Profile::Line { .. }) = (s.sweep, s.profiles[side]) else {
+        return None;
+    };
+    let from = s.sweep.point(s.corner, s.t.lo);
+    let off = s.sweep.point(s.section.ends[side], s.t.lo) - from;
+    let off = off - frame.z * off.dot(frame.z);
+    let width = off.length();
+    Some(Band {
+        from,
+        along: frame.z,
+        length: s.t.length(),
+        into: off.try_normalize()?,
+        width,
+    })
+}
+
+/// By how much two blends facing each other across a flat face reach into each
+/// other (zero where they exactly use it up), if they face each other at all.
+fn excess(a: &Band, b: &Band, tol: f64) -> Option<f64> {
+    let slack = 1e-9;
+    if a.along.cross(b.along).length() > slack || a.into.dot(b.into) > slack - 1.0 {
+        return None;
+    }
+    let off = b.from - a.from;
+    let across = off.dot(a.into);
+    // Where the other edge lies along this one.
+    let start = off.dot(a.along);
+    let end = start + b.length * b.along.dot(a.along);
+    let shared = a.length.min(start.max(end)) - start.min(end).max(0.0);
+    (across > tol && shared > tol).then_some(a.width + b.width - across)
+}
+
+/// Refuses blends that overlap on a flat face, and fillets that use one up
+/// exactly. Chamfers may use a face up exactly: it becomes their common edge.
+pub(crate) fn overlaps(
+    cx: &Cx,
+    body: &Body,
+    strips: &[Strip],
+    fillet: bool,
+) -> Result<(), OpsError> {
+    let what = if fillet { "fillets" } else { "chamfers" };
+    for (n, s) in strips.iter().enumerate() {
+        for g in &strips[n + 1..] {
+            for (i, &face) in s.faces.iter().enumerate() {
+                let Some(j) = g.side(face) else { continue };
+                let (Some(a), Some(b)) = (band(s, i), band(g, j)) else {
+                    continue;
+                };
+                let Some(over) = excess(&a, &b, cx.tol.linear) else {
+                    continue;
+                };
+                let between = format!(
+                    "the {what} of edges {} and {} on {}",
+                    s.edge,
+                    g.edge,
+                    cx.describe(body, face)
+                );
+                if over > cx.tol.linear {
+                    let over = (over * 1e6).round() / 1e6;
+                    return Err(cx.invalid(format!(
+                        "{between} overlap by {over}: the radius or setback is too large"
+                    )));
+                }
+                if fillet && over >= -cx.tol.linear {
+                    return Err(cx.unsupported(format!(
+                        "{between} use up the whole face: a full-round fillet is not supported"
                     )));
                 }
             }

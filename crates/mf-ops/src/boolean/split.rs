@@ -8,7 +8,7 @@ use mf_math::{DVec3, Interval};
 
 use super::Cx;
 use super::contact::non_crossing;
-use super::cuts::Cuts;
+use super::cuts::{Cuts, ends};
 use super::input::Model;
 use super::pcurve::{Pcurve, in_window, pcurve};
 use super::region::{Place, curve_distance};
@@ -167,10 +167,13 @@ fn split_inputs(cx: &Cx, m: &Model, store: &mut Store) -> Result<Vec<Vec<Piece>>
     Ok(all)
 }
 
-/// The pieces of one intersection curve between consecutive vertices.
+/// The pieces of one intersection curve between consecutive vertices. Where an
+/// end of an open curve is off a face of the pair, the piece out to it is left
+/// out: it lies beyond the boundary crossing before it.
 fn curve_pieces(
     cx: &Cx,
     m: &mut Model,
+    faces: [usize; 2],
     c: &IntersectionCurve,
 ) -> Result<Vec<(Interval, [usize; 2])>, OpsError> {
     let period = c.curve.period();
@@ -191,13 +194,14 @@ fn curve_pieces(
         let first = stops[0];
         stops.push((first.0 + c.range.length(), first.1));
     } else {
-        let ends = [
-            m.pool.add(c.curve.eval(c.range.lo)),
-            m.pool.add(c.curve.eval(c.range.hi)),
-        ];
-        stops = vec![(c.range.lo, ends[0])];
-        stops.extend(points_on(cx, m, &c.curve, c.range, ends.map(Some))?);
-        stops.push((c.range.hi, ends[1]));
+        let [first, last] = ends(cx, m, faces, c).map(|p| p.map(|p| m.pool.add(p)));
+        stops = points_on(cx, m, &c.curve, c.range, [first, last])?;
+        if let Some(v) = first {
+            stops.insert(0, (c.range.lo, v));
+        }
+        if let Some(v) = last {
+            stops.push((c.range.hi, v));
+        }
     }
     let mut out = Vec::new();
     for w in stops.windows(2) {
@@ -258,7 +262,7 @@ pub(crate) fn split(cx: &Cx, m: &mut Model, cuts: Cuts) -> Result<Graph, OpsErro
 
     for pair in &cuts.curves {
         for c in &pair.curves {
-            for (range, ends) in curve_pieces(cx, m, c)? {
+            for (range, ends) in curve_pieces(cx, m, pair.faces, c)? {
                 let probe = [0.5, 0.25, 0.75].map(|f| c.curve.eval(range.lerp(f)));
                 if !covered(cx, m, pair.faces, probe)? {
                     continue;

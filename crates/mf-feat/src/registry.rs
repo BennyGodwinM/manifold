@@ -92,7 +92,12 @@ impl Evaluator for Adapter {
         };
         match self.eval.evaluate(node, inputs, &tol) {
             Ok(output) => Ok(Arc::new(output)),
-            Err(reason) => Err(format!("{}: {reason}", node.name)),
+            Err(reason) => {
+                let reason = crate::refs::missing_maker(node, inputs).unwrap_or(reason);
+                let called = |id| inputs.member(id).map(|(name, _)| name.to_owned());
+                let reason = crate::refs::named(&reason, &called);
+                Err(format!("{}: {reason}", node.name))
+            }
         }
     }
 }
@@ -111,6 +116,11 @@ impl FeatureRegistry {
     /// Sets the re-attach ratio; values below 1 count as 1.
     pub fn set_reference_margin(&self, margin: f64) {
         self.context.set_reference_margin(margin);
+    }
+
+    /// Sets the most instances one pattern may have, for later rebuilds.
+    pub fn set_max_pattern_instances(&self, max: usize) {
+        self.context.set_max_instances(max);
     }
 
     /// The options every boolean operation of a rebuild uses.

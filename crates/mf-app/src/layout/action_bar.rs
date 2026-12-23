@@ -179,12 +179,20 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     } else {
         look.c.text_dim.gamma_multiply(0.6)
     };
-    let mut job = LayoutJob::single_section(
-        meta.label.clone(),
-        TextFormat::simple(look.font(s.text_small), ink),
+    let (lines, size) = super::caption::lines(
+        &meta.label,
+        s.action_width - s.line,
+        s.text_small,
+        s.text_caption_min,
+        |text, size| {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(text.to_owned(), look.font(size), ink);
+            galley.size().x
+        },
     );
-    job.wrap.max_width = s.action_width - s.line;
-    job.wrap.max_rows = 2;
+    let mut job =
+        LayoutJob::single_section(lines.join("\n"), TextFormat::simple(look.font(size), ink));
     job.halign = Align::Center;
     let caption = ui.painter().layout_job(job);
     let height = s.action_icon + s.gap * 2.0 + s.text_small * 2.6;

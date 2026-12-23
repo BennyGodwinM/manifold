@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>First part, step by step - Manifold</title>
+<meta name="description" content="A tutorial that builds a flange from an empty document: sketch, pad, pocket, edge fillet, counterbored hole and rectangular pattern, by mouse or keyboard." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html" aria-current="page">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>First part, step by step</h1>
+<p class="lead">Build a small flange: an 80 × 50 × 10 mm plate with a shallow round pocket, four rounded corners and four counterbored holes.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+<p>Each step is given for the mouse, then for the keyboard. Keyboard commands go through the command search: press <kbd>Ctrl</kbd>+<kbd>F</kbd>, type the name, press <kbd>Enter</kbd>. In panels, <kbd>Tab</kbd> moves between fields and buttons, <kbd>Ctrl</kbd>+<kbd>A</kbd> selects a field's text, <kbd>Space</kbd> presses a button and <kbd>Enter</kbd> accepts the panel.</p>
+
+<h2>1. A new part</h2>
+<p>Start Manifold, or press <kbd>Ctrl</kbd>+<kbd>N</kbd>. The tree holds three reference planes and an empty <em>PartBody</em>. (The pictures use a part named Flange.)</p>
+<figure>
+<img src="../assets/guide/tutorial-01-new-part.png" width="1600" height="900" alt="An empty part named Flange with three reference planes and the Model section of the action bar." />
+<figcaption>An empty part.</figcaption>
+</figure>
+
+<h2>2. Sketch the plate</h2>
+<p><strong>Mouse:</strong> click <em>xy plane</em> in the tree, press <strong>Sketch</strong>, then <strong>Centred Rectangle</strong>. Click the origin, type <code>80</code>, <kbd>Tab</kbd>, <code>50</code>, <kbd>Enter</kbd>.</p>
+<p><strong>Keyboard:</strong> press <kbd>Home</kbd> and <kbd>Down</kbd> until <em>xy plane</em> is selected. <kbd>Ctrl</kbd>+<kbd>F</kbd>, <em>Sketch</em>, <kbd>Enter</kbd>. Run <em>Centred Rectangle</em>, type <code>0</code> <kbd>Tab</kbd> <code>0</code> <kbd>Enter</kbd>, then <code>80</code> <kbd>Tab</kbd> <code>50</code> <kbd>Enter</kbd>.</p>
+<figure>
+<img src="../assets/guide/tutorial-03-rectangle.png" width="1600" height="900" alt="A green 80 by 50 rectangle with a dashed diagonal, two dimensions, a padlock at its centre and the status Sketch.1, 0 DOF." />
+<figcaption>Sized and fully constrained: green, 0 degrees of freedom.</figcaption>
+</figure>
+<p>The centre was put on the origin, so the sketch already holds it there and nothing is left free.</p>
+<p>Press <kbd>Ctrl</kbd>+<kbd>E</kbd> to leave the sketch.</p>
+
+<h2>3. Pad it</h2>
+<p><strong>Mouse:</strong> click <em>Sketch.1</em> in the tree, press <strong>Pad</strong>, set <em>Length</em> to <code>10</code>, press <strong>OK</strong>.</p>
+<p><strong>Keyboard:</strong> select <em>Sketch.1</em> with the arrow keys, run <em>Pad</em>, <kbd>Tab</kbd> to <em>Length</em>, type <code>10</code>, <kbd>Tab</kbd> to <em>OK</em>, <kbd>Enter</kbd>.</p>
+<figure>
+<img src="../assets/guide/tutorial-04-pad-panel.png" width="1600" height="900" alt="The Pad Definition panel with Sketch.1 as profile and length 10, and a preview of the plate." />
+<figcaption>The panel previews the plate.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/tutorial-05-pad.png" width="1600" height="900" alt="The finished plate with Pad.1 in the tree." />
+<figcaption>Pad.1. Volume: 40,000 mm³.</figcaption>
+</figure>
+
+<h2>4. Sketch on the top face</h2>
+<p><strong>Mouse:</strong> click the top face, press <strong>Sketch</strong>, then <strong>Circle</strong>. Click the origin, type <code>10</code> (the radius), <kbd>Enter</kbd>, then <kbd>Ctrl</kbd>+<kbd>E</kbd>.</p>
+<p><strong>Keyboard:</strong> press <kbd>Esc</kbd>, then <kbd>]</kbd> until the prompt names <em>Pad.1 / end face</em>, then <kbd>Enter</kbd>. Run <em>Sketch</em> and <em>Circle</em>, type <code>0</code> <kbd>Tab</kbd> <code>0</code> <kbd>Enter</kbd>, <code>10</code> <kbd>Enter</kbd>, <kbd>Ctrl</kbd>+<kbd>E</kbd>.</p>
+<figure>
+<img src="../assets/guide/tutorial-06-circle-on-face.png" width="1600" height="900" alt="A circle of radius 10 sketched at the centre of the dimmed top face." />
+<figcaption>Sketch.2 on the face.</figcaption>
+</figure>
+
+<h2>5. Pocket it</h2>
+<p><strong>Mouse:</strong> click <em>Sketch.2</em>, press <strong>Pocket</strong>, set <em>Length</em> to <code>5</code>, <strong>OK</strong>.</p>
+<p><strong>Keyboard:</strong> press <kbd>Esc</kbd> to end picking and <kbd>F6</kbd> until the tree has the keyboard, arrow to <em>Sketch.2</em>, run <em>Pocket</em> and set <em>Length</em> as above.</p>
+<figure>
+<img src="../assets/guide/tutorial-07-pocket-panel.png" width="1600" height="900" alt="The Pocket Definition panel with Sketch.2 and length 5, previewing a round recess." />
+<figcaption>The pocket. Volume after OK: 38,429.20 mm³.</figcaption>
+</figure>
+
+<h2>6. Round the corners</h2>
+<p><strong>Mouse:</strong> open <em>Dress-Up</em>, press <strong>Edge Fillet</strong> and click the four upright corner edges. Three can be clicked in the isometric view; turn the view to reach the fourth. Check that the panel says <em>4 picked</em>, set <em>Radius</em> to <code>8</code>, <strong>OK</strong>.</p>
+<p><strong>Keyboard:</strong> <kbd>Esc</kbd>, run <em>Edge Fillet</em>. Press <kbd>]</kbd> until the prompt names <em>edge of side face 4, side face 5</em>, then <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. Do the same for faces 5 and 6, 6 and 7, and 4 and 7. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> puts the highlight into the open panel. Set <em>Radius</em> and accept.</p>
+<figure>
+<img src="../assets/guide/tutorial-08-fillet-panel.png" width="1600" height="900" alt="The Edge Fillet Definition panel listing picked edges, radius 8, with rounded corners previewed." />
+<figcaption>The fillet panel with all four edges picked. Volume after OK: 37,879.82 mm³.</figcaption>
+</figure>
+
+<h2>7. Drill one counterbored hole</h2>
+<p>Press <kbd>Esc</kbd> first. Otherwise a sketch that is still selected is taken as the hole's positioning sketch.</p>
+<p><strong>Mouse:</strong> in <em>Model</em> press <strong>Hole</strong> and click the top face. Set <em>Type</em> to Counterbored, <em>Extent</em> to Through all, <em>Position U</em> <code>-30</code>, <em>Position V</em> <code>-15</code>, <em>Diameter</em> <code>6</code>, <em>Counterbore diameter</em> <code>11</code>, <em>Counterbore depth</em> <code>3</code>. <strong>OK</strong>.</p>
+<p><strong>Keyboard:</strong> run <em>Hole</em>. Press <kbd>]</kbd> until the prompt names the end face, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Tab</kbd> to each field; for a list such as <em>Type</em>, press <kbd>Space</kbd> on it, <kbd>Tab</kbd> to the choice and press <kbd>Enter</kbd>.</p>
+<figure>
+<img src="../assets/guide/tutorial-09-hole-panel.png" width="1600" height="900" alt="The Hole Definition panel set to counterbored, through all, diameter 6, counterbore 11 by 3." />
+<figcaption>The hole panel. U and V are measured on the face from the sketch origin. Volume after OK: 37,396.80 mm³.</figcaption>
+</figure>
+
+<h2>8. Pattern the hole</h2>
+<p><strong>Mouse:</strong> <kbd>Esc</kbd>, click <em>Hole.1</em>, open <em>Transform</em> and press <strong>Rectangular Pattern</strong>. Click the button beside <em>First direction</em>, then <em>yz plane</em> in the tree (its normal is X). Set 2 instances, spacing <code>60</code>. For <em>Second direction</em> use <em>zx plane</em> (normal Y), 2 instances, spacing <code>30</code>. <strong>OK</strong>.</p>
+<p><strong>Keyboard:</strong> the arrow keys do not move through the tree while a panel is open, so give the directions as edges. Run <em>Rectangular Pattern</em> with <em>Hole.1</em> selected. <kbd>Tab</kbd> to the <em>First direction</em> button, <kbd>Enter</kbd>, press <kbd>]</kbd> until the prompt names <em>edge of end face, side face 4</em>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. For the second direction use <em>side face 5</em>.</p>
+<p>While the values are incomplete, red messages may appear over the panel (for example "spacing_1 must not be zero"). They go away by themselves, or close them.</p>
+<figure>
+<img src="../assets/guide/tutorial-10-pattern-panel.png" width="1600" height="900" alt="The Rectangular Pattern Definition panel with two directions, 2 instances each, spacing 60 and 30." />
+<figcaption>The pattern panel.</figcaption>
+</figure>
+<figure>
+<img src="../assets/guide/tutorial-11-finished.png" width="1600" height="900" alt="The finished flange with four counterbored holes, a central round pocket and rounded corners." />
+<figcaption>The finished part.</figcaption>
+</figure>
+
+<h2>9. Check the result</h2>
+<p>Open <em>Review</em> and press <strong>Mass Properties</strong> with nothing selected. The volume is <strong>35,947.743 mm³</strong> and the area 11,383.221 mm². The centre of mass shows very small numbers in X and Y instead of exactly zero.</p>
+<figure>
+<img src="../assets/guide/tutorial-12-mass.png" width="1600" height="900" alt="The Properties of Flange window showing volume 35947.743 cubic millimetres." />
+<figcaption>Mass properties of the finished part.</figcaption>
+</figure>
+<p>Next: <a href="part-design-features.html">Part Design features</a>, <a href="history.html">History and repair</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

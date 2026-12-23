@@ -63,4 +63,4 @@ pub use product::{
 pub use rebuild::{Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
 pub use sequence::IN_WORK;
 pub use units::{AngleUnit, LengthUnit, Units};
-pub use value::{IDENTITY, MAX_POINTS, MAX_SUB_NAME, Param, SubRef, Value};
+pub use value::{IDENTITY, MAX_POINTS, MAX_SUB_NAME, MAX_SUB_REFS, Param, SubList, SubRef, Value};

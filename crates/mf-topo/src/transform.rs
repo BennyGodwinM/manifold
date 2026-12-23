@@ -1,13 +1,20 @@
 //! Similarity transforms of bodies.
 
 use mf_geom::ParamCurve;
-use mf_math::{DAffine2, DVec2, Tol, Transform};
+use mf_math::{DAffine2, DMat3, DMat4, DVec2, DVec3, Tol, Transform};
 
 use crate::body::{Body, BodyData, periods};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, Entity, FaceId};
 
 impl Body {
+    /// The mirror image of the body in the plane through `point` with normal
+    /// `normal`: [`transformed`](Self::transformed) by that reflection, so
+    /// analytic surfaces stay analytic and normals still point outwards.
+    pub fn mirrored(&self, point: DVec3, normal: DVec3, tol: &Tol) -> Result<Body, TopoError> {
+        self.transformed(&reflection(point, normal, tol)?, tol)
+    }
+
     /// The body moved by a rigid motion, uniform scale or mirror, checked
     /// against `tol`. Under a mirror every loop is turned round so that the
     /// winding conventions still hold; ids and names are preserved.
@@ -93,4 +100,22 @@ impl Body {
             Err(TopoError::Invalid(defects))
         }
     }
+}
+
+/// The reflection in the plane through `point` with normal `normal`.
+///
+/// # Errors
+/// The normal gives no direction.
+pub fn reflection(point: DVec3, normal: DVec3, tol: &Tol) -> Result<Transform, TopoError> {
+    let n = normal.try_normalize().ok_or(TopoError::NotSimilarity)?;
+    // I - 2 n n^T, about `point`.
+    let image = |axis: DVec3, along: f64| axis - n * (2.0 * along);
+    let linear = DMat3::from_cols(
+        image(DVec3::X, n.x),
+        image(DVec3::Y, n.y),
+        image(DVec3::Z, n.z),
+    );
+    let mut m = DMat4::from_mat3(linear);
+    m.w_axis = (n * (2.0 * n.dot(point))).extend(1.0);
+    Transform::from_mat4(m, tol).map_err(|_| TopoError::NotSimilarity)
 }

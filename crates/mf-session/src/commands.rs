@@ -449,6 +449,7 @@ pub fn command_table() -> Vec<SessionCommand> {
     ];
     table.extend(crate::knowledge::commands());
     table.extend(crate::sketch_annotate::commands());
+    table.extend(crate::hole::commands());
     for command in &mut table {
         let shortcut = match command.meta.id.as_str() {
             "doc.open" => "Ctrl+O",

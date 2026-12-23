@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>History and repair - Manifold</title>
+<meta name="description" content="The specification tree as the history of a part: in-work object, reorder, suppress, failed features and undo." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Coming in 0.2.0, stage 2 of 8</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Sketcher and Part Design</h2>
+<ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html" aria-current="page">History and repair</a></li>
+<li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
+<li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
+<li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
+<li><a href="../guide/intersections.html">Intersections</a></li>
+<li><a href="../guide/sweeps.html">Extrude and revolve</a></li>
+<li><a href="../guide/booleans.html">Boolean operations</a></li>
+<li><a href="../guide/persistent-names.html">Persistent names</a></li>
+<li><a href="../guide/formulas.html">Parameters and formulas</a></li>
+<li><a href="../guide/scripting.html">Scripting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>History and repair</h1>
+<p class="lead">The features under <em>PartBody</em> are built from top to bottom. The tree is the history of the part, and you can change it.</p>
+<div class="status"><p><strong>Not released yet.</strong> This describes stage 2 (Sketcher and Part Design), coming in 0.2.0. Version 0.1.0 does not have it.</p></div>
+
+<h2>The context menu</h2>
+<p>Right-click a feature: <em>Edit</em>, <em>Rename</em> (also <kbd>F2</kbd>), <em>Hide</em> or <em>Show</em>, <em>Define In Work Object</em>, <em>Move Up</em>, <em>Move Down</em>, <em>Suppress</em> or <em>Activate</em>, <em>Delete</em> and <em>Properties</em>.</p>
+<figure>
+<img src="../assets/guide/history-context-menu.png" width="1600" height="720" alt="The context menu of Hole.1 in the tree." />
+<figcaption>The menu of a feature.</figcaption>
+</figure>
+
+<h2>In-work object</h2>
+<p><em>Define In Work Object</em> makes the part stop at that feature, as in CATIA. Later features are dimmed and do not count. New features are inserted after it. The same command on <em>PartBody</em> puts the last feature in work again.</p>
+<figure>
+<img src="../assets/guide/history-in-work.png" width="1600" height="720" alt="Hole.1 underlined as the in-work object; Edge Fillet.1 below it is dimmed and the block has sharp corners." />
+<figcaption>Hole.1 is in work; the later fillet is left out.</figcaption>
+</figure>
+
+<h2>Reorder</h2>
+<p><em>Move Up</em> and <em>Move Down</em> change the order. A feature cannot go before something it uses, and the message says what that is.</p>
+<figure>
+<img src="../assets/guide/history-reorder-refused.png" width="1600" height="720" alt="A message: Command failed: Hole.1 uses Sketch.2 and cannot come before it." />
+<figcaption>A refused move.</figcaption>
+</figure>
+
+<h2>Suppress and delete</h2>
+<p><em>Suppress</em> switches a feature off and keeps it; its name is struck through. <em>Activate</em> brings it back. <em>Delete</em> is refused while another feature uses the one you are deleting.</p>
+<figure>
+<img src="../assets/guide/history-suppressed.png" width="1600" height="720" alt="Hole.1 struck through in the tree and no hole in the block." />
+<figcaption>A suppressed hole.</figcaption>
+</figure>
+
+<h2>Failed features</h2>
+<p>A feature that cannot be built gets a red mark, and so does <em>PartBody</em>. The view shows the solid as it was before the failed feature. Point at the mark to read why.</p>
+<figure>
+<img src="../assets/guide/history-failed.png" width="1600" height="720" alt="Edge Fillet.1 and PartBody marked in red, with messages that the radius is too large." />
+<figcaption>A fillet radius that is too large.</figcaption>
+</figure>
+<p>To repair it:</p>
+<ol>
+<li>Double-click the failed feature. Start with the first failed one from the top: later errors often follow from it.</li>
+<li>Change the value, or remove the entry that is lost and pick it again (see <a href="selection.html">Selecting faces and edges</a>).</li>
+<li>If the cause is earlier, edit that sketch or feature instead, or undo.</li>
+</ol>
+
+<h2>Undo</h2>
+<p><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes. A panel accepted with <strong>OK</strong>, a drag and a typed point are one step each. Undoing past the creation of the sketch you are editing leaves the Sketcher.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

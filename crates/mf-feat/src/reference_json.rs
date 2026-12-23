@@ -85,10 +85,9 @@ fn face(value: &Json, node: u64) -> Result<Json, String> {
         return Ok(value.clone());
     }
     let object = value.as_object().ok_or("a face is an object or a list")?;
-    if let Some(k) = object
-        .keys()
-        .find(|k| !["feature", "role", "element", "piece"].contains(&k.as_str()))
-    {
+    if let Some(k) = object.keys().find(|k| {
+        !["feature", "role", "element", "piece", "instance", "pattern"].contains(&k.as_str())
+    }) {
         return Err(format!("unknown field '{k}' in a face"));
     }
     let role = match object.get("role").and_then(Json::as_str) {
@@ -97,16 +96,28 @@ fn face(value: &Json, node: u64) -> Result<Json, String> {
         Some("end_cap") => 2,
         Some("side") => 3,
         Some("blend") => 4,
-        _ => return Err("role must be primitive, start_cap, end_cap, side or blend".into()),
+        Some("shell") => json!(mf_topo::Role::SHELL).as_u64().unwrap_or_default(),
+        _ => return Err("role must be primitive, start_cap, end_cap, side, blend or shell".into()),
     };
     let number = |key: &str, default: u64| match object.get(key) {
         None => Ok(default),
         Some(v) => v.as_u64().ok_or(format!("'{key}' must be a whole number")),
     };
-    Ok(json!([
-        number("feature", node)?,
-        role,
-        number("element", 0)?,
-        number("piece", 0)?
-    ]))
+    let mut name = vec![
+        json!(number("feature", node)?),
+        json!(role),
+        json!(number("element", 0)?),
+        json!(number("piece", 0)?),
+    ];
+    // A face of a copy: `"instance": [i, j]` of the pattern or mirror
+    // `"pattern"`, which defaults to `node`.
+    if let Some(at) = object.get("instance") {
+        let wrong = "'instance' is [i, j]";
+        let [i, j]: [u32; 2] = serde_json::from_value(at.clone()).map_err(|_| wrong)?;
+        let pattern = number("pattern", node)?;
+        name.push(json!(mf_topo::name::instance_marker(pattern, i, j)));
+    } else if object.contains_key("pattern") {
+        return Err("'pattern' goes with 'instance'".into());
+    }
+    Ok(Json::Array(name))
 }

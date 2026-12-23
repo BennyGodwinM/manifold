@@ -2,10 +2,12 @@
 //! macro replay all go through these. Every command of the session is here
 //! under its own id.
 
-mod editing;
+pub mod editing;
 pub mod flows;
 mod interface;
+mod knowledge;
 pub mod parts;
+pub mod pick;
 mod session;
 pub mod sketch;
 mod sketch_edit;
@@ -22,6 +24,69 @@ use crate::strings::{self, tr, tr_args};
 
 pub type Registry = CommandRegistry<AppState>;
 
+/// Commands that need arguments: scripts, macros and other widgets call them;
+/// command search does not list them.
+const SCRIPTED: &[&str] = &[
+    "doc.activate",
+    "doc.recover",
+    "doc.discard_recovery",
+    "feature.insert",
+    "feature.set_param",
+    "feature.set_params",
+    "feature.delete_many",
+    "feature.reorder",
+    "feature.set_formula",
+    "feature.clear_formula",
+    "sketch.create",
+    "sketch.edit",
+    "sketch.measure",
+    "sketch.frame",
+    "sketch.support_at",
+    "sketch.set_formula",
+    "sketch.name_dimension",
+    "sketch.annotate",
+    "sketch.check_formula",
+    "sketch.select",
+    "sketch.select_constraints",
+    "sketch.hover",
+    "sketch.click",
+    "sketch.constrain",
+    "sketch.set_dimension",
+    "sketch.analysis.select",
+    "select.set",
+    "select.add",
+    "param.create",
+    "param.set",
+    "param.clear_formula",
+    "param.rename",
+    "param.delete",
+    "hole.create",
+    "panel.pick",
+    "panel.pick_node",
+    "panel.new_sketch",
+    "pick.select",
+    "pick.node",
+];
+
+/// Whether command search offers a command now: it takes no arguments, and it
+/// belongs to what is open. Commands of the Sketcher and of the dialogs are
+/// offered only there, so that no two listed commands share a label.
+pub fn listed(state: &AppState, id: &str) -> bool {
+    if SCRIPTED.contains(&id) {
+        return false;
+    }
+    let sketching = state.sketch.is_some();
+    match id {
+        "sketch.enter" => !sketching,
+        "feature.delete" => !sketching,
+        "panel.ok" | "panel.cancel" | "panel.preview" => state.panel.is_some(),
+        "knowledge.ok" | "knowledge.cancel" => state.knowledge.is_some(),
+        _ if id.starts_with("sketch.") => sketching,
+        _ if id.starts_with("part.") || id.starts_with("asm.") => !sketching,
+        _ => true,
+    }
+}
+
 /// `(id, label, tooltip, icon)`; the English text is registered as
 /// `cmd.<id>.label` and `cmd.<id>.tooltip`.
 type Row = (&'static str, &'static str, &'static str, &'static str);
@@ -35,6 +100,8 @@ pub fn registry(layout: &ActionBarLayout) -> Result<Registry, CommandError> {
     editing::register(&mut r)?;
     sketch::register(&mut r)?;
     sketch_edit::register(&mut r)?;
+    pick::register(&mut r)?;
+    knowledge::register(&mut r)?;
     interface::register(&mut r)?;
     workbenches(&mut r, layout)?;
     Ok(r)

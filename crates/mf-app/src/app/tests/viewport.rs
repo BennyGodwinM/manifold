@@ -116,7 +116,9 @@ fn the_translation_template_holds_the_whole_interface() {
 
 #[test]
 fn an_idle_viewport_does_not_render_again() {
-    let mut h = Harness::rendering();
+    let Some(mut h) = Harness::rendering() else {
+        return;
+    };
     h.wait();
     let renders = h.app.viewport.renders();
     assert!(renders > 0 && h.app.viewport.ready());
@@ -135,7 +137,9 @@ fn an_idle_viewport_does_not_render_again() {
 
 #[test]
 fn clicking_parts_in_the_view_selects_them() {
-    let mut h = Harness::rendering();
+    let Some(mut h) = Harness::rendering() else {
+        return;
+    };
     h.wait();
     let selected = |h: &Harness| h.app.state.selection().len();
     let centre = h.find("3-D viewport").unwrap();
@@ -158,7 +162,9 @@ fn clicking_parts_in_the_view_selects_them() {
 
 #[test]
 fn the_middle_button_pans_and_the_wheel_zooms() {
-    let mut h = Harness::rendering();
+    let Some(mut h) = Harness::rendering() else {
+        return;
+    };
     h.settle();
     let centre = h.find("3-D viewport").unwrap();
     let before = h.app.state.view.camera;
@@ -255,7 +261,9 @@ fn every_new_setting_has_its_documented_default() {
 
 #[test]
 fn saving_stores_a_thumbnail_of_the_view() {
-    let mut h = Harness::rendering();
+    let Some(mut h) = Harness::rendering() else {
+        return;
+    };
     h.wait();
     let file = h.dir.path().join("thumb.mfd");
     h.run(

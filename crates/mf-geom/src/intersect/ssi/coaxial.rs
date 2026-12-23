@@ -1,13 +1,15 @@
 //! Closed forms for spheres, surfaces of revolution about one axis (their
-//! meridian profiles meet in points, which sweep circles) and cylinders with
-//! parallel axes.
+//! meridian profiles meet in points, which sweep circles), cylinders with
+//! parallel axes and equal cylinders with crossing axes.
+
+use std::f64::consts::{FRAC_PI_2, PI};
 
 use super::side::perpendicular;
 use mf_math::{DVec2, DVec3, Frame, Interval, Tol};
 
 use super::Coincidence;
 use super::clip::Exact;
-use crate::curve::{Circle3, Curve3, Line3, full_turn};
+use crate::curve::{Circle3, Curve3, Ellipse3, Line3, full_turn};
 use crate::error::GeomError;
 use crate::surface::{Cylinder, Sphere, Surface};
 
@@ -321,11 +323,60 @@ fn parallel_cylinders(a: &Cylinder, b: &Cylinder, tol: &Tol) -> Result<Option<Cl
     Ok(Some(out))
 }
 
+/// Two cylinders of one radius whose axes cross (the Steinmetz pair): they
+/// meet in two ellipses, in the planes that bisect the axes, which cross each
+/// other where the surfaces are tangent. Each ellipse is given as the two
+/// halves between the crossings, so that no curve runs through one. `None` for
+/// any other pair of cylinders.
+fn crossing_cylinders(a: &Cylinder, b: &Cylinder, tol: &Tol) -> Result<Option<Closed>, GeomError> {
+    let (f, g) = (a.frame(), b.frame());
+    let r = a.radius();
+    let across = f.z.cross(g.z);
+    if tol.parallel(f.z, g.z) || (r - b.radius()).abs() > tol.linear {
+        return Ok(None);
+    }
+    let w = g.origin - f.origin;
+    if w.dot(across.normalize()).abs() > tol.linear {
+        return Ok(None);
+    }
+    // The point of the first axis where the second crosses it.
+    let cos = f.z.dot(g.z);
+    let along = (w.dot(f.z) - w.dot(g.z) * cos) / across.length_squared();
+    let centre = f.origin + f.z * along;
+    let mut out = Closed::default();
+    for normal in [f.z - g.z, f.z + g.z] {
+        let n = normal.normalize();
+        let major = (f.z - n * f.z.dot(n)).normalize();
+        let frame = Frame {
+            origin: centre,
+            x: major,
+            y: n.cross(major),
+            z: n,
+        };
+        let curve = Curve3::Ellipse(Ellipse3::new(frame, r / f.z.dot(n).abs(), r)?);
+        // The crossings are the ends of the minor axis.
+        for from in [FRAC_PI_2, 3.0 * FRAC_PI_2] {
+            out.curves.push(Exact {
+                curve: curve.clone(),
+                range: Interval {
+                    lo: from,
+                    hi: from + PI,
+                },
+                tangent: false,
+            });
+        }
+    }
+    Ok(Some(out))
+}
+
 /// Closed forms for pairs without a plane; `None` if there is none.
 pub(crate) fn solve(a: &Surface, b: &Surface, tol: &Tol) -> Result<Option<Closed>, GeomError> {
     match (a, b) {
         (Surface::Sphere(p), Surface::Sphere(q)) => spheres(p, q, tol).map(Some),
-        (Surface::Cylinder(p), Surface::Cylinder(q)) => parallel_cylinders(p, q, tol),
+        (Surface::Cylinder(p), Surface::Cylinder(q)) => match parallel_cylinders(p, q, tol)? {
+            Some(found) => Ok(Some(found)),
+            None => crossing_cylinders(p, q, tol),
+        },
         _ => revolved(a, b, tol),
     }
 }

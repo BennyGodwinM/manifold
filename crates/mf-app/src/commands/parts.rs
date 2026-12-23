@@ -36,51 +36,6 @@ pub const PLANNED: &[(&str, &str, &str, Row)] = &[
         "part_design",
         "model",
         "Model",
-        ("part.pad", "Pad", "Extrude a profile (planned)", "pad"),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
-        (
-            "part.pocket",
-            "Pocket",
-            "Remove material (planned)",
-            "pocket",
-        ),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
-        (
-            "part.shaft",
-            "Shaft",
-            "Revolve a profile (planned)",
-            "shaft",
-        ),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
-        (
-            "part.groove",
-            "Groove",
-            "Remove a revolved profile (planned)",
-            "groove",
-        ),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
-        ("part.hole", "Hole", "Drill a hole (planned)", "hole"),
-    ),
-    (
-        "part_design",
-        "model",
-        "Model",
         ("part.point", "Point", "Reference point (planned)", "point"),
     ),
     (
@@ -114,62 +69,6 @@ pub const PLANNED: &[(&str, &str, &str, Row)] = &[
     ),
     (
         "part_design",
-        "transform",
-        "Transform",
-        (
-            "part.mirror",
-            "Mirror",
-            "Mirror about a plane (planned)",
-            "mirror",
-        ),
-    ),
-    (
-        "part_design",
-        "transform",
-        "Transform",
-        (
-            "part.pattern",
-            "Pattern",
-            "Repeat features (planned)",
-            "pattern",
-        ),
-    ),
-    (
-        "part_design",
-        "refine",
-        "Refine",
-        (
-            "part.fillet",
-            "Edge Fillet",
-            "Round edges (planned)",
-            "fillet",
-        ),
-    ),
-    (
-        "part_design",
-        "refine",
-        "Refine",
-        (
-            "part.chamfer",
-            "Chamfer",
-            "Bevel edges (planned)",
-            "chamfer",
-        ),
-    ),
-    (
-        "part_design",
-        "refine",
-        "Refine",
-        ("part.shell", "Shell", "Hollow a body (planned)", "shell"),
-    ),
-    (
-        "part_design",
-        "refine",
-        "Refine",
-        ("part.draft", "Draft", "Taper faces (planned)", "draft"),
-    ),
-    (
-        "part_design",
         "review",
         "Review",
         (
@@ -192,6 +91,48 @@ pub const PLANNED: &[(&str, &str, &str, Row)] = &[
     ),
 ];
 
+/// The features with a definition panel; the command id is the feature kind.
+const FEATURES: &[Row] = &[
+    ("part.pad", "Pad", "Extrude a profile", "pad"),
+    (
+        "part.pocket",
+        "Pocket",
+        "Remove an extruded profile",
+        "pocket",
+    ),
+    ("part.shaft", "Shaft", "Revolve a profile", "shaft"),
+    (
+        "part.groove",
+        "Groove",
+        "Remove a revolved profile",
+        "groove",
+    ),
+    ("part.hole", "Hole", "Drill a hole in a face", "hole"),
+    ("part.fillet", "Edge Fillet", "Round edges", "fillet"),
+    ("part.chamfer", "Chamfer", "Bevel edges", "chamfer"),
+    ("part.draft", "Draft Angle", "Taper faces", "draft"),
+    ("part.shell", "Shell", "Hollow the solid", "shell"),
+    (
+        "part.thickness",
+        "Thickness",
+        "Move faces in or out",
+        "thickness",
+    ),
+    (
+        "part.rect_pattern",
+        "Rectangular Pattern",
+        "Repeat features in rows",
+        "rect_pattern",
+    ),
+    (
+        "part.circ_pattern",
+        "Circular Pattern",
+        "Repeat features around an axis",
+        "circ_pattern",
+    ),
+    ("part.mirror", "Mirror", "Mirror about a plane", "mirror"),
+];
+
 /// Without arguments the panel opens; with any the feature is inserted.
 fn insert(s: &mut AppState, kind: &str, args: &Args) -> Result<(), String> {
     if args.is_empty() {
@@ -207,6 +148,11 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
         let icon = kind.rsplit('.').next().unwrap_or("feature");
         add(r, (id, label, tooltip, icon), move |s, args| {
             insert(s, kind, args).map_err(failed)
+        })?;
+    }
+    for &(id, label, tooltip, icon) in FEATURES {
+        add(r, (id, label, tooltip, icon), move |s, args| {
+            insert(s, id, args).map_err(failed)
         })?;
     }
     for &(_, _, _, row) in PLANNED {

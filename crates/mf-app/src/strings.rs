@@ -44,6 +44,7 @@ pub fn missing() -> Vec<String> {
 pub fn register_all() {
     i18n::register(ENGLISH);
     crate::sketcher::register();
+    crate::strings_part::register();
 }
 
 const ENGLISH: &[(&str, &str)] = &[
@@ -95,6 +96,10 @@ const ENGLISH: &[(&str, &str)] = &[
     ("step.stress product", "build test product"),
     ("ui.error.no_document", "No document is open"),
     ("ui.error.need_part", "Open or create a part first"),
+    (
+        "ui.prompt.nothing_to_measure",
+        "'{name}' has no solid to measure: add one, then select it or a body",
+    ),
     ("ui.error.need_product", "Open or create a product first"),
     (
         "ui.error.save_product_first",

@@ -37,6 +37,14 @@ fn wording(id: &str) -> Option<(&'static str, &'static str)> {
             "Place an existing part file in the product",
         )),
         "node.set_visible" => Some(("Hide/Show", "Hide or show the selection")),
+        // Scripting commands, named apart from the buttons that ask first.
+        "sketch.create" => Some(("Create Sketch", "Create a sketch on a given support")),
+        "hole.create" => Some(("Create Hole", "Create a hole from given values")),
+        "sketch.edit" => Some(("Change Sketch", "Change the contents of a sketch")),
+        "feature.set_param" => Some(("Change Parameter", "Set a value of a feature")),
+        "param.create" => Some(("Create Parameter", "Create a parameter from given values")),
+        "param.delete" => Some(("Remove Parameter", "Remove a parameter by name")),
+        "select.set" => Some(("Set Selection", "Replace the selection")),
         _ => None,
     }
 }

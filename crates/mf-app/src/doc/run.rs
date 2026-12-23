@@ -53,6 +53,10 @@ pub fn after(s: &mut AppState, id: &str, report: &Report) {
     let Some(document) = report.document else {
         return;
     };
+    // A panel shows its preview's errors itself; a message would cover it.
+    if id == "panel.preview" {
+        return;
+    }
     let mut failing = std::collections::BTreeSet::new();
     for error in &report.errors {
         let key = (document, error.node, error.message.clone());

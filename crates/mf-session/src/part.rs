@@ -3,9 +3,26 @@
 use std::collections::HashMap;
 
 use mf_doc::{Document, IN_WORK, NodeId, Transaction, Value};
+use mf_feat::refs;
 
 use crate::error::{SessionError, failed};
 use crate::session::{Report, Session};
+
+/// The nodes a value needs before it. Of a sub-shape reference these are the
+/// features that made the sub-shape, not the one it was picked on.
+fn needed(value: &Value) -> Vec<NodeId> {
+    let references = match value {
+        Value::SubShape(r) => std::slice::from_ref(r),
+        Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => list.items(),
+        other => return other.refs().to_vec(),
+    };
+    references
+        .iter()
+        .flat_map(|r| {
+            refs::parse_name(&r.name).map_or_else(|_| vec![r.node], |name| refs::makers(&name))
+        })
+        .collect()
+}
 
 /// Makes `child` the in-work object of `body`; the last child needs no
 /// parameter, so that features added later are part of the result.
@@ -49,12 +66,12 @@ fn check_order(doc: &Document, order: &[NodeId]) -> Result<(), SessionError> {
         for id in subtree(doc, child) {
             let Some(node) = doc.node(id) else { continue };
             // The in-work object names a position, not an input.
-            let refs = node
+            let used_by = node
                 .params
                 .iter()
                 .filter(|&(name, _)| !(doc.is_sequence(id) && name == IN_WORK))
-                .flat_map(|(_, p)| p.value.refs());
-            for used in refs {
+                .flat_map(|(_, p)| needed(&p.value));
+            for used in &used_by.collect::<Vec<_>>() {
                 if place.get(used).is_some_and(|&j| j > i) {
                     let name = |id| doc.node(id).map_or("?", |n| n.name.as_str());
                     return Err(failed(format!(

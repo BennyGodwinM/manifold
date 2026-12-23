@@ -66,6 +66,7 @@ pub struct SketchSizes {
 pub struct Sizes {
     pub text: f32,
     pub text_small: f32,
+    pub text_caption_min: f32,
     pub text_title: f32,
     pub topbar: f32,
     pub tabbar: f32,
@@ -161,6 +162,7 @@ impl Look {
             s: Sizes {
                 text: size("size.text"),
                 text_small: size("size.text_small"),
+                text_caption_min: size("size.text_caption_min"),
                 text_title: size("size.text_title"),
                 topbar: size("size.topbar"),
                 tabbar: size("size.tabbar"),

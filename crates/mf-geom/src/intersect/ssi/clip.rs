@@ -199,7 +199,9 @@ fn jumps(cx: &Context, curve: &Curve3, left: Interval, right: Interval) -> bool 
 
 /// The kept pieces of a bounded curve.
 fn clip_bounded(cx: &Context, curve: &Curve3, range: Interval) -> Result<Vec<Interval>, GeomError> {
-    let periodic = curve.is_periodic();
+    // An arc of a closed curve is clipped as any other bounded range: only a
+    // whole turn may be joined round from its end to its start.
+    let periodic = curve.is_periodic() && range.length() >= TAU - 1e-9;
     let mut cuts = breakpoints(cx, curve, range)?;
     let small = 1e-9 * range.length();
     cuts.sort_by(f64::total_cmp);

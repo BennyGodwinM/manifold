@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use glam::DVec3;
 use mf_doc::{DocKind, Node, NodeId, Value};
-use mf_feat::kinds;
+use mf_feat::{FeatureOutput, kinds};
 use mf_math::{Frame, Tol};
 use mf_render::{Bounds, Quad};
 use mf_session::OpenDocument;
@@ -93,7 +93,13 @@ pub fn quads(
     doc.nodes()
         .filter(|n| n.kind == kinds::PLANE && n.visible && !n.is_suppressed())
         .filter_map(|node| {
-            let corners = corners(&frame(node, &tol)?, model, style);
+            // As rebuilt, so that an offset plane is drawn where it stands;
+            // a document not yet rebuilt has only the placement it stores.
+            let built = match doc.output_as::<FeatureOutput>(node.id) {
+                Some(FeatureOutput::Frame(frame)) => Some(*frame),
+                _ => None,
+            };
+            let corners = corners(&built.or_else(|| frame(node, &tol))?, model, style);
             let selected = open.selection().contains(&node.id);
             let (mut fill, mut line) = (style.fill, style.line);
             let tint = if selected {

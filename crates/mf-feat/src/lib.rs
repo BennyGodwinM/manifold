@@ -16,10 +16,16 @@
 mod combine;
 mod context;
 mod disp;
+pub mod dress;
+pub mod dress_faces;
 mod error;
 pub mod hash;
+pub mod hole;
 pub mod kinds;
 pub mod knowledge;
+mod limits;
+pub mod pattern;
+mod plane;
 mod reference_json;
 pub mod refs;
 mod register;
@@ -30,13 +36,15 @@ pub mod sketch;
 mod split;
 pub mod sweeps;
 mod template;
+mod tools;
 
 pub use combine::{ASSEMBLE, CombineMode, combine};
 pub use disp::{DISP_TAG, DISP_VERSION, DisplayCache, MAX_DISP_BYTES, NodeDisplay};
 pub use error::FeatError;
 pub use knowledge::{SketchDimensions, dimension_key, dimension_value};
 pub use registry::{FeatureEval, FeatureOutput, FeatureRegistry, node_fingerprint};
-pub use schema::{FeatureSchema, MAX_COORDINATE, MAX_PROFILE_POINTS, ParamSpec, Produces};
+pub use schema::{FeatureSchema, MAX_COORDINATE, MAX_EDGES, MAX_PROFILE_POINTS};
+pub use schema::{ParamSpec, Produces, ShownWhen};
 pub use schema::{UnitKind, ValueType, profile_points};
 pub use shape::{
     DEFAULT_SKETCH_DASH, FeatureShapes, ShapeCache, ShapeKey, ShapeMeshes, lod_fingerprint,

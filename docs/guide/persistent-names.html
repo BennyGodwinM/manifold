@@ -40,6 +40,12 @@
 </ul>
 <h2>Sketcher and Part Design</h2>
 <ul>
+<li><a href="../guide/sketcher.html">Using the Sketcher</a></li>
+<li><a href="../guide/part-design-first-part.html">First part, step by step</a></li>
+<li><a href="../guide/part-design-features.html">Part Design features</a></li>
+<li><a href="../guide/selection.html">Selecting faces and edges</a></li>
+<li><a href="../guide/parameters-and-formulas.html">Parameters in the window</a></li>
+<li><a href="../guide/history.html">History and repair</a></li>
 <li><a href="../guide/sketch-constraints.html">Sketch constraints</a></li>
 <li><a href="../guide/sketch-solver.html">Sketch solver</a></li>
 <li><a href="../guide/sketch-profiles.html">Profiles and sketch tools</a></li>
@@ -112,9 +118,9 @@
 {"id":"sketch.edit","args":{"node":6,"ops":[{"op":"remove","entity":5},{"op":"add_line","start":1,"end":2}]}}
 {"id":"sketch.measure","args":{"node":9}}</code></pre>
 <p>The sketch on the side face has origin (40, 0, 0) and normal (1, 0, 0). After the second rectangle there are two end caps; sketch 8 keeps its origin (0, 0, 10) and reports:</p>
-<pre><code>Sketch.2: reference to face (end cap of element 0 of feature #7) {"Face":[7,2,0,0]} was re-attached</code></pre>
+<pre><code>Sketch.2: the face Pad.1 / end face was re-attached to the nearest match</code></pre>
 <p>The redrawn line looks the same but has a new entity id, so its face is a new origin:</p>
-<pre><code>Sketch.3: reference to face (side of element 5 of feature #7) {"Face":[7,3,5,0]} of feature #7 is lost</code></pre>
+<pre><code>Sketch.3: the face Pad.1 / side face 5 no longer exists</code></pre>
 <p>A sketch on a face takes its origin from the part origin dropped onto the face's plane, and its x axis from the part's X (or Y when X is normal to the face). It does not depend on the face's outline, so it does not jump when the face changes shape.</p>
 
 <h2>Check yourself</h2>

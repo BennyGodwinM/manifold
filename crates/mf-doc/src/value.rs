@@ -73,6 +73,53 @@ pub struct SubRef {
     pub hint: [f64; 3],
 }
 
+/// Most references a [`SubList`] may hold.
+pub const MAX_SUB_REFS: usize = 10_000;
+
+/// Several sub-shape references held by one parameter, such as the edges of a
+/// fillet; at most [`MAX_SUB_REFS`]. Stored as a plain list of references.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<SubRef>", into = "Vec<SubRef>")]
+pub struct SubList {
+    /// The node of each item, for [`Value::refs`].
+    nodes: Vec<NodeId>,
+    items: Vec<SubRef>,
+}
+
+impl SubList {
+    /// The references in the order given.
+    pub fn items(&self) -> &[SubRef] {
+        &self.items
+    }
+
+    /// Replaces the hint of one reference; an unknown index does nothing.
+    pub(crate) fn set_hint(&mut self, index: usize, hint: [f64; 3]) {
+        if let Some(item) = self.items.get_mut(index) {
+            item.hint = hint;
+        }
+    }
+}
+
+impl TryFrom<Vec<SubRef>> for SubList {
+    type Error = DocError;
+
+    fn try_from(items: Vec<SubRef>) -> Result<Self> {
+        if items.len() > MAX_SUB_REFS {
+            return Err(DocError::InvalidValue(format!(
+                "at most {MAX_SUB_REFS} sub-shape references"
+            )));
+        }
+        let nodes = items.iter().map(|r| r.node).collect();
+        Ok(Self { nodes, items })
+    }
+}
+
+impl From<SubList> for Vec<SubRef> {
+    fn from(list: SubList) -> Self {
+        list.items
+    }
+}
+
 /// A typed parameter value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "v")]
@@ -115,6 +162,17 @@ pub enum Value {
     /// Reference to a face, edge or vertex of a node's result; depends on the
     /// node.
     SubShape(SubRef),
+    /// References to several faces, edges or vertices; depends on each node.
+    SubShapes(SubList),
+    /// References to sub-shapes that each carry a length of their own, such as
+    /// the faces of a shell with another thickness. `values[i]` belongs to
+    /// `list.items()[i]`.
+    ValuedSubShapes {
+        /// The references.
+        list: SubList,
+        /// One length per reference, in millimetres.
+        values: Vec<f64>,
+    },
     /// Structured data owned by one feature kind, such as a sketch. It holds
     /// no references to nodes.
     Data(serde_json::Value),
@@ -127,8 +185,17 @@ impl Value {
             Value::Ref(id) => std::slice::from_ref(id),
             Value::RefList(ids) => ids,
             Value::SubShape(r) => std::slice::from_ref(&r.node),
+            Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => &list.nodes,
             _ => &[],
         }
+    }
+
+    /// Whether the value names faces, edges or vertices of a node's result.
+    pub fn names_sub_shapes(&self) -> bool {
+        matches!(
+            self,
+            Value::SubShape(_) | Value::SubShapes(_) | Value::ValuedSubShapes { .. }
+        )
     }
 
     /// The number of a `Length`, `Angle`, `Real` or `Int` value.
@@ -151,6 +218,13 @@ impl Value {
             Value::Points2(p) => p.iter().flatten().all(|v| v.is_finite()),
             Value::Points3(p) => p.iter().flatten().all(|v| v.is_finite()),
             Value::SubShape(r) => r.hint.iter().all(|v| v.is_finite()),
+            Value::SubShapes(l) => l.items.iter().flat_map(|r| r.hint).all(f64::is_finite),
+            Value::ValuedSubShapes { list, values } => list
+                .items
+                .iter()
+                .flat_map(|r| r.hint)
+                .chain(values.iter().copied())
+                .all(f64::is_finite),
             _ => true,
         }
     }
@@ -166,6 +240,10 @@ impl Value {
             Value::Point(p) => Value::Point(p.map(&f)),
             Value::Points2(p) => Value::Points2(p.iter().map(|p| p.map(&f)).collect()),
             Value::Points3(p) => Value::Points3(p.iter().map(|p| p.map(&f)).collect()),
+            Value::ValuedSubShapes { list, values } => Value::ValuedSubShapes {
+                list: list.clone(),
+                values: values.iter().map(|&v| f(v)).collect(),
+            },
             other => other.clone(),
         }
     }
@@ -235,9 +313,19 @@ impl Param {
                 "a point list holds at most {MAX_POINTS} points"
             )));
         }
-        if let Value::SubShape(r) = &self.value
-            && r.name.len() > MAX_SUB_NAME
+        let named: &[SubRef] = match &self.value {
+            Value::SubShape(r) => std::slice::from_ref(r),
+            Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => &list.items,
+            _ => &[],
+        };
+        if let Value::ValuedSubShapes { list, values } = &self.value
+            && list.items.len() != values.len()
         {
+            return Err(DocError::InvalidValue(
+                "every sub-shape reference needs one value".into(),
+            ));
+        }
+        if named.iter().any(|r| r.name.len() > MAX_SUB_NAME) {
             return Err(DocError::InvalidValue("sub-shape name is too long".into()));
         }
         let limits = [self.min, self.max];

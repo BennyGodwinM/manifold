@@ -7,8 +7,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mf_doc::NodeId;
+use mf_doc::Units;
 use mf_feat::kinds;
 use mf_session::{DocId, Session, TreeNode, TreeState};
+
+use crate::knowledge::Item;
 
 /// One node in reading order.
 struct Entry {
@@ -65,10 +68,18 @@ pub struct TreeView {
     pub hovered: Option<NodeId>,
     /// Vertical scroll position of the last frame.
     pub scroll: f32,
+    /// The chosen row, when it is a parameter or relation and not a node.
+    pub chosen: Option<NodeId>,
+    items: HashMap<NodeId, Item>,
+    /// Whether parameters and relations are listed.
+    listed: (bool, bool),
 }
 
 fn open_by_default(node: &TreeNode, depth: usize) -> bool {
-    depth == 0 || node.kind == kinds::PART_BODY
+    depth == 0
+        || node.kind == kinds::PART_BODY
+        || node.kind == mf_doc::PARAMETERS_KIND
+        || node.kind == crate::knowledge::RELATIONS_ROW
 }
 
 /// The scroll position that brings row `index` into a view `height` high, or
@@ -83,21 +94,32 @@ pub fn scroll_to(offset: f32, height: f32, row: f32, index: usize) -> Option<f32
 
 impl TreeView {
     /// Rebuild when the document or its content (`epoch`) changed.
-    pub fn sync(&mut self, session: &mut Session, epoch: u64) {
+    pub fn sync(&mut self, session: &mut Session, epoch: u64, listed: (bool, bool), units: Units) {
         let document = session.active().map(|d| d.id());
-        if self.document == document && self.epoch == Some(epoch) {
+        if self.document == document && self.epoch == Some(epoch) && self.listed == listed {
             return;
         }
+        self.listed = listed;
         if self.document != document {
             self.renaming = None;
         }
         self.document = document;
         self.epoch = Some(epoch);
-        let root = match document {
+        let mut root = match document {
             Some(_) => session.tree().map_err(|e| log::warn!("tree: {e}")).ok(),
             None => None,
         };
+        self.items = match &mut root {
+            Some(root) => crate::knowledge::augment(session, root, listed, units),
+            None => HashMap::new(),
+        };
         self.load(root);
+        self.chosen = self.chosen.filter(|id| self.by_id.contains_key(id));
+    }
+
+    /// What a row that is no node stands for.
+    pub fn item(&self, id: NodeId) -> Option<&Item> {
+        self.items.get(&id)
     }
 
     /// Takes over a tree.

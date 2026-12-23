@@ -10,7 +10,7 @@ use crate::layout::Ctx;
 use crate::strings::{tr, tr_args};
 
 /// Keys that act on the view while the viewport has the keyboard.
-const KEYS: [(Key, &str); 8] = [
+const KEYS: [(Key, &str); 9] = [
     (Key::ArrowLeft, "view.rotate_left"),
     (Key::ArrowRight, "view.rotate_right"),
     (Key::ArrowUp, "view.rotate_up"),
@@ -19,6 +19,7 @@ const KEYS: [(Key, &str); 8] = [
     (Key::Equals, "view.zoom_in"),
     (Key::Minus, "view.zoom_out"),
     (Key::Home, "view.fit_all"),
+    (Key::Enter, "pick.choose"),
 ];
 
 pub fn view(ui: &Ui, cx: &mut Ctx, response: &Response) {
@@ -31,8 +32,19 @@ pub fn view(ui: &Ui, cx: &mut Ctx, response: &Response) {
     });
     cx.state.focus.region(Region::Viewport, response.id);
     cx.state.focus.entry(Region::Viewport, response.id);
-    if response.has_focus() {
+    // Enter also selects what `]` highlighted while nothing has the keyboard.
+    let highlighted = cx.state.picks.cycle.is_some() && ui.memory(|m| m.focused()).is_none();
+    if response.has_focus() || highlighted {
+        if cx.state.sketch.is_none()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Enter))
+        {
+            cx.invoke("pick.choose_add");
+        }
         for (key, command) in KEYS {
+            // The Sketcher has its own use for these.
+            if cx.state.sketch.is_some() && command.starts_with("pick.") {
+                continue;
+            }
             for _ in 0..a11y::plain(ui.ctx(), key) {
                 cx.invoke(command);
             }

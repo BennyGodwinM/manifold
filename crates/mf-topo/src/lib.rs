@@ -58,6 +58,8 @@ pub use check::{Defect, DefectKind};
 pub use entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 pub use error::TopoError;
 pub use ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+pub use transform::reflection;
+
 pub use name::{
     EdgeName, FaceName, NameIndex, Origin, Resolution, Role, SubShapeId, SubShapeName, VertexName,
 };

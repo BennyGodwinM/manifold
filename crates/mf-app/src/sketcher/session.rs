@@ -98,6 +98,7 @@ pub fn enter(s: &mut AppState, node: NodeId) -> Result<(), String> {
         return Ok(());
     }
     exit(s);
+    s.picks.cycle = None;
     crate::panel::cancel(s);
     let found = s
         .session
@@ -168,6 +169,7 @@ fn leave(s: &mut AppState, k: &Sketcher, restore: bool) {
 /// Exit Workbench.
 pub fn exit(s: &mut AppState) {
     s.sketch_pick = false;
+    s.picks.cycle = None;
     let Some(k) = s.sketch.take() else { return };
     leave(s, &k, true);
     let name = crate::doc::node_name(&s.session, k.node);
@@ -298,6 +300,14 @@ pub fn start(s: &mut AppState, args: &Args) -> Result<(), String> {
     }
     if let Some(plane) = selected_of(s, kinds::PLANE) {
         return create(s, Value::from(plane.0));
+    }
+    // A selected flat face supports the new sketch.
+    if let [face] = &s.picks.selected[..]
+        && face.planar
+        && face.kind() == crate::pick::SubKind::Face
+    {
+        let reference = face.reference();
+        return create(s, reference);
     }
     exit(s);
     s.sketch_pick = true;

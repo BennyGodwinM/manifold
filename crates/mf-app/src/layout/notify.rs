@@ -55,11 +55,27 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx) {
     };
     ctx.request_repaint_after(std::time::Duration::from_secs_f64(next.max(0.05)));
     let mut dismissed = None;
+    // Above the action bar where the two would otherwise cover each other.
+    let screen = ctx.content_rect();
+    // To the left of an open feature panel, so as never to cover its buttons.
+    let panel = ctx.memory(|m| m.area_rect(Id::unique("feature_panel")));
+    let beside = panel
+        .filter(|_| cx.state.panel.is_some())
+        // Only when the messages would reach it, and have room beside it.
+        .filter(|p| p.right() > screen.right() - look.s.margin * 2.0 - look.s.panel_width)
+        .filter(|p| p.left() - look.s.margin * 2.0 - look.s.panel_width > screen.left())
+        .map_or(0.0, |p| screen.right() - p.left());
+    let left = screen.right() - beside - look.s.margin * 2.0 - look.s.panel_width;
+    let bar = ctx.memory(|m| m.area_rect(Id::unique("action_bar")));
+    let below = match bar.filter(|b| b.right() > left) {
+        Some(bar) => screen.bottom() - bar.top(),
+        None => look.s.statusbar,
+    };
     Area::new(Id::unique("notices"))
         .order(Order::Foreground)
         .anchor(
             Align2::RIGHT_BOTTOM,
-            Vec2::new(-look.s.margin, -(look.s.statusbar + look.s.margin)),
+            Vec2::new(-(beside + look.s.margin), -(below + look.s.margin)),
         )
         .show(ctx, |ui| {
             for (index, notice) in cx.state.notices.iter().enumerate() {

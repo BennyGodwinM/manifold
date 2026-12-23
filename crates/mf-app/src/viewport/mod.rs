@@ -2,12 +2,15 @@
 //! only when the camera, the scene, the size or a setting has changed.
 
 pub mod gpu;
+mod input;
 mod keys;
 pub mod nav;
 pub mod options;
 mod overlay;
+mod pixel;
 pub mod select;
 pub mod source;
+mod subpick;
 mod sync;
 pub mod triad;
 pub mod view;
@@ -17,17 +20,16 @@ mod tests;
 
 use std::collections::HashSet;
 
-use egui::{Event, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
-use glam::{DVec2, DVec3};
+use egui::{PointerButton, Pos2, Rect, Sense, Ui, Vec2};
 use mf_doc::NodeId;
 use mf_render::{Bounds, Camera, FrameStats, RenderSettings};
+pub use pixel::PixelRect;
 
 use crate::layout::Ctx;
 use crate::sketcher::Projector;
 use crate::strings::tr;
 use gpu::Gpu;
-use mf_math::Frame;
-use nav::{Button, NavSettings, Navigator, PivotRule};
+use nav::Navigator;
 use source::SceneSource;
 use sync::SceneSync;
 
@@ -52,43 +54,6 @@ pub trait ViewportHost {
 /// What the picture was made from.
 type FrameKey = (Camera, Option<u64>, u64, RenderSettings);
 
-/// The image area snapped to whole pixels, so the texture is not resampled.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PixelRect {
-    pub rect: Rect,
-    pub size: [u32; 2],
-    scale: f32,
-}
-
-impl PixelRect {
-    pub fn new(rect: Rect, pixels_per_point: f32) -> Self {
-        let scale = pixels_per_point.max(f32::MIN_POSITIVE);
-        let snap = |p: Pos2| (p.to_vec2() * scale).round();
-        let (min, max) = (snap(rect.min), snap(rect.max));
-        let size = (max - min).max(Vec2::splat(1.0));
-        Self {
-            rect: Rect::from_min_max((min / scale).to_pos2(), ((min + size) / scale).to_pos2()),
-            size: [size.x as u32, size.y as u32],
-            scale,
-        }
-    }
-
-    /// Position in pixels from the top left of the picture.
-    pub fn local(&self, at: Pos2) -> DVec2 {
-        let p = (at - self.rect.min) * self.scale;
-        DVec2::new(f64::from(p.x), f64::from(p.y))
-    }
-
-    fn pixel(&self, at: Pos2) -> [u32; 2] {
-        let p = self.local(at).max(DVec2::ZERO);
-        [p.x as u32, p.y as u32]
-    }
-
-    fn extent(&self) -> DVec2 {
-        DVec2::new(f64::from(self.size[0]), f64::from(self.size[1]))
-    }
-}
-
 pub struct View3d {
     gpu: Option<Gpu>,
     sync: SceneSync,
@@ -101,6 +66,8 @@ pub struct View3d {
     hovered: Option<([u32; 2], u64)>,
     /// The part under the pointer.
     under: Option<u32>,
+    /// What the last sub-element hover was picked for.
+    sub_key: Option<subpick::Key>,
     renders: u64,
     ready: bool,
     /// No transitions and no hover highlight, for screenshots.
@@ -119,6 +86,7 @@ impl View3d {
             frame: None,
             hovered: None,
             under: None,
+            sub_key: None,
             renders: 0,
             ready: false,
             still,
@@ -128,83 +96,6 @@ impl View3d {
     pub fn attach(&mut self, gpu: Gpu) {
         self.gpu = Some(gpu);
         self.frame = None;
-    }
-
-    /// Apply this frame's pointer events to the camera.
-    fn navigate(&mut self, ui: &Ui, over: bool, at: PixelRect, s: &NavSettings, cx: &mut Ctx) {
-        let events = ui.input(|i| i.events.clone());
-        for event in events {
-            match event {
-                Event::PointerMoved(pos) => {
-                    let last = self.pointer.replace(pos);
-                    let delta = last.map_or(DVec2::ZERO, |l| at.local(pos) - at.local(l));
-                    if let Some(motion) = self.nav.drag(delta, at.extent(), s) {
-                        cx.state.view.cancel_transition();
-                        nav::apply(&mut cx.state.view.camera, motion, at.extent());
-                    }
-                }
-                Event::PointerButton {
-                    pos,
-                    button,
-                    pressed,
-                    ..
-                } => {
-                    self.pointer = Some(pos);
-                    let button = match button {
-                        PointerButton::Primary => Button::Left,
-                        PointerButton::Middle => Button::Middle,
-                        PointerButton::Secondary => Button::Right,
-                        _ => continue,
-                    };
-                    if pressed && !over {
-                        continue;
-                    }
-                    if pressed && button == Button::Left {
-                        self.chorded = self.nav.chording();
-                    }
-                    if self.nav.button(button, pressed, s.preset) {
-                        cx.state.view.cancel_transition();
-                        cx.state.view.camera.pivot = self.pivot(at, pos, s.pivot, cx);
-                    }
-                }
-                Event::MouseWheel { unit, delta, .. } if over => {
-                    let notches = match unit {
-                        egui::MouseWheelUnit::Point => f64::from(delta.y) / s.wheel_points,
-                        _ => f64::from(delta.y),
-                    };
-                    let cursor = self.pointer.map_or(at.extent() / 2.0, |p| at.local(p));
-                    if notches != 0.0 {
-                        cx.state.view.cancel_transition();
-                        let motion = nav::wheel(notches, cursor, s);
-                        nav::apply(&mut cx.state.view.camera, motion, at.extent());
-                    }
-                }
-                Event::WindowFocused(false) => self.nav.release_all(),
-                _ => {}
-            }
-        }
-    }
-
-    fn pivot(&self, at: PixelRect, pos: Pos2, rule: PivotRule, cx: &Ctx) -> DVec3 {
-        let camera = &cx.state.view.camera;
-        match rule {
-            PivotRule::Screen => camera.target(),
-            PivotRule::Model => self.sync.bounds().map_or(camera.target(), |b| b.center()),
-            PivotRule::Cursor => {
-                let ray = camera.ray_through_pixel(at.local(pos), at.extent());
-                let hit = self.gpu.as_ref().and_then(|g| g.pick(at.pixel(pos)));
-                let source: &dyn SceneSource = &cx.state.scene;
-                let centre = hit.and_then(|id| {
-                    let instance = source.instances().iter().find(|i| i.pick_id == id)?;
-                    let shape = source.shapes().iter().find(|s| s.key == instance.shape)?;
-                    Some(shape.bounds.transformed(&instance.transform).center())
-                });
-                // The point of the ray nearest to the part's middle.
-                centre.map_or(camera.target(), |c| {
-                    ray.origin + ray.direction * (c - ray.origin).dot(ray.direction)
-                })
-            }
-        }
     }
 
     /// Render if the picture is out of date.
@@ -265,17 +156,25 @@ impl View3d {
     /// Pre-highlight what the pointer is on, in the view or in the tree.
     fn highlight(&mut self, cx: &mut Ctx) {
         let state = &mut *cx.state;
-        state.view_hover = self.under.and_then(|pick| state.scene.node_of(pick));
+        let element = state.picks.hover.as_ref().map(|e| e.feature);
+        // An element is shown by itself, not by lighting its whole part.
+        let under = self.under.filter(|_| element.is_none());
+        state.view_hover = element.or_else(|| under.and_then(|pick| state.scene.node_of(pick)));
         let tree: HashSet<NodeId> = state.tree.hovered.into_iter().collect();
         let mut picks: HashSet<u32> = state
             .scene
             .picks_of(&state.session, &tree)
             .into_iter()
             .collect();
-        picks.extend(self.under);
-        let nodes = tree.into_iter().chain(state.view_hover).collect();
+        picks.extend(under);
+        let part = state.view_hover.filter(|_| element.is_none());
+        let nodes = tree.into_iter().chain(part).collect();
         state.scene.hover(&state.session, nodes);
+        // Parts of which single elements are selected are not lit as a whole.
+        let chosen: HashSet<NodeId> = state.picks.selected.iter().map(|e| e.feature).collect();
+        let muted = state.scene.picks_of(&state.session, &chosen);
         self.sync.update(&state.scene);
+        self.sync.set_muted(muted.into_iter().collect());
         self.sync.set_highlight(picks);
     }
 
@@ -346,6 +245,7 @@ impl ViewportHost for View3d {
         let camera = cx.state.view.camera;
         self.draw(&render, &camera);
         self.hover(ui, over, at, hover && !sketching);
+        self.hover_element(ui, over && hover, at, cx);
         self.highlight(cx);
         self.draw(&render, &camera);
 
@@ -359,24 +259,14 @@ impl ViewportHost for View3d {
             let taken = self.chorded || self.nav.mode() != nav::Mode::Idle;
             crate::sketcher::pointer(ui, cx, &response, projector, taken);
         }
-        if cx.state.sketch_pick
-            && response.clicked_by(PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-            && let Some(node) = self.picked_solid(at, pos, cx)
-        {
-            let ray = Projector::new(cx.state.view.camera, Frame::world(), at.rect).ray(pos);
-            if let Err(e) = crate::sketcher::pick_face(cx.state, node, ray) {
-                cx.state.notify_error(e);
-            }
-        } else if !sketching
+        if !sketching
             && response.clicked_by(PointerButton::Primary)
             && !self.chorded
             && let Some(pos) = response.interact_pointer_pos()
-            && let Some(gpu) = &self.gpu
         {
             let held = ui.input(|i| i.modifiers);
             let adds = select::toggling(toggle.as_deref(), held);
-            cx.queue.push(select::click(gpu, at.pixel(pos), adds));
+            self.click(at, pos, adds, cx);
         }
 
         let painter = ui.painter_at(rect);
@@ -398,6 +288,9 @@ impl ViewportHost for View3d {
         }
         if let Some(projector) = &projector {
             crate::sketcher::paint(&painter, cx, projector);
+        } else {
+            let view = crate::pick::View::new(cx.state.view.camera, at.rect);
+            crate::pick::paint::show(&painter, cx.state, &look, &view);
         }
         self.triad(ui, cx, rect);
         if overlay && let Some(gpu) = &self.gpu {

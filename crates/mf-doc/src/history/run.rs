@@ -95,10 +95,15 @@ impl Document {
     /// candidates, and the new one lies on the sub-shape just chosen, so no
     /// node becomes dirty. With `join_last_step` the change belongs to the
     /// latest undo step, so that undoing that step restores the old hint; it
-    /// is never a step of its own.
-    pub fn refresh_hints(&mut self, updates: &[(NodeId, String, [f64; 3])], join_last_step: bool) {
+    /// is never a step of its own. Each update names a node, a parameter, the
+    /// index of the reference in a list (0 for a single one) and the hint.
+    pub fn refresh_hints(
+        &mut self,
+        updates: &[(NodeId, String, usize, [f64; 3])],
+        join_last_step: bool,
+    ) {
         let mut inverses = Vec::new();
-        for (id, name, hint) in updates {
+        for (id, name, item, hint) in updates {
             if !hint.iter().all(|v| v.is_finite()) {
                 continue;
             }
@@ -112,10 +117,13 @@ impl Document {
                 continue;
             };
             let mut new = old.clone();
-            let Value::SubShape(r) = &mut new.value else {
-                continue;
-            };
-            r.hint = *hint;
+            match &mut new.value {
+                Value::SubShape(r) => r.hint = *hint,
+                Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => {
+                    list.set_hint(*item, *hint);
+                }
+                _ => continue,
+            }
             node.params.insert(name.clone(), new);
             inverses.push(Change::SetParam {
                 id: *id,

@@ -1,0 +1,63 @@
+{"id":"doc.new_part","args":{"name":"SteppedShaft"}}
+{"id":"param.create","args":{"name":"D1","type":"length","value":"25mm"}}
+{"id":"param.create","args":{"name":"D2","type":"length","value":"35mm"}}
+{"id":"param.create","args":{"name":"D3","type":"length","value":"30mm"}}
+{"id":"param.create","args":{"name":"D4","type":"length","value":"20mm"}}
+{"id":"param.create","args":{"name":"L1","type":"length","value":"30mm"}}
+{"id":"param.create","args":{"name":"L2","type":"length","value":"40mm"}}
+{"id":"param.create","args":{"name":"L3","type":"length","value":"35mm"}}
+{"id":"param.create","args":{"name":"L4","type":"length","value":"25mm"}}
+{"id":"param.create","args":{"name":"GrooveW","type":"length","value":"1.6mm"}}
+{"id":"param.create","args":{"name":"GrooveDia1","type":"length","value":"23mm"}}
+{"id":"param.create","args":{"name":"GrooveDia4","type":"length","value":"18.6mm"}}
+{"id":"param.create","args":{"name":"GroovePos","type":"length","value":"8mm"}}
+{"id":"param.create","args":{"name":"KeyW","type":"length","value":"8mm"}}
+{"id":"param.create","args":{"name":"KeyT","type":"length","value":"4mm"}}
+{"id":"param.create","args":{"name":"KeyL","type":"length","value":"22mm"}}
+{"id":"param.create","args":{"name":"KeyOff","type":"length","value":"9mm"}}
+{"id":"param.create","args":{"name":"Cham","type":"length","value":"1.5mm"}}
+{"id":"param.create","args":{"name":"CrossD","type":"length","value":"6mm"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":7,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[0.4,12]},{"op":"add_point","at":[29,12.5]},{"op":"add_point","at":[30,17]},{"op":"add_point","at":[69,18]},{"op":"add_point","at":[70,14.5]},{"op":"add_point","at":[104,15]},{"op":"add_point","at":[105,9.5]},{"op":"add_point","at":[129,10.5]},{"op":"add_point","at":[130,0.3]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":4},{"op":"add_line","start":4,"end":5},{"op":"add_line","start":5,"end":6},{"op":"add_line","start":6,"end":7},{"op":"add_line","start":7,"end":8},{"op":"add_line","start":8,"end":9},{"op":"add_line","start":9,"end":0},{"op":"add_constraint","kind":{"Fix":{"entity":0,"values":[0,0]}}},{"op":"add_constraint","kind":{"Vertical":{"line":10}}},{"op":"add_constraint","kind":{"Horizontal":{"line":11}}},{"op":"add_constraint","kind":{"Vertical":{"line":12}}},{"op":"add_constraint","kind":{"Horizontal":{"line":13}}},{"op":"add_constraint","kind":{"Vertical":{"line":14}}},{"op":"add_constraint","kind":{"Horizontal":{"line":15}}},{"op":"add_constraint","kind":{"Vertical":{"line":16}}},{"op":"add_constraint","kind":{"Horizontal":{"line":17}}},{"op":"add_constraint","kind":{"Vertical":{"line":18}}},{"op":"add_constraint","kind":{"Horizontal":{"line":19}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":0,"b":2,"value":29}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":0,"b":4,"value":69}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":0,"b":6,"value":104}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":0,"b":8,"value":129}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":0,"b":1,"value":12}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":0,"b":3,"value":17}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":0,"b":5,"value":14.5}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":0,"b":7,"value":9.5}}}]}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":11,"formula":"L1"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":12,"formula":"L1 + L2"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":13,"formula":"L1 + L2 + L3"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":14,"formula":"L1 + L2 + L3 + L4"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":15,"formula":"D1 / 2"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":16,"formula":"D2 / 2"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":17,"formula":"D3 / 2"}}
+{"id":"sketch.set_formula","args":{"node":7,"constraint":18,"formula":"D4 / 2"}}
+{"id":"feature.insert","args":{"kind":"part.shaft","params":{"profile":7,"axis":19}}}
+{"id":"feature.insert","args":{"kind":"part.chamfer","params":{"edges":[{"node":8,"edge":{"faces":[{"feature":8,"role":"side","element":10},{"feature":8,"role":"side","element":11}]}},{"node":8,"edge":{"faces":[{"feature":8,"role":"side","element":17},{"feature":8,"role":"side","element":18}]}}],"distance":0.5}}}
+{"id":"feature.set_formula","args":{"node":9,"param":"distance","formula":"Cham"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":10,"ops":[{"op":"add_point","at":[8.2,11.3]},{"op":"add_point","at":[9.7,11.5]},{"op":"add_point","at":[9.8999999999999986,15.5]},{"op":"add_point","at":[8.2999999999999989,15.2]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"add_point","at":[0,0]},{"op":"set_construction","entity":8,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":8,"values":[0,0]}}},{"op":"add_point","at":[10,0]},{"op":"set_construction","entity":9,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":9,"values":[10,0]}}},{"op":"add_line","start":8,"end":9},{"op":"set_construction","entity":10,"on":true},{"op":"add_constraint","kind":{"Horizontal":{"line":4}}},{"op":"add_constraint","kind":{"Vertical":{"line":5}}},{"op":"add_constraint","kind":{"Horizontal":{"line":6}}},{"op":"add_constraint","kind":{"Vertical":{"line":7}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":8,"b":0,"value":8.2}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":8,"b":0,"value":11.3}}},{"op":"add_constraint","kind":{"Length":{"line":4,"value":1.5}}},{"op":"add_constraint","kind":{"Length":{"line":5,"value":4.1999999999999993}}}]}}
+{"id":"sketch.set_formula","args":{"node":10,"constraint":6,"formula":"GroovePos"}}
+{"id":"sketch.set_formula","args":{"node":10,"constraint":7,"formula":"GrooveDia1 / 2"}}
+{"id":"sketch.set_formula","args":{"node":10,"constraint":8,"formula":"GrooveW"}}
+{"id":"sketch.set_formula","args":{"node":10,"constraint":9,"formula":"D1 / 2 + 3mm - GrooveDia1 / 2"}}
+{"id":"feature.insert","args":{"kind":"part.groove","params":{"profile":10,"axis":10}}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":12,"ops":[{"op":"add_point","at":[120.2,9.1]},{"op":"add_point","at":[121.7,9.2999999999999989]},{"op":"add_point","at":[121.9,13]},{"op":"add_point","at":[120.3,12.7]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"add_point","at":[0,0]},{"op":"set_construction","entity":8,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":8,"values":[0,0]}}},{"op":"add_point","at":[10,0]},{"op":"set_construction","entity":9,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":9,"values":[10,0]}}},{"op":"add_line","start":8,"end":9},{"op":"set_construction","entity":10,"on":true},{"op":"add_constraint","kind":{"Horizontal":{"line":4}}},{"op":"add_constraint","kind":{"Vertical":{"line":5}}},{"op":"add_constraint","kind":{"Horizontal":{"line":6}}},{"op":"add_constraint","kind":{"Vertical":{"line":7}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":8,"b":0,"value":120.2}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":8,"b":0,"value":9.1}}},{"op":"add_constraint","kind":{"Length":{"line":4,"value":1.5}}},{"op":"add_constraint","kind":{"Length":{"line":5,"value":3.9000000000000004}}}]}}
+{"id":"sketch.set_formula","args":{"node":12,"constraint":6,"formula":"L1 + L2 + L3 + L4 - GroovePos - GrooveW"}}
+{"id":"sketch.set_formula","args":{"node":12,"constraint":7,"formula":"GrooveDia4 / 2"}}
+{"id":"sketch.set_formula","args":{"node":12,"constraint":8,"formula":"GrooveW"}}
+{"id":"sketch.set_formula","args":{"node":12,"constraint":9,"formula":"D4 / 2 + 3mm - GrooveDia4 / 2"}}
+{"id":"feature.insert","args":{"kind":"part.groove","params":{"profile":12,"axis":10}}}
+{"id":"feature.insert","args":{"kind":"ref.plane","params":{"reference":2,"offset":13.5}}}
+{"id":"feature.set_formula","args":{"node":14,"param":"offset","formula":"D2 / 2 - KeyT"}}
+{"id":"sketch.create","args":{"support":14}}
+{"id":"sketch.edit","args":{"node":15,"ops":[{"op":"add_point","at":[38,-4.4]},{"op":"add_point","at":[60,-4]},{"op":"add_point","at":[61,4]},{"op":"add_point","at":[39,3.6]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0},{"op":"add_point","at":[0,0]},{"op":"set_construction","entity":8,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":8,"values":[0,0]}}},{"op":"add_constraint","kind":{"Horizontal":{"line":4}}},{"op":"add_constraint","kind":{"Vertical":{"line":5}}},{"op":"add_constraint","kind":{"Horizontal":{"line":6}}},{"op":"add_constraint","kind":{"Vertical":{"line":7}}},{"op":"add_constraint","kind":{"HorizontalDistance":{"a":8,"b":0,"value":38}}},{"op":"add_constraint","kind":{"VerticalDistance":{"a":0,"b":8,"value":4.4}}},{"op":"add_constraint","kind":{"Length":{"line":4,"value":22}}},{"op":"add_constraint","kind":{"Length":{"line":5,"value":8}}}]}}
+{"id":"sketch.set_formula","args":{"node":15,"constraint":5,"formula":"L1 + KeyOff"}}
+{"id":"sketch.set_formula","args":{"node":15,"constraint":6,"formula":"KeyW / 2"}}
+{"id":"sketch.set_formula","args":{"node":15,"constraint":7,"formula":"KeyL"}}
+{"id":"sketch.set_formula","args":{"node":15,"constraint":8,"formula":"KeyW"}}
+{"id":"feature.insert","args":{"kind":"part.pocket","params":{"profile":15,"length":3,"reverse":true}}}
+{"id":"feature.set_formula","args":{"node":16,"param":"length","formula":"KeyT + 2mm"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":17,"ops":[{"op":"add_point","at":[87,0.4]},{"op":"add_circle","center":0,"radius":2.5},{"op":"add_point","at":[0,0]},{"op":"set_construction","entity":2,"on":true},{"op":"add_constraint","kind":{"Fix":{"entity":2,"values":[0,0]}}},{"op":"add_line","start":2,"end":0},{"op":"set_construction","entity":3,"on":true},{"op":"add_constraint","kind":{"Horizontal":{"line":3}}},{"op":"add_constraint","kind":{"Length":{"line":3,"value":87}}},{"op":"add_constraint","kind":{"Diameter":{"curve":1,"value":5}}}]}}
+{"id":"sketch.set_formula","args":{"node":17,"constraint":2,"formula":"L1 + L2 + L3 / 2"}}
+{"id":"sketch.set_formula","args":{"node":17,"constraint":3,"formula":"CrossD"}}
+{"id":"feature.insert","args":{"kind":"part.pocket","params":{"profile":17,"length":5,"mirrored":true}}}
+{"id":"feature.set_formula","args":{"node":18,"param":"length","formula":"D3 / 2 + 2mm"}}
+{"id":"measure.mass_properties","args":{"node":5}}
