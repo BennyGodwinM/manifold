@@ -124,10 +124,17 @@ volumes, to 1e-8 relative.
 - Stage 2 progress (all verified by the lead: tests re-run, critical code read, independent review
   tests with hand-derived answers added as `tests/*review*.rs`):
   - 2A1 curve-curve and curve-surface intersection: `mf_geom::intersect` (done).
-  - 2A2 surface-surface intersection: in progress.
+  - 2A2 surface-surface intersection: mf_geom::intersect::surface_surface (done). Limits: partial
+    coincidence returns Undecided; NURBS-NURBS is slow (about 190 ms).
   - 2B sketch solver + 2B2 sketch operations and crossing checks: `mf-sketch` (done). Diagnosis has
     three classes: redundant, conflicting, degenerate (constraint ineffective only at this arrangement).
-  - 2C ordered solid features (body = ordered list, in-work object, schema 3): in progress.
+  - 2C ordered solid features (body = ordered list, in-work object, schema 3): done. combine in
+    mf-feat merges disjoint lumps for Add and errors for Remove/Intersect until booleans are wired in.
+    Clean-up owed: edit.rs, document.rs, container.rs exceed the 400-line guideline.
+  - Sketch node kind, sketch.edit commands, sub-shape reference values with position hints, and
+    Pad / Pocket / Shaft / Groove kinds (headless): in progress.
+  - 2F booleans (mf_ops::boolean): in progress. When accepted, switch mf-feat::combine to them and
+    flip the Pocket/Groove test that expects the "requires boolean operations" error.
   - 2D persistent names: `mf_topo::name` (done). Piece 0 = sole member, groups number from 1;
     `resolve` gives Exact / Moved / Lost. Known limit: a new piece sorting ahead of others shifts later
     numbers undetected, so feature references must also store a position hint and use it when the
