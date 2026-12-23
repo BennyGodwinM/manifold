@@ -109,6 +109,27 @@ volumes, to 1e-8 relative.
   `data-final` image placeholders to resolve after I2b). After both: resolve markers, drop final
   screenshots into `docs/assets/shots/`, enable GitHub Pages, run the stage 1 gate (whole-workspace
   fmt, clippy, tests; real app picture check), tag v0.1.0 only if every Enterprise-bar row holds.
+- 2026-12-23 (session 1, end): stage 1 is built and verified by the lead: `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (821 passed) all clean;
+  the lead ran its own script through `manifold --batch`, opened the saved file in the real window, and
+  checked mass properties against hand calculation. Guide site is live at
+  https://bennygodwinm.github.io/manifold/ (Pages from `main` `/docs`; viewed in a browser). Private
+  vulnerability reporting is enabled on the repository. Nothing has been released or tagged.
+- FIRST JOBS FOR SESSION 2, in order:
+  1. Read the result of the release rehearsal (`gh run list --workflow release.yml`; the run started
+     2026-12-23 by `workflow_dispatch`, which publishes nothing) and of CI on the last commit; fix what failed.
+  2. Audit the one Enterprise-bar row not yet verified, "Reach": every control (action-bar buttons,
+     tree rows, compass, panels, custom-painted widgets) has an AccessKit name and is reachable and
+     operable by keyboard alone; fix gaps, add tests.
+  3. Only if 1 and 2 are clean: set the CHANGELOG heading to `## [0.1.0] - <date>`, commit, push tag
+     `v0.1.0` (the release workflow publishes the zip), check the published release, and record it here.
+     The user has authorised publishing for this repository (see the Publishing row above).
+  4. Then start stage 2 from the plan above (packages 2A, 2B and 2C are independent and can start together).
+- Working method reminders: effective-use (lead plans, briefs, verifies; Sonnet medium-effort workers
+  build; scaffold a new crate's `Cargo.toml` + `lib.rs` yourself before briefing a worker so the
+  `crates/*` glob never sees a half-made crate; workers build with `-p <crate>` and never commit);
+  hand over automatically at about 300K context; verify for real before calling anything done; do not
+  let workers touch the system clipboard or write screenshots containing the user's local paths.
 - Carried to stage 2 (not blockers for stage 1): container children are not first-class dependencies
   (`part.body` keeps a hidden `members` list; redesign with ordered feature semantics for Pad/Pocket);
   identical primitives at different placements do not share meshes (placement is baked into the body);
