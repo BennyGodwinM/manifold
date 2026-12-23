@@ -1,7 +1,6 @@
 //! The 3-D viewport: navigation, picking and the rendered picture. It draws
 //! only when the camera, the scene, the size or a setting has changed.
 
-pub mod demo;
 pub mod gpu;
 pub mod nav;
 pub mod options;
@@ -15,14 +14,18 @@ pub mod view;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
+
 use egui::{Event, PointerButton, Pos2, Rect, Sense, Ui, Vec2};
 use glam::{DVec2, DVec3};
-use mf_render::{Camera, RenderSettings};
+use mf_doc::NodeId;
+use mf_render::{Bounds, Camera, RenderSettings};
 
 use crate::layout::Ctx;
 use crate::strings::tr;
 use gpu::Gpu;
 use nav::{Button, NavSettings, Navigator, PivotRule};
+use source::SceneSource;
 use sync::SceneSync;
 
 pub trait ViewportHost {
@@ -32,13 +35,16 @@ pub trait ViewportHost {
     /// True once the picture shows the current scene and nothing is moving.
     fn ready(&self) -> bool;
 
+    /// A PNG of the last picture, `width` pixels wide.
+    fn capture(&self, width: u32) -> Option<Vec<u8>>;
+
     /// Pictures rendered so far.
     #[cfg(test)]
     fn renders(&self) -> u64;
 }
 
 /// What the picture was made from.
-type FrameKey = (Camera, Option<u64>, Option<u32>, RenderSettings);
+type FrameKey = (Camera, Option<u64>, u64, RenderSettings);
 
 /// The image area snapped to whole pixels, so the texture is not resampled.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,6 +93,8 @@ pub struct View3d {
     frame: Option<FrameKey>,
     /// Pixel and render count of the last hover pick.
     hovered: Option<([u32; 2], u64)>,
+    /// The part under the pointer.
+    under: Option<u32>,
     renders: u64,
     ready: bool,
     /// No transitions and no hover highlight, for screenshots.
@@ -104,6 +112,7 @@ impl View3d {
             chorded: false,
             frame: None,
             hovered: None,
+            under: None,
             renders: 0,
             ready: false,
             still,
@@ -178,7 +187,7 @@ impl View3d {
             PivotRule::Cursor => {
                 let ray = camera.ray_through_pixel(at.local(pos), at.extent());
                 let hit = self.gpu.as_ref().and_then(|g| g.pick(at.pixel(pos)));
-                let source = cx.state.scene.as_ref();
+                let source: &dyn SceneSource = &cx.state.scene;
                 let centre = hit.and_then(|id| {
                     let instance = source.instances().iter().find(|i| i.pick_id == id)?;
                     let shape = source.shapes().iter().find(|s| s.key == instance.shape)?;
@@ -198,7 +207,7 @@ impl View3d {
         let key = (
             *camera,
             self.sync.revision(),
-            self.sync.highlight(),
+            self.sync.highlight_revision(),
             settings.clone(),
         );
         if self.frame.as_ref() == Some(&key) {
@@ -215,7 +224,7 @@ impl View3d {
         );
     }
 
-    /// Pre-highlight the part under the cursor.
+    /// Find the part under the cursor.
     fn hover(&mut self, ui: &Ui, over: bool, at: PixelRect, enabled: bool) {
         let idle = self.nav.mode() == nav::Mode::Idle && !ui.input(|i| i.pointer.any_down());
         let pointer = ui
@@ -236,7 +245,24 @@ impl View3d {
                 None
             }
         };
-        self.sync.set_highlight(target);
+        self.under = target;
+    }
+
+    /// Pre-highlight what the pointer is on, in the view or in the tree.
+    fn highlight(&mut self, cx: &mut Ctx) {
+        let state = &mut *cx.state;
+        state.view_hover = self.under.and_then(|pick| state.scene.node_of(pick));
+        let tree: HashSet<NodeId> = state.tree.hovered.into_iter().collect();
+        let mut picks: HashSet<u32> = state
+            .scene
+            .picks_of(&state.session, &tree)
+            .into_iter()
+            .collect();
+        picks.extend(self.under);
+        let nodes = tree.into_iter().chain(state.view_hover).collect();
+        state.scene.hover(&state.session, nodes);
+        self.sync.update(&state.scene);
+        self.sync.set_highlight(picks);
     }
 
     fn triad(&self, ui: &mut Ui, cx: &mut Ctx, viewport: Rect) {
@@ -287,17 +313,24 @@ impl ViewportHost for View3d {
         }
         let over = response.contains_pointer();
 
-        self.sync.update(cx.state.scene.as_ref());
+        self.sync.update(&cx.state.scene);
         cx.state.view.size = at.extent();
         let now = ui.input(|i| i.time);
         let covered = f64::from(cx.state.view.covered * ui.ctx().pixels_per_point());
+        // Frame the reference planes too.
+        let framed = self
+            .sync
+            .bounds()
+            .into_iter()
+            .chain(cx.state.scene.plane_bounds());
         cx.state
             .view
-            .update(self.sync.bounds(), covered, &params, now);
+            .update(framed.reduce(Bounds::union), covered, &params, now);
         self.navigate(ui, over, at, &navigation, cx);
         let camera = cx.state.view.camera;
         self.draw(&render, &camera);
         self.hover(ui, over, at, hover);
+        self.highlight(cx);
         self.draw(&render, &camera);
 
         if response.clicked_by(PointerButton::Primary)
@@ -340,6 +373,10 @@ impl ViewportHost for View3d {
 
     fn ready(&self) -> bool {
         self.ready
+    }
+
+    fn capture(&self, width: u32) -> Option<Vec<u8>> {
+        self.gpu.as_ref()?.capture(width)
     }
 
     #[cfg(test)]

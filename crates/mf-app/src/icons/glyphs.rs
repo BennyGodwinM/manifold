@@ -66,6 +66,16 @@ pub const NAMES: &[&str] = &[
     "part",
     "body",
     "feature",
+    "block",
+    "cylinder",
+    "cone",
+    "sphere",
+    "torus",
+    "prism",
+    "instance",
+    "assembly",
+    "definitions",
+    "axis-system",
 ];
 
 const DOC: Prim = Line(&[

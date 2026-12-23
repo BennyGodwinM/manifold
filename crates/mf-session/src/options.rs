@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use mf_cmd::settings::SettingDef;
 use mf_cmd::{SettingError, Settings};
+use mf_doc::{AngleUnit, LengthUnit, Units};
 use mf_tess::{LodSet, TessOptions};
 
 /// Configuration of a [`crate::Session`].
@@ -29,6 +30,8 @@ pub struct SessionOptions {
     pub recovery_dir: PathBuf,
     /// Set-aside recovery journals retained per document (at least 1).
     pub kept_recoveries: usize,
+    /// Display units of new documents.
+    pub units: Units,
 }
 
 impl Default for SessionOptions {
@@ -44,6 +47,7 @@ impl Default for SessionOptions {
             mass_accuracy: 1e-9,
             recovery_dir: std::env::temp_dir().join("manifold-recovery"),
             kept_recoveries: mf_doc::DEFAULT_KEPT_RECOVERIES,
+            units: Units::default(),
         }
     }
 }
@@ -168,6 +172,13 @@ impl SessionOptions {
         out.spare_shapes = count("display.spare_shapes").unwrap_or(out.spare_shapes);
         out.max_instances = count("product.max_instances").unwrap_or(out.max_instances);
         out.kept_recoveries = count("files.kept_recoveries").unwrap_or(out.kept_recoveries);
+        let symbol = |id: &str| settings.get_str(id);
+        if let Some(unit) = symbol("units.length").and_then(LengthUnit::from_symbol) {
+            out.units.length = unit;
+        }
+        if let Some(unit) = symbol("units.angle").and_then(AngleUnit::from_symbol) {
+            out.units.angle = unit;
+        }
         if let Some(dir) = settings
             .get_str("files.recovery_dir")
             .filter(|d| !d.is_empty())

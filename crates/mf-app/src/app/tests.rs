@@ -1,6 +1,7 @@
 //! Drives the whole shell headlessly: synthetic input in, widgets found
 //! through the accessibility tree.
 
+mod documents;
 mod viewport;
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureId, accesskit};
@@ -9,6 +10,7 @@ use mf_cmd::SettingValue;
 use super::setup::load_config;
 use super::*;
 use crate::commands;
+use crate::test_dir::TestDir;
 use crate::viewport::View3d;
 use crate::viewport::gpu::{Gpu, TextureHost};
 
@@ -28,7 +30,10 @@ struct Harness {
     app: App,
     ctx: egui::Context,
     nodes: Vec<(String, Pos2)>,
+    /// Text fields only; their names repeat the labels beside them.
+    fields: Vec<(String, Pos2)>,
     time: f64,
+    dir: TestDir,
 }
 
 impl Harness {
@@ -43,6 +48,21 @@ impl Harness {
     }
 
     fn with(gpu: Option<Gpu>) -> Self {
+        let mut harness = Self::in_dir(TestDir::new(), gpu);
+        for step in demo::steps("Demonstration") {
+            harness.app.execute(&step.id, &step.args).unwrap();
+        }
+        harness.settle();
+        harness
+    }
+
+    /// No document open.
+    fn empty() -> Self {
+        Self::in_dir(TestDir::new(), None)
+    }
+
+    /// Settings, journals and macros go under `dir`.
+    fn in_dir(dir: TestDir, gpu: Option<Gpu>) -> Self {
         let (mut config, _) = load_config(None).unwrap();
         config
             .settings
@@ -50,17 +70,57 @@ impl Harness {
             .unwrap();
         let registry = commands::registry(&config.layout).unwrap();
         let viewport = Box::new(View3d::new(gpu, false));
-        let app = App::new(AppState::new(config), registry, viewport, None);
+        let config_dir = Some(dir.path().to_path_buf());
+        let state = AppState::new(config, config_dir.clone());
+        let app = App::new(state, registry, viewport, config_dir);
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut harness = Self {
             app,
             ctx,
             nodes: Vec::new(),
+            fields: Vec::new(),
             time: 0.0,
+            dir,
         };
         harness.settle();
         harness
+    }
+
+    /// Runs a command with arguments given as a JSON object.
+    fn run(&mut self, id: &str, args: serde_json::Value) {
+        let args = serde_json::from_value(args).unwrap();
+        self.app.execute(id, &args).unwrap();
+        self.settle();
+    }
+
+    /// Lets debounces and lightweight loading finish.
+    fn wait(&mut self) {
+        for _ in 0..12 {
+            self.frame(Vec::new());
+        }
+    }
+
+    /// The id of the node with this label in the active tree.
+    fn id_of(&self, label: &str) -> u64 {
+        let root = self.app.state.tree.root().unwrap();
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if node.label == label {
+                return node.id.0;
+            }
+            stack.extend(&node.children);
+        }
+        panic!("no node {label}");
+    }
+
+    /// Replaces the text of the field with this name.
+    fn retype(&mut self, field: &str, text: &str) {
+        let at = self.fields.iter().find(|f| f.0 == field).map(|f| f.1);
+        assert!(at.is_some(), "no field '{field}'");
+        self.click(at.unwrap_or_default());
+        self.key(Key::A, Modifiers::COMMAND);
+        self.text(text);
     }
 
     fn frame(&mut self, events: Vec<Event>) {
@@ -76,6 +136,9 @@ impl Harness {
         output.textures_delta.clear();
         if let Some(update) = output.platform_output.accesskit_update {
             self.nodes = update.nodes.iter().filter_map(|(_, n)| named(n)).collect();
+            let fields = update.nodes.iter().map(|(_, n)| n);
+            let fields = fields.filter(|n| n.role() == accesskit::Role::TextInput);
+            self.fields = fields.filter_map(named).collect();
         }
     }
 
@@ -103,6 +166,8 @@ impl Harness {
     }
 
     fn double_click(&mut self, at: Pos2) {
+        // Not to be taken as the third click after an earlier one.
+        self.time += 1.0;
         let button = |pressed| Event::PointerButton {
             pos: at,
             button: PointerButton::Primary,
@@ -161,42 +226,55 @@ fn f3_hides_and_shows_the_tree() {
 #[test]
 fn clicking_the_tree_selects_and_escape_clears() {
     let mut h = Harness::new();
-    h.click_on("Pocket.1");
-    assert_eq!(h.app.state.tree.selection(), [9]);
+    h.click_on("Cone.1");
+    let cone = h.id_of("Cone.1");
+    assert_eq!(h.app.state.selection(), [mf_doc::NodeId(cone)]);
     assert!(h.find("1 selected").is_some());
     h.key(Key::Escape, Modifiers::NONE);
-    assert!(h.app.state.tree.selection().is_empty());
+    assert!(h.app.state.selection().is_empty());
 }
 
 #[test]
-fn double_click_renames_a_node() {
+fn f2_renames_the_selected_node() {
     let mut h = Harness::new();
-    let at = h.find("Hole.1").unwrap();
-    h.double_click(at);
+    h.click_on("Sphere.1");
+    h.key(Key::F2, Modifiers::NONE);
     h.key(Key::A, Modifiers::COMMAND);
-    h.text("Bore.1");
+    h.text("Ball");
     h.key(Key::Enter, Modifiers::NONE);
-    assert_eq!(h.app.state.tree.node(10).unwrap().label, "Bore.1");
+    h.id_of("Ball");
 }
 
 #[test]
-fn action_bar_button_opens_the_pad_panel_and_ok_applies_it() {
+fn an_action_bar_button_opens_its_panel_and_ok_keeps_the_feature() {
     let mut h = Harness::new();
-    h.click_on("Pad");
+    h.click_on("Block");
     assert!(h.app.state.panel.is_some());
     h.click_on("OK");
     assert!(h.app.state.panel.is_none());
-    assert!(h.app.state.prompt.starts_with("Pad of length 20"));
+    h.id_of("Block.2");
 }
 
 #[test]
-fn section_tabs_and_collapse_work() {
+fn section_tabs_collapse_and_planned_commands() {
     let mut h = Harness::new();
-    h.click_on("Refine");
-    assert!(h.find("Chamfer").is_some());
-    assert!(h.find("Pocket").is_none());
+    assert!(h.find("Refine").is_none() && h.find("Pad").is_none());
+    h.click_on("Review");
+    assert!(h.find("Mass Properties").is_some());
+    assert!(h.find("Torus").is_none());
     h.click_on("Collapse the action bar");
-    assert!(h.find("Chamfer").is_none());
+    assert!(h.find("Mass Properties").is_none());
+    h.app
+        .state
+        .config
+        .settings
+        .set("ui.show_planned_commands", SettingValue::Bool(true))
+        .unwrap();
+    h.settle();
+    h.click_on("Refine");
+    assert!(h.find("Edge Fillet").is_some());
+    h.click_on("Edge Fillet");
+    assert!(h.app.state.panel.is_none() && h.app.state.notices.is_empty());
 }
 
 #[test]
@@ -223,11 +301,10 @@ fn preferences_pages_render_and_bindings_can_be_captured() {
     ] {
         h.click_on(page);
     }
-    // The first row is the first registered command, "Open".
     h.click_on("Ctrl+O");
     assert!(h.app.prefs.capturing());
     h.key(Key::J, Modifiers::ALT);
-    assert_eq!(h.app.state.config.keys.command("Alt+J"), Some("file.open"));
+    assert_eq!(h.app.state.config.keys.command("Alt+J"), Some("doc.open"));
 }
 
 #[test]
@@ -240,23 +317,28 @@ fn compass_menu_switches_workbench() {
 }
 
 #[test]
-fn plus_adds_a_document_tab() {
+fn every_document_has_a_tab_and_the_title_marks_changes() {
     let mut h = Harness::new();
+    assert!(h.find("Manifold | Demonstration *").is_some());
     h.key(Key::N, Modifiers::COMMAND);
-    assert_eq!(h.app.state.documents, ["Part1", "Part2"]);
-    assert!(h.find("Manifold | Part2").is_some());
+    assert!(h.find("Manifold | Part1").is_some());
+    assert_eq!(h.app.state.session.documents().count(), 2);
+    h.click_on("Demonstration *");
+    assert!(h.find("Manifold | Demonstration *").is_some());
 }
 
 #[test]
-fn macro_recording_captures_commands() {
-    let mut h = Harness::new();
-    h.app.execute("tools.record_macro", &Args::new());
-    h.key(Key::F3, Modifiers::NONE);
+fn a_damaged_file_is_explained_and_changes_nothing() {
+    let mut h = Harness::empty();
+    let file = h.dir.path().join("broken.mfd");
+    std::fs::write(&file, b"not a document").unwrap();
+    let path = file.display().to_string();
+    let args = Args::from([("path".to_owned(), path.clone().into())]);
+    let error = h.app.execute("doc.open", &args).unwrap_err();
     assert!(
-        h.app
-            .registry
-            .recorder()
-            .script()
-            .contains("view.toggle_tree")
+        error.contains("Could not open") && error.contains(&path),
+        "{error}"
     );
+    assert_eq!(h.app.state.session.documents().count(), 0);
+    assert_eq!(h.app.state.notices.len(), 1);
 }

@@ -1,27 +1,39 @@
 //! The specification tree, drawn over the viewport without a panel behind it.
+//! Only the rows in view are laid out, so large products stay quick.
 
 use egui::{Align2, Id, Key, Pos2, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui, UiBuilder, Vec2};
 use mf_cmd::Args;
-use serde_json::Value;
+use mf_doc::NodeId;
+use mf_session::TreeState;
+use serde_json::{Value, json};
 
 use super::Ctx;
+use crate::doc::tree::{Row, TreeView, failed};
 use crate::icons;
-use crate::tree_model::TreeNode;
+use crate::strings::tr;
+use crate::theme::Look;
 
+/// What the pointer did to the rows.
 #[derive(Default)]
-pub struct TreeState {
-    /// Node being renamed and the text so far.
-    renaming: Option<(u64, String)>,
-    focus_requested: bool,
+struct Events {
+    commands: Vec<(&'static str, Args)>,
+    toggle: Option<NodeId>,
+    rename: Option<NodeId>,
+    hovered: Option<NodeId>,
+    /// Text of the rename field, and whether editing ended.
+    typed: Option<(String, bool)>,
 }
 
-pub fn show(
-    ui: &mut Ui,
-    cx: &mut Ctx,
-    state: &mut TreeState,
-    viewport: Rect,
-    action_bar: Option<Rect>,
-) {
+fn node_args(node: NodeId) -> Args {
+    Args::from([("node".to_owned(), Value::from(node.0))])
+}
+
+fn select_args(nodes: &[NodeId]) -> Args {
+    let ids: Vec<u64> = nodes.iter().map(|n| n.0).collect();
+    Args::from([("nodes".to_owned(), json!(ids))])
+}
+
+pub fn show(ui: &mut Ui, cx: &mut Ctx, viewport: Rect, action_bar: Option<Rect>) {
     let look = *cx.look;
     let mut area = viewport.shrink(look.s.margin);
     area.set_width(area.width().min(look.s.tree_width));
@@ -30,65 +42,113 @@ pub fn show(
     {
         area.max.y = area.max.y.min(bar.top() - look.s.margin);
     }
+    let selection = cx.state.selection();
+    let reveal = cx.state.tree.reveal.take();
+    if let Some(node) = reveal {
+        cx.state.tree.open_to(node);
+    }
+    let mut events = Events::default();
+    // The rows borrow the tree while the rest of the state is in use.
+    let tree = std::mem::take(&mut cx.state.tree);
+    let rows = tree.rows();
     let builder = UiBuilder::new().max_rect(area).id_salt("spec_tree");
     ui.scope_builder(builder, |ui| {
-        ScrollArea::both()
-            .id_salt("spec_tree_scroll")
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                for root in cx.state.tree.roots() {
-                    node(ui, cx, state, root, 0);
-                }
-            });
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut scroll = ScrollArea::both().id_salt("spec_tree_scroll");
+        let at = reveal.and_then(|n| rows.iter().position(|r| r.node.id == n));
+        if let Some(at) = at {
+            let top = at as f32 * look.s.tree_row - area.height() / 2.0;
+            scroll = scroll.vertical_scroll_offset(top.max(0.0));
+        }
+        scroll.show_rows(ui, look.s.tree_row, rows.len(), |ui, range| {
+            for row in rows.get(range).unwrap_or_default() {
+                draw_row(ui, cx, &tree, row, &selection, &mut events);
+            }
+        });
     });
+    drop(rows);
+    cx.state.tree = tree;
+    apply(cx, events);
 }
 
-fn node(ui: &mut Ui, cx: &mut Ctx, state: &mut TreeState, id: u64, depth: u8) {
-    let Some(data) = cx.state.tree.node(id).cloned() else {
-        return;
-    };
-    let expanded = cx.state.tree.is_expanded(id);
-    let joint = row(ui, cx, state, &data, depth);
-    if !expanded {
-        return;
+fn apply(cx: &mut Ctx, events: Events) {
+    if let Some(node) = events.toggle {
+        cx.state.tree.toggle(node);
     }
-    let look = *cx.look;
-    let line = Stroke::new(look.s.line, look.c.text_dim.gamma_multiply(0.5));
-    let mut last = joint.y;
-    for &child in &data.children {
-        let y = ui.cursor().top() + look.s.tree_row / 2.0;
-        let end = Pos2::new(joint.x + look.s.tree_indent / 2.0, y);
-        ui.painter()
-            .line_segment([Pos2::new(joint.x, y), end], line);
-        last = y;
-        // Depth is limited so that a cyclic model cannot overflow the stack.
-        if depth < u8::MAX {
-            node(ui, cx, state, child, depth + 1);
+    if let Some((text, done)) = events.typed
+        && let Some((node, held)) = &mut cx.state.tree.renaming
+    {
+        let node = *node;
+        *held = text.clone();
+        cx.state.tree.rename_focused = true;
+        if done {
+            cx.state.tree.renaming = None;
+            let old = cx.state.tree.node(node).map(|n| n.label.clone());
+            let text = text.trim();
+            if !text.is_empty() && old.is_some_and(|o| o != text) {
+                let mut args = node_args(node);
+                args.insert("name".to_owned(), Value::from(text));
+                cx.queue.push(("feature.rename".to_owned(), args));
+            }
         }
     }
-    if !data.children.is_empty() {
-        let top = Pos2::new(joint.x, joint.y + look.s.tree_row / 2.0);
-        ui.painter()
-            .line_segment([top, Pos2::new(joint.x, last)], line);
+    if let Some(node) = events.rename {
+        cx.state.tree.begin_rename(node);
+    }
+    cx.state.tree.hovered = events.hovered;
+    for (id, args) in events.commands {
+        cx.queue.push((id.to_owned(), args));
     }
 }
 
-/// Draw one row; returns the point the children's connector hangs from.
-fn row(ui: &mut Ui, cx: &mut Ctx, state: &mut TreeState, data: &TreeNode, depth: u8) -> Pos2 {
+/// Vertical and horizontal strokes joining a row to its ancestors.
+fn connectors(ui: &Ui, look: &Look, row: &Row, rect: Rect) {
+    let line = Stroke::new(look.s.line, look.c.text_dim.gamma_multiply(0.5));
+    let y = rect.center().y;
+    for (level, &continues) in row.lines.iter().enumerate() {
+        let x = rect.left() + level as f32 * look.s.tree_indent + look.s.tree_row / 2.0;
+        let own = level + 1 == row.depth;
+        let bottom = if continues { rect.bottom() } else { y };
+        if continues || own {
+            ui.painter()
+                .line_segment([Pos2::new(x, rect.top()), Pos2::new(x, bottom)], line);
+        }
+        if own {
+            let end = Pos2::new(x + look.s.tree_indent / 2.0, y);
+            ui.painter().line_segment([Pos2::new(x, y), end], line);
+        }
+    }
+}
+
+fn draw_row(
+    ui: &mut Ui,
+    cx: &mut Ctx,
+    tree: &TreeView,
+    row: &Row,
+    selection: &[NodeId],
+    events: &mut Events,
+) {
     let look = *cx.look;
     let s = look.s;
-    let ink = if data.visible {
+    let data = row.node;
+    let suppressed = data.state == TreeState::Suppressed;
+    let dim = look.c.text_dim.gamma_multiply(0.7);
+    let ink = if data.visible && !suppressed {
         look.c.text
     } else {
-        look.c.text_dim.gamma_multiply(0.7)
+        dim
     };
     let galley = ui
         .painter()
         .layout_no_wrap(data.label.clone(), look.font(s.text), ink);
-    let indent = f32::from(depth) * s.tree_indent;
-    let renaming = state.renaming.as_ref().is_some_and(|r| r.0 == data.id);
+    let indent = row.depth as f32 * s.tree_indent;
+    let renaming = tree
+        .renaming
+        .as_ref()
+        .filter(|r| r.0 == data.id)
+        .map(|r| r.1.clone());
     let fixed = indent + 2.0 * s.tree_row + 2.0 * s.gap;
-    let text_width = if renaming {
+    let text_width = if renaming.is_some() {
         (s.tree_width - fixed - s.tree_row).max(s.tree_row)
     } else {
         galley.size().x
@@ -106,11 +166,15 @@ fn row(ui: &mut Ui, cx: &mut Ctx, state: &mut TreeState, data: &TreeNode, depth:
         Pos2::new(icon.left() - s.gap / 2.0, rect.top()),
         Pos2::new(text_left + text_width + s.gap, rect.bottom()),
     );
+    connectors(ui, &look, row, rect);
 
     if !data.children.is_empty() {
-        let response = ui.interact(toggle, Id::unique(("tree_toggle", data.id)), Sense::click());
-        let expanded = cx.state.tree.is_expanded(data.id);
-        let name = if expanded {
+        let response = ui.interact(
+            toggle,
+            Id::unique(("tree_toggle", data.id.0)),
+            Sense::click(),
+        );
+        let name = if row.open {
             "chevron_down"
         } else {
             "chevron_right"
@@ -129,83 +193,148 @@ fn row(ui: &mut Ui, cx: &mut Ctx, state: &mut TreeState, data: &TreeNode, depth:
             s.icon_stroke,
         );
         if response.clicked() {
-            cx.state.tree.set_expanded(data.id, !expanded);
+            events.toggle = Some(data.id);
         }
     }
 
-    let response = ui.interact(label, Id::unique(("tree_row", data.id)), Sense::click());
-    if cx.state.tree.is_selected(data.id) {
+    let response = ui.interact(label, Id::unique(("tree_row", data.id.0)), Sense::click());
+    let selected = selection.contains(&data.id);
+    if selected {
         ui.painter()
             .rect_filled(label, look.radius(), look.c.selection);
-    } else if response.hovered() {
+    } else if response.hovered() || cx.state.view_hover == Some(data.id) {
         ui.painter().rect_filled(label, look.radius(), look.c.hover);
     }
-    let line = if data.visible {
+    if response.hovered() {
+        events.hovered = Some(data.id);
+    }
+    let line = if data.visible && !suppressed {
         look.c.icon
     } else {
-        look.c.text_dim.gamma_multiply(0.7)
+        dim
     };
     icons::draw(
         ui.painter(),
         icon,
-        data.icon,
+        &data.icon,
         line,
         look.c.accent,
         s.icon_stroke,
     );
-    if data.error {
+    if failed(data) {
         let at = icon.right_bottom();
-        ui.painter().circle_filled(at, s.gap * 0.7, look.c.error);
+        ui.painter().circle_filled(at, s.gap * 0.8, look.c.error);
         ui.painter().text(
             at,
             Align2::CENTER_CENTER,
             "!",
-            look.font(s.gap * 1.6),
+            look.font(s.gap * 1.7),
             look.c.background,
         );
     }
 
-    if renaming {
+    if let Some(mut text) = renaming {
         let field = Rect::from_min_size(
             Pos2::new(text_left, rect.top()),
             Vec2::new(text_width, s.tree_row),
         );
-        rename(ui, cx, state, field);
+        let edit = ui.put(field, TextEdit::singleline(&mut text));
+        if !tree.rename_focused {
+            edit.request_focus();
+            events.typed = Some((text, false));
+        } else {
+            let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+            if cancelled {
+                text = data.label.clone();
+            }
+            events.typed = Some((text, edit.lost_focus()));
+        }
     } else {
         let at = Pos2::new(text_left, y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, ink);
-        if response.double_clicked() {
-            state.renaming = Some((data.id, data.label.clone()));
-            state.focus_requested = false;
-        } else if response.clicked() {
-            let additive = ui.input(|i| i.modifiers.command || i.modifiers.shift);
-            cx.state.tree.select(data.id, additive);
-        }
+        pointer(ui, cx, row, &response, selection, events);
     }
     let name = data.label.clone();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TreeItem, true, name.clone()));
-    Pos2::new(toggle.center().x, y)
+    if let Some(message) = &data.message {
+        response.on_hover_text(message);
+    }
 }
 
-fn rename(ui: &mut Ui, cx: &mut Ctx, state: &mut TreeState, field: Rect) {
-    let Some((id, text)) = &mut state.renaming else {
-        return;
-    };
-    let id = *id;
-    let response = ui.put(field, TextEdit::singleline(text));
-    if !state.focus_requested {
-        response.request_focus();
-        state.focus_requested = true;
-        return;
-    }
-    if response.lost_focus() {
-        if !ui.input(|i| i.key_pressed(Key::Escape)) && !text.trim().is_empty() {
-            let args = Args::from([
-                ("id".to_owned(), Value::from(id)),
-                ("name".to_owned(), Value::from(text.clone())),
-            ]);
-            cx.queue.push(("tree.rename".to_owned(), args));
+fn pointer(
+    ui: &Ui,
+    cx: &Ctx,
+    row: &Row,
+    response: &egui::Response,
+    selection: &[NodeId],
+    events: &mut Events,
+) {
+    let data = row.node;
+    let editable = cx
+        .state
+        .session
+        .features()
+        .schema(&data.kind)
+        .is_some_and(|schema| !schema.params.is_empty());
+    if response.double_clicked() {
+        if editable {
+            events.commands.push(("feature.edit", node_args(data.id)));
+        } else {
+            events.rename = Some(data.id);
         }
-        state.renaming = None;
+    } else if response.clicked() {
+        let additive = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+        let mut nodes = if additive {
+            selection.to_vec()
+        } else {
+            Vec::new()
+        };
+        match nodes.iter().position(|&n| n == data.id) {
+            Some(at) => drop(nodes.remove(at)),
+            None => nodes.push(data.id),
+        }
+        events.commands.push(("select.set", select_args(&nodes)));
+    } else if response.secondary_clicked() && !selection.contains(&data.id) {
+        events
+            .commands
+            .push(("select.set", select_args(&[data.id])));
     }
+    let root = row.depth == 0;
+    response.context_menu(|ui| {
+        let mut entry = |ui: &mut Ui, key: &str, command: &'static str, args: Args| {
+            if ui.button(tr(key)).clicked() {
+                events.commands.push((command, args));
+                ui.close();
+            }
+        };
+        if editable {
+            entry(ui, "ui.menu.edit", "feature.edit", node_args(data.id));
+        }
+        if ui.button(tr("ui.menu.rename")).clicked() {
+            events.rename = Some(data.id);
+            ui.close();
+        }
+        let visibility = if data.visible {
+            "ui.menu.hide"
+        } else {
+            "ui.menu.show"
+        };
+        let mut args = node_args(data.id);
+        args.insert("visible".to_owned(), Value::from(!data.visible));
+        entry(ui, visibility, "node.set_visible", args);
+        if !root {
+            let suppressed = data.state == TreeState::Suppressed;
+            let mut args = node_args(data.id);
+            args.insert("suppressed".to_owned(), Value::from(!suppressed));
+            let key = if suppressed {
+                "ui.menu.activate"
+            } else {
+                "ui.menu.suppress"
+            };
+            entry(ui, key, "feature.suppress", args);
+            entry(ui, "ui.menu.delete", "feature.delete", Args::new());
+        }
+        let key = "ui.menu.properties";
+        entry(ui, key, "measure.mass_properties", node_args(data.id));
+    });
 }

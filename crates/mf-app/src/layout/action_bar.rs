@@ -4,9 +4,10 @@ use egui::text::LayoutJob;
 use egui::{
     Align, Align2, Area, Id, Order, Pos2, Rect, Role, Sense, TextFormat, Ui, Vec2, WidgetInfo,
 };
-use mf_cmd::{SettingValue, Workbench};
+use mf_cmd::{Section, SettingValue, Workbench};
 
-use super::Ctx;
+use super::{Ctx, available};
+use crate::commands::parts::PLANNED;
 use crate::icons;
 use crate::strings::tr;
 
@@ -15,12 +16,20 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
     if !cx.state.flag("action_bar.visible") {
         return None;
     }
-    let bench = cx
+    let mut bench = cx
         .state
         .config
         .layout
         .workbench(&cx.state.workbench)?
         .clone();
+    let planned = cx
+        .state
+        .config
+        .settings
+        .get_bool("ui.show_planned_commands");
+    if planned.unwrap_or(false) {
+        add_planned(&mut bench);
+    }
     let look = *cx.look;
     let area = Area::new(Id::unique("action_bar"))
         .order(Order::Middle)
@@ -33,6 +42,22 @@ pub fn show(ctx: &egui::Context, cx: &mut Ctx, viewport: Rect) -> Option<Rect> {
             });
         });
     Some(area.response.rect)
+}
+
+/// Puts the commands that do not exist yet after the working ones.
+fn add_planned(bench: &mut Workbench) {
+    for &(workbench, section, label, (id, ..)) in PLANNED {
+        if workbench != bench.id {
+            continue;
+        }
+        match bench.sections.iter_mut().find(|s| s.id == section) {
+            Some(found) => found.commands.push(id.to_owned()),
+            None => {
+                crate::strings::register(&format!("section.{workbench}.{section}"), label);
+                bench.sections.push(Section::new(section, label, &[id]));
+            }
+        }
+    }
 }
 
 fn body(ui: &mut Ui, cx: &mut Ctx, bench: &Workbench, available: f32) {
@@ -105,7 +130,7 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     };
     let look = *cx.look;
     let s = look.s;
-    let enabled = cx.registry.enabled(command, cx.state);
+    let enabled = cx.registry.enabled(command, cx.state) && available(cx.state, command);
     let ink = if enabled {
         look.c.text
     } else {
@@ -127,7 +152,7 @@ fn button(ui: &mut Ui, cx: &mut Ctx, command: &str) {
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(s.action_width, height), sense);
     let active = command == format!("workbench.{}", cx.state.workbench)
-        || (command == "tools.record_macro" && cx.state.recording);
+        || (command == "tools.record_macro" && cx.state.recording.is_some());
     if active {
         ui.painter()
             .rect_filled(rect, look.radius(), look.c.selection);

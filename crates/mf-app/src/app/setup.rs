@@ -6,14 +6,15 @@ use std::sync::Arc;
 use mf_cmd::UserConfig;
 use mf_diag::i18n;
 
-use super::{App, AppError};
+use super::{App, AppError, startup};
 use crate::cli::Options;
 use crate::diag::{self, CrashSlot};
+use crate::doc::recent;
+use crate::layout::dialogs::Recoverable;
 use crate::shot::{Outcome, Shot};
 use crate::state::AppState;
 use crate::strings::tr_args;
 use crate::viewport::View3d;
-use crate::viewport::demo::DemoScene;
 use crate::viewport::gpu::Gpu;
 use crate::viewport::view::Request;
 use crate::{branding, commands, defaults, platform};
@@ -74,6 +75,42 @@ fn load_language(dir: &Path, config: &UserConfig) {
     }
 }
 
+/// The window's state, with what an earlier run left behind.
+fn state(options: &Options, config: UserConfig, dir: Option<&Path>) -> AppState {
+    let mut state = AppState::new(config, dir.map(Path::to_path_buf));
+    state.theme_override = options.theme.clone();
+    state.crash = dir.and_then(diag::new_crash);
+    apply_plane_style(&mut state);
+    // A picture run takes what the command line says and asks nothing.
+    if options.shot.is_none() {
+        let files = recent::list(&state.config.settings);
+        state.recovery = Recoverable::find(&state.session, &files);
+    }
+    if let Some(view) = options.view {
+        state.view.request(Request::Standard(view));
+    }
+    state
+}
+
+/// Plane colours and size from the settings; the appearance refreshes them.
+pub fn apply_plane_style(state: &mut AppState) {
+    let settings = &state.config.settings;
+    let theme = state.theme().to_owned();
+    let color = |key: &str| {
+        let rgba = settings.get_color(&defaults::color_id(&theme, key));
+        rgba.unwrap_or_default().map(|v| f32::from(v) / 255.0)
+    };
+    let number = |key: &str| settings.get_float(key).unwrap_or_default();
+    state.scene.style = crate::doc::planes::PlaneStyle {
+        fill: color("plane"),
+        line: color("plane_edge"),
+        selected: color("select3d"),
+        hovered: color("hover3d"),
+        min_size: number("view.plane_min_size"),
+        margin: number("view.plane_margin"),
+    };
+}
+
 pub fn run(options: Options) -> Result<(), AppError> {
     let dir = options.config.clone().or_else(platform::config_dir);
     let (config, notice) = load_config(dir.as_deref())?;
@@ -84,26 +121,20 @@ pub fn run(options: Options) -> Result<(), AppError> {
     if let Some(dir) = dir.as_deref() {
         diag::install_crash_hook(dir, &config.settings, crash_slot.clone());
     }
-    // The document session will add the flush of its journal here.
-    crash_slot.set(|| log::logger().flush());
 
     let registry =
         commands::registry(&config.layout).map_err(|e| AppError::Setup(e.to_string()))?;
-    let mut state = AppState::new(config);
-    state.theme_override = options.theme.clone();
-    state.open_file = options.open.clone();
-    state.crash = dir.as_deref().and_then(diag::new_crash);
-    if let Some(count) = options.demo_stress {
-        let scene = DemoScene::new(&state.config.settings, Some(count))
-            .map_err(|e| AppError::Setup(e.to_string()))?;
-        state.scene = Box::new(scene);
-    }
-    if let Some(view) = options.view {
-        state.view.request(Request::Standard(view));
-    }
+    let shapes = config.settings.get_int("debug.stress_shapes");
+    let steps = startup::steps(&options, shapes.unwrap_or(100)).map_err(AppError::Setup)?;
+    let mut state = state(&options, config, dir.as_deref());
     if let Some(notice) = notice {
         state.prompt = notice;
     }
+    let journals = state.journals.clone();
+    crash_slot.set(move || {
+        journals.flush();
+        log::logger().flush();
+    });
 
     let size = options.size.map(|(w, h)| egui::vec2(w, h));
     let mut window = egui::ViewportBuilder::default()
@@ -131,6 +162,8 @@ pub fn run(options: Options) -> Result<(), AppError> {
         .map(|path| Shot::new(path, Arc::clone(&outcome)));
     let shooting = shot.is_some();
     let mut view = View3d::new(None, shooting);
+    let failure = Arc::new(std::sync::Mutex::new(None));
+    let reported = Arc::clone(&failure);
     eframe::run_native(
         branding::PRODUCT,
         eframe::NativeOptions {
@@ -144,18 +177,41 @@ pub fn run(options: Options) -> Result<(), AppError> {
             }
             let mut app = App::new(state, registry, Box::new(view), dir);
             app.log_viewer.log = log;
-            app.startup = options.run;
+            app.startup = steps;
             app.shot = shot;
             app.size = size;
-            Ok(Box::new(app))
+            Ok(Box::new(Reporting { app, reported }))
         }),
     )?;
     log::logger().flush();
     if shooting {
         let result = outcome.lock().ok().and_then(|mut o| o.take());
-        return result
-            .unwrap_or_else(|| Err("the window closed before the picture".to_owned()))
-            .map_err(AppError::Shot);
+        let result =
+            result.unwrap_or_else(|| Err("the window closed before the picture".to_owned()));
+        result.map_err(AppError::Shot)?;
+        // A picture of a run that failed is still saved, but the run failed.
+        if let Some(error) = failure.lock().ok().and_then(|mut f| f.take()) {
+            return Err(AppError::Setup(error));
+        }
     }
     Ok(())
+}
+
+/// Hands the start-up failure back once the window closes.
+struct Reporting {
+    app: App,
+    reported: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl eframe::App for Reporting {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        eframe::App::clear_color(&self.app, visuals)
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        eframe::App::ui(&mut self.app, ui, frame);
+        if let Ok(mut slot) = self.reported.lock() {
+            slot.clone_from(&self.app.failure);
+        }
+    }
 }

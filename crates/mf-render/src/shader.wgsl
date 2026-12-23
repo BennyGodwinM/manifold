@@ -152,3 +152,29 @@ fn vs_background(@builtin(vertex_index) index: u32) -> BackgroundOut {
 fn fs_background(in: BackgroundOut) -> @location(0) vec4<f32> {
     return mix(u.background_bottom, u.background_top, in.height);
 }
+
+struct QuadOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) @interpolate(flat) pick_id: u32,
+};
+
+// Quad vertices are camera-relative and carry linear colours.
+@vertex
+fn vs_quad(@location(0) position: vec3<f32>, @location(1) color: vec4<f32>, @location(2) id: u32) -> QuadOut {
+    var out: QuadOut;
+    out.clip = u.view_proj * vec4<f32>(position, 1.0);
+    out.color = color;
+    out.pick_id = id;
+    return out;
+}
+
+@fragment
+fn fs_quad(in: QuadOut) -> @location(0) vec4<f32> {
+    return in.color;
+}
+
+@fragment
+fn fs_quad_pick(in: QuadOut) -> @location(0) u32 {
+    return in.pick_id;
+}

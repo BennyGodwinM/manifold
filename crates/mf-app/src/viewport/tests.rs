@@ -1,18 +1,18 @@
-use std::collections::BTreeSet;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use egui::{Modifiers, Pos2, Rect};
 use glam::{DVec2, DVec3};
 use mf_render::{Camera, Projection, StandardView};
 
 use super::PixelRect;
-use super::demo::DemoScene;
 use super::nav::{Button, Mode, Motion, NavSettings, Navigator, Preset, apply, wheel};
+use super::options;
 use super::select::{Picker, click, toggling};
-use super::source::{SceneSource, apply_pick};
+use super::source::{SceneInstance, SceneShape, SceneSource};
 use super::sync::SceneSync;
 use super::triad;
 use super::view::{Request, ViewParams, ViewState};
-use super::{options, select};
 use crate::defaults;
 
 const VIEW: DVec2 = DVec2::new(800.0, 600.0);
@@ -187,38 +187,13 @@ impl Picker for Fake {
 }
 
 #[test]
-fn clicks_select_toggle_and_clear() {
-    let mut scene = DemoScene::new(&defaults::settings().unwrap(), None).unwrap();
-    let mut press = |hit: Option<u32>, toggle: bool| {
-        let (command, args) = click(&Fake(hit), [1, 2], toggle);
-        assert_eq!(command, "edit.select");
-        let id = args["id"].as_u64().unwrap() as u32;
-        let adds = args["toggle"].as_bool().unwrap();
-        scene.report_pick((id != 0).then_some(id), adds);
-        let chosen: Vec<u32> = scene
-            .instances()
-            .iter()
-            .filter(|i| i.selected)
-            .map(|i| i.pick_id)
-            .collect();
-        assert_eq!(scene.selected_count(), chosen.len());
-        chosen
-    };
-    assert_eq!(press(Some(2), false), [2]);
-    assert_eq!(press(Some(4), true), [2, 4]);
-    assert_eq!(press(Some(2), true), [4]);
-    assert_eq!(press(None, true), [4], "ctrl on empty space keeps");
-    assert_eq!(press(Some(1), false), [1]);
-    assert_eq!(press(None, false), Vec::<u32>::new());
-}
-
-#[test]
-fn selection_rule_reports_changes() {
-    let mut set = BTreeSet::new();
-    assert!(!apply_pick(&mut set, None, false));
-    assert!(apply_pick(&mut set, Some(3), false));
-    assert!(!apply_pick(&mut set, Some(3), false));
-    assert!(select::toggling(Some("ctrl"), Modifiers::CTRL));
+fn a_click_becomes_a_select_command() {
+    let (command, args) = click(&Fake(Some(4)), [1, 2], true);
+    assert_eq!(command, "edit.select");
+    assert_eq!((&args["id"], &args["toggle"]), (&4.into(), &true.into()));
+    let (_, args) = click(&Fake(None), [1, 2], false);
+    assert_eq!(args["id"], 0);
+    assert!(toggling(Some("ctrl"), Modifiers::CTRL));
     assert!(toggling(Some("shift"), Modifiers::SHIFT));
     assert!(!toggling(Some("alt"), Modifiers::CTRL));
 }
@@ -237,25 +212,76 @@ fn image_rect_is_on_whole_pixels() {
     }
 }
 
+/// Instances of one triangle.
+struct Fixed {
+    revision: u64,
+    shapes: Vec<SceneShape>,
+    instances: Vec<SceneInstance>,
+}
+
+impl Fixed {
+    fn new(revision: u64, count: u32) -> Self {
+        let mesh = mf_render::MeshData {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            indices: vec![0, 1, 2],
+            edge_lines: Vec::new(),
+        };
+        let shape = SceneShape {
+            key: 1,
+            lods: Arc::new(vec![mesh]),
+            bounds: mf_render::Bounds::new(DVec3::ZERO, DVec3::ONE),
+        };
+        let instances = (1..=count)
+            .map(|pick_id| SceneInstance {
+                shape: 1,
+                transform: glam::DMat4::IDENTITY,
+                color: [0.5; 4],
+                pick_id,
+                visible: true,
+                selected: false,
+            })
+            .collect();
+        Self {
+            revision,
+            shapes: vec![shape],
+            instances,
+        }
+    }
+}
+
+impl SceneSource for Fixed {
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+    fn shapes(&self) -> &[SceneShape] {
+        &self.shapes
+    }
+    fn instances(&self) -> &[SceneInstance] {
+        &self.instances
+    }
+    fn quads(&self) -> &[mf_render::Quad] {
+        &[]
+    }
+}
+
 #[test]
 fn scene_sync_follows_the_source() {
-    let settings = defaults::settings().unwrap();
-    let mut source = DemoScene::new(&settings, Some(20)).unwrap();
+    let mut source = Fixed::new(1, 20);
     let mut sync = SceneSync::default();
     assert!(sync.update(&source));
     assert!(!sync.update(&source));
     assert_eq!(sync.scene.instance_count(), 20);
-    source.report_pick(Some(7), false);
+    source.instances[6].selected = true;
+    source.instances.remove(0);
+    source.revision = 2;
     assert!(sync.update(&source));
-    assert_eq!(sync.scene.instance_count(), 20);
-    assert!(sync.set_highlight(Some(3)));
-    assert!(!sync.set_highlight(Some(3)));
-    assert!(sync.set_highlight(None));
-    let small = DemoScene::new(&settings, None).unwrap();
-    // A different source with a revision not seen yet replaces everything.
-    source = small;
-    source.report_pick(Some(1), false);
-    source.report_pick(Some(2), false);
+    assert_eq!(sync.scene.instance_count(), 19);
+    assert!(sync.set_highlight(HashSet::from([3, 4])));
+    assert!(!sync.set_highlight(HashSet::from([4, 3])));
+    assert!(sync.set_highlight(HashSet::new()));
+    // New geometry under the same key replaces the shape and its placements.
+    source = Fixed::new(3, 6);
     assert!(sync.update(&source));
     assert_eq!(sync.scene.instance_count(), 6);
 }

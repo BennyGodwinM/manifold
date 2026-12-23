@@ -105,6 +105,17 @@ fn set_param(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     )
 }
 
+fn set_params(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("feature.set_params", a, &["node", "params"])?;
+    let params = a.object("params")?;
+    s.set_parameters(a.need_node("node")?, a.required("params", params)?)
+}
+
+fn delete_many(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
+    let a = Reader::new("feature.delete_many", a, &["nodes"])?;
+    s.delete_many(&a.nodes("nodes")?)
+}
+
 fn rename(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     let a = Reader::new("feature.rename", a, &["node", "name"])?;
     s.rename(a.need_node("node")?, a.need_text("name")?)
@@ -242,6 +253,20 @@ pub fn command_table() -> Vec<SessionCommand> {
             "Change a value",
             "edit",
             set_param,
+        ),
+        c(
+            "feature.set_params",
+            "Edit Parameters",
+            "Change several values at once",
+            "edit",
+            set_params,
+        ),
+        c(
+            "feature.delete_many",
+            "Delete Together",
+            "Delete nodes that use each other",
+            "delete",
+            delete_many,
         ),
         c(
             "feature.rename",

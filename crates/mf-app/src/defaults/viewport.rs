@@ -1,5 +1,4 @@
-//! Factory defaults of the 3-D viewport, navigation, diagnostics, dialogs and
-//! the demo scene.
+//! Factory defaults of the 3-D viewport, navigation, diagnostics and dialogs.
 
 use mf_cmd::{SettingDef, SettingError, Settings};
 
@@ -100,44 +99,6 @@ const NAV_FLAGS: &[(&str, &str)] = &[
     ("nav.invert_wheel", "Invert wheel zoom"),
     ("nav.invert_drag_zoom", "Invert drag zoom"),
 ];
-
-/// `(shape, label, RGBA)` of the demonstration solids.
-pub const DEMO_COLORS: [(&str, &str, u32); 6] = [
-    ("block", "Block colour", 0x6f9fd8ff),
-    ("cylinder", "Cylinder colour", 0x57b894ff),
-    ("cone", "Cone colour", 0x62b8c8ff),
-    ("sphere", "Sphere colour", 0xc9707aff),
-    ("torus", "Torus colour", 0x9b84c9ff),
-    ("prism", "L prism colour", 0xc3b65aff),
-];
-
-/// Sizes of the demonstration solids, in millimetres.
-pub mod demo {
-    pub const BLOCK: [f64; 3] = [70.0, 50.0, 40.0];
-    /// Radius and height.
-    pub const CYLINDER: [f64; 2] = [28.0, 60.0];
-    /// Bottom radius, top radius, height.
-    pub const CONE: [f64; 3] = [34.0, 10.0, 60.0];
-    pub const SPHERE: f64 = 32.0;
-    /// Ring and tube radius.
-    pub const TORUS: [f64; 2] = [30.0, 11.0];
-    /// Outline of the L in the XY plane, and its height.
-    pub const PRISM: [[f64; 2]; 6] = [
-        [0.0, 0.0],
-        [70.0, 0.0],
-        [70.0, 22.0],
-        [24.0, 22.0],
-        [24.0, 60.0],
-        [0.0, 60.0],
-    ];
-    pub const PRISM_HEIGHT: f64 = 30.0;
-    /// Distance between neighbouring shapes.
-    pub const PITCH: f64 = 110.0;
-    /// Shapes per row in the small scene.
-    pub const COLUMNS: usize = 3;
-    /// Largest accepted `--demo-stress` count.
-    pub const MAX_STRESS: usize = 1_000_000;
-}
 
 fn numbers(
     s: &mut Settings,
@@ -256,14 +217,5 @@ pub fn define(s: &mut Settings) -> Result<(), SettingError> {
         )
         .describe("Off uses the built-in file browser."),
     )?;
-    for &(shape, label, rgba) in &DEMO_COLORS {
-        let id = format!("demo.color.{shape}");
-        s.define(SettingDef::color(
-            &id,
-            "Demo scene",
-            label,
-            rgba.to_be_bytes(),
-        ))?;
-    }
     Ok(())
 }

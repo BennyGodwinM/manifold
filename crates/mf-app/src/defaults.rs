@@ -5,6 +5,8 @@ use mf_cmd::{
     ActionBarLayout, Section, SettingDef, SettingError, SettingKind, Settings, Workbench,
 };
 
+pub mod demo;
+mod documents;
 pub mod viewport;
 
 use crate::strings;
@@ -31,6 +33,13 @@ const COLORS: &[(&str, &str, u32, u32)] = &[
     ("selection", "Selection fill", 0x12406eff, 0xbfdcffff),
     ("icon", "Icon lines", 0xd5dbe4ff, 0x2a3644ff),
     ("error", "Errors", 0xff5c66ff, 0xc42b36ff),
+    ("plane", "Reference plane fill", 0x3b9cff14, 0x0a66c814),
+    (
+        "plane_edge",
+        "Reference plane outline",
+        0x4a78acff,
+        0x5a86bcff,
+    ),
     ("shadow", "Shadow", 0x000000b0, 0x00000030),
     ("axis_x", "X axis", 0xff5c66ff, 0xc42b36ff),
     ("axis_y", "Y axis", 0x4cd17aff, 0x1f8a45ff),
@@ -136,17 +145,15 @@ const SIZES: &[(&str, &str, f64, f64, f64)] = &[
 
 /// Factory shortcuts by command id. Users change them in Preferences.
 pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("file.new", "Ctrl+N"),
-    ("file.open", "Ctrl+O"),
-    ("file.save", "Ctrl+S"),
-    ("file.save_as", "Ctrl+Shift+S"),
+    ("doc.new_part", "Ctrl+N"),
+    ("doc.open", "Ctrl+O"),
+    ("doc.save", "Ctrl+S"),
+    ("doc.save_as", "Ctrl+Shift+S"),
     ("app.quit", "Ctrl+Q"),
     ("edit.undo", "Ctrl+Z"),
     ("edit.redo", "Ctrl+Y"),
-    ("edit.cut", "Ctrl+X"),
-    ("edit.copy", "Ctrl+C"),
-    ("edit.paste", "Ctrl+V"),
-    ("edit.delete", "Delete"),
+    ("feature.delete", "Delete"),
+    ("feature.rename", "F2"),
     ("edit.deselect", "Escape"),
     ("app.preferences", "Ctrl+,"),
     ("app.help", "F1"),
@@ -241,6 +248,8 @@ pub fn settings() -> Result<Settings, SettingError> {
         }
     }
     viewport::define(&mut s)?;
+    documents::define(&mut s)?;
+    mf_session::SessionOptions::define_settings(&mut s)?;
     register_strings(&s);
     Ok(s)
 }
@@ -267,14 +276,12 @@ pub fn color_id(theme: &str, key: &str) -> String {
 }
 
 const STANDARD: &[&str] = &[
-    "file.new",
-    "file.open",
-    "file.save",
+    "doc.new_part",
+    "doc.open",
+    "doc.save",
+    "doc.save_as",
     "edit.undo",
     "edit.redo",
-    "edit.cut",
-    "edit.copy",
-    "edit.paste",
 ];
 const VIEW: &[&str] = &[
     "view.fit_all",
@@ -295,55 +302,40 @@ const TOOLS: &[&str] = &[
     "tools.record_macro",
     "app.show_log",
 ];
+const MODEL: &[&str] = &[
+    "part.block",
+    "part.cylinder",
+    "part.cone",
+    "part.sphere",
+    "part.torus",
+    "part.prism",
+    "part.plane",
+];
+const REVIEW: &[&str] = &[
+    "measure.mass_properties",
+    "node.set_visible",
+    "feature.suppress",
+    "feature.delete",
+    "view.fit_all",
+];
+const ASSEMBLY: &[&str] = &[
+    "doc.new_product",
+    "product.insert_instance",
+    "product.refresh",
+    "measure.mass_properties",
+    "node.set_visible",
+    "feature.delete",
+];
 
-/// The factory action-bar arrangement.
+/// The factory action-bar arrangement. It holds only commands that work.
 pub fn action_bar() -> ActionBarLayout {
     let part = Workbench {
         id: "part_design".into(),
         label: "Part Design".into(),
         sections: vec![
             Section::new("standard", "Standard", STANDARD),
-            Section::new(
-                "model",
-                "Model",
-                &[
-                    "part.sketch",
-                    "part.pad",
-                    "part.pocket",
-                    "part.shaft",
-                    "part.groove",
-                    "part.hole",
-                    "part.plane",
-                    "part.point",
-                    "part.line",
-                ],
-            ),
-            Section::new(
-                "transform",
-                "Transform",
-                &[
-                    "part.translate",
-                    "part.rotate",
-                    "part.scale",
-                    "part.mirror",
-                    "part.pattern",
-                ],
-            ),
-            Section::new(
-                "refine",
-                "Refine",
-                &["part.fillet", "part.chamfer", "part.shell", "part.draft"],
-            ),
-            Section::new(
-                "review",
-                "Review",
-                &[
-                    "review.measure",
-                    "review.section",
-                    "view.hide_show",
-                    "view.fit_all",
-                ],
-            ),
+            Section::new("model", "Model", MODEL),
+            Section::new("review", "Review", REVIEW),
             Section::new("view", "View", VIEW),
             Section::new("tools", "Tools", TOOLS),
         ],
@@ -353,7 +345,7 @@ pub fn action_bar() -> ActionBarLayout {
         label: "Assembly Design".into(),
         sections: vec![
             Section::new("standard", "Standard", STANDARD),
-            Section::new("assembly", "Assembly", &["asm.component", "asm.constraint"]),
+            Section::new("assembly", "Assembly", ASSEMBLY),
             Section::new("view", "View", VIEW),
             Section::new("tools", "Tools", TOOLS),
         ],

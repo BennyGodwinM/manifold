@@ -1,6 +1,7 @@
 //! Prompt line and status items.
 
 use egui::{Align, Layout, Ui};
+use mf_session::Mode;
 
 use super::Ctx;
 use crate::strings::{tr, tr_args};
@@ -10,13 +11,14 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
     let rect = ui.max_rect();
     ui.painter()
         .hline(rect.x_range(), rect.top(), look.border());
-    let settings = &cx.state.config.settings;
-    let units = format!(
-        "{} · {}",
-        settings.get_str("units.length").unwrap_or_default(),
-        settings.get_str("units.angle").unwrap_or_default()
-    );
-    let count = cx.state.tree.selection().len() + cx.state.scene.selected_count();
+    let shown = cx.state.units();
+    let units = format!("{} · {}", shown.length.symbol(), shown.angle.symbol());
+    let count = cx.state.selection().len();
+    let loading = cx
+        .state
+        .session
+        .active()
+        .is_some_and(|d| d.mode() != Mode::Design);
     let selected = tr_args("ui.status.selected", &[("count", &count.to_string())]);
     ui.horizontal_centered(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -24,7 +26,12 @@ pub fn bar(ui: &mut Ui, cx: &mut Ctx) {
             ui.label(dim(units));
             ui.separator();
             ui.label(dim(selected));
-            if cx.state.recording {
+            if loading {
+                ui.separator();
+                ui.spinner();
+                ui.label(dim(tr("ui.status.loading")));
+            }
+            if cx.state.recording.is_some() {
                 ui.separator();
                 ui.label(
                     egui::RichText::new(tr("ui.status.recording"))

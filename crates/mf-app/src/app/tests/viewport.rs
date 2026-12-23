@@ -11,14 +11,14 @@ fn no_user_visible_text_is_missing_from_the_string_table() {
     let mut h = Harness::new();
     // The main window with both workbenches, a panel, help and the log.
     for command in [
-        "part.pad",
+        "part.block",
         "app.help",
         "app.show_log",
         "view.toggle_stats",
         "edit.select",
         "tools.record_macro",
     ] {
-        h.app.execute(command, &Args::new());
+        let _ = h.app.execute(command, &Args::new());
         h.settle();
     }
     h.app.state.crash = Some(crate::diag::CrashNotice {
@@ -26,14 +26,35 @@ fn no_user_visible_text_is_missing_from_the_string_table() {
         report: None,
     });
     h.settle();
-    h.app.execute("workbench.assembly_design", &Args::new());
+    for command in [
+        "measure.mass_properties",
+        "workbench.assembly_design",
+        "doc.close",
+        "app.confirm_cancel",
+        "doc.open",
+        "doc.save_as",
+    ] {
+        let _ = h.app.execute(command, &Args::new());
+        h.settle();
+    }
+    h.app.state.confirm = Some(crate::layout::dialogs::Confirm::Delete(Vec::new()));
+    h.app.state.recovery = vec![crate::layout::dialogs::Recoverable {
+        path: Some("part.mfd".into()),
+        journal: "part.mfd.recover".into(),
+    }];
+    h.app.state.notify("text".to_owned());
     h.settle();
-    h.app.execute("file.open", &Args::new());
-    h.settle();
-    h.app.execute("file.save_as", &Args::new());
-    h.settle();
+    // Every label a panel or the tree can show.
+    for schema in h.app.state.session.features().schemas() {
+        let labels = schema.params.iter().map(|p| &p.label_key);
+        for key in labels.chain([&schema.label_key]) {
+            assert_ne!(&crate::strings::tr(key), key);
+        }
+    }
     // Every Preferences page and the search results.
-    h.app.execute("app.preferences", &Args::new());
+    h.app.state.confirm = None;
+    h.app.state.recovery.clear();
+    let _ = h.app.execute("app.preferences", &Args::new());
     let pages: std::collections::BTreeSet<String> = h
         .app
         .state
@@ -46,7 +67,7 @@ fn no_user_visible_text_is_missing_from_the_string_table() {
     h.app.state.crash = None;
     h.app.state.help_open = false;
     h.app.state.log_open = false;
-    h.app.state.panel = None;
+    crate::panel::cancel(&mut h.app.state);
     for page in pages.iter().map(String::as_str).chain(["Key bindings"]) {
         h.app.prefs.open_page(page);
         h.settle();
@@ -76,14 +97,14 @@ fn the_translation_template_holds_the_whole_interface() {
     let strings: std::collections::BTreeMap<String, String> =
         serde_json::from_str(&template).unwrap();
     for (key, english) in [
-        ("cmd.file.save.label", "Save"),
+        ("cmd.doc.save.label", "Save"),
         ("cmd.view.fit_all.tooltip", "Fit the model in the view"),
         ("setting.nav.preset.label", "Mouse preset"),
         ("category.Navigation", "Navigation"),
         ("choice.catia", "catia"),
         ("ui.status.selected", "{count} selected"),
         ("bench.part_design", "Part Design"),
-        ("section.part_design.refine", "Refine"),
+        ("section.part_design.model", "Model"),
     ] {
         assert_eq!(strings.get(key).map(String::as_str), Some(english), "{key}");
     }
@@ -96,7 +117,7 @@ fn the_translation_template_holds_the_whole_interface() {
 #[test]
 fn an_idle_viewport_does_not_render_again() {
     let mut h = Harness::rendering();
-    h.settle();
+    h.wait();
     let renders = h.app.viewport.renders();
     assert!(renders > 0 && h.app.viewport.ready());
     for _ in 0..50 {
@@ -106,7 +127,7 @@ fn an_idle_viewport_does_not_render_again() {
     // A change of scene, camera or setting renders once it is noticed.
     for command in ["edit.select", "view.toggle_projection"] {
         let before = h.app.viewport.renders();
-        h.app.execute(command, &Args::new());
+        h.app.execute(command, &Args::new()).unwrap();
         h.settle();
         assert_eq!(h.app.viewport.renders(), before + 1, "{command}");
     }
@@ -115,8 +136,8 @@ fn an_idle_viewport_does_not_render_again() {
 #[test]
 fn clicking_parts_in_the_view_selects_them() {
     let mut h = Harness::rendering();
-    h.settle();
-    let selected = |h: &Harness| h.app.state.scene.selected_count();
+    h.wait();
+    let selected = |h: &Harness| h.app.state.selection().len();
     let centre = h.find("3-D viewport").unwrap();
     // Walk outwards from the middle until a part is under the pointer.
     let hit = (0..40)
@@ -130,7 +151,7 @@ fn clicking_parts_in_the_view_selects_them() {
     assert!(h.find("1 selected").is_some());
     h.click(hit);
     assert_eq!(selected(&h), 1);
-    let corner = centre + egui::vec2(0.0, -300.0);
+    let corner = centre + egui::vec2(700.0, -300.0);
     h.click(corner);
     assert_eq!(selected(&h), 0);
 }
@@ -179,12 +200,14 @@ fn pasting_reaches_the_search_field() {
 fn the_file_browser_saves_to_the_chosen_name() {
     let dir = TestDir::new();
     let mut h = Harness::new();
-    h.app.state.open_file = Some(dir.path().join("old.mfd"));
-    h.app.execute("file.save_as", &Args::new());
+    let old = dir.path().join("old.mfd").display().to_string();
+    h.run("doc.save_as", serde_json::json!({"path": old}));
+    h.app.execute("doc.save_as", &Args::new()).unwrap();
     h.settle();
     h.text("bracket");
     h.key(Key::Enter, Modifiers::NONE);
-    assert_eq!(h.app.state.open_file, Some(dir.path().join("bracket.mfd")));
+    let saved = h.app.state.session.active().unwrap().path();
+    assert_eq!(saved, Some(dir.path().join("bracket.mfd").as_path()));
 }
 
 #[test]
@@ -217,6 +240,7 @@ fn every_new_setting_has_its_documented_default() {
         "view.hover_highlight",
         "render.edges",
         "files.native_dialogs",
+        "files.auto_design_mode",
     ] {
         assert_eq!(settings.get_bool(id), Some(true), "{id}");
     }
@@ -227,4 +251,17 @@ fn every_new_setting_has_its_documented_default() {
     }
     assert_eq!(settings.get_float("view.animation_ms"), Some(250.0));
     assert_eq!(settings.get_int("files.recent_max"), Some(8));
+}
+
+#[test]
+fn saving_stores_a_thumbnail_of_the_view() {
+    let mut h = Harness::rendering();
+    h.wait();
+    let file = h.dir.path().join("thumb.mfd");
+    h.run(
+        "doc.save_as",
+        serde_json::json!({"path": file.display().to_string()}),
+    );
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(bytes.windows(8).any(|w| w == b"\x89PNG\r\n\x1a\n"));
 }

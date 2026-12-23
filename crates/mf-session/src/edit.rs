@@ -35,7 +35,7 @@ fn unique_name(doc: &Document, base: &str) -> String {
 }
 
 /// Placements must be rigid so that shapes keep their size and handedness.
-fn check_rigid(doc: &Document, value: &Value) -> Result<(), SessionError> {
+pub(crate) fn check_rigid(doc: &Document, value: &Value) -> Result<(), SessionError> {
     let Value::Transform(m) = value else {
         return Ok(());
     };
@@ -81,7 +81,7 @@ fn contains(doc: &Document, definition: NodeId, target: NodeId) -> bool {
 }
 
 /// Keeps a body's member list equal to its unsuppressed solid children.
-fn sync_members(
+pub(crate) fn sync_members(
     tx: &mut Transaction<'_>,
     features: &FeatureRegistry,
     body: Option<NodeId>,
@@ -141,7 +141,7 @@ fn explain(doc: &Document, e: DocError) -> SessionError {
 impl Session {
     /// One transaction, rebuild and display refresh. `patch` names the only
     /// instance node affected, when the scene can be updated in place.
-    fn apply<T>(
+    pub(crate) fn apply<T>(
         &mut self,
         label: &str,
         patch: Option<NodeId>,

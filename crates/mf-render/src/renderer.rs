@@ -13,6 +13,7 @@ use crate::camera::{Camera, Projection};
 use crate::cull::{Frustum, visible_lod};
 use crate::error::RenderError;
 use crate::mesh::{Bounds, MeshData};
+use crate::quads::{QuadPass, QuadTargets};
 use crate::scene::{Instance, Scene, ShapeId};
 use crate::settings::{Background, RenderSettings};
 
@@ -114,6 +115,7 @@ pub struct Renderer {
     bind_group: wgpu::BindGroup,
     instance_buffer: wgpu::Buffer,
     grid_buffer: wgpu::Buffer,
+    quads: QuadPass,
     meshes: HashMap<ShapeId, Arc<Vec<GpuLod>>>,
     draws: Vec<Draw>,
     stats: FrameStats,
@@ -161,7 +163,9 @@ impl Renderer {
         });
         let pipelines = create_pipelines(device, &shader, &layout, sample_count);
         let targets = create_targets(device, settings.size, sample_count);
+        let quads = quad_pass(device, &shader, &layout, sample_count);
         Self {
+            quads,
             instance_buffer: vertex_buffer(device, "mf-render instances", 4096),
             grid_buffer: vertex_buffer(device, "mf-render grid", 4096),
             settings,
@@ -190,6 +194,7 @@ impl Renderer {
             self.sample_count = sample_count;
             self.pipelines = create_pipelines(device, &self.shader, &self.layout, sample_count);
             self.targets = create_targets(device, self.targets.size, sample_count);
+            self.quads = quad_pass(device, &self.shader, &self.layout, sample_count);
         }
         self.settings = settings;
     }
@@ -253,7 +258,16 @@ impl Renderer {
             "mf-render grid",
             bytemuck::cast_slice(&grid),
         );
-        let depth_range = merge_range(depth_range, grid_depth);
+        let mut depth_range = merge_range(depth_range, grid_depth);
+        self.quads.prepare(device, &scene.quads, camera.eye);
+        if camera.projection == Projection::Parallel
+            && let Some(area) = Bounds::from_points(scene.quads.iter().flat_map(|q| q.corners))
+        {
+            depth_range = merge_range(
+                depth_range,
+                Some(self::depth_range(area, camera.eye, camera.forward())),
+            );
+        }
         queue.write_buffer(
             &self.uniforms,
             0,
@@ -313,6 +327,8 @@ impl Renderer {
                 pass.draw(0..grid.len() as u32, 0..1);
                 draw_calls += 1;
             }
+            // Last, so that they blend over what is behind them.
+            draw_calls += self.quads.draw(&mut pass);
         }
         queue.submit([encoder.finish()]);
 
@@ -355,6 +371,7 @@ impl Renderer {
             // Only the pixel that is read back needs to be shaded.
             pass.set_scissor_rect(x, y, 1, 1);
             pass.set_bind_group(0, &self.bind_group, &[]);
+            self.quads.pick(&mut pass);
             pass.set_pipeline(&self.pipelines.pick);
             self.draw_faces(&mut pass);
         }
@@ -614,6 +631,21 @@ impl Renderer {
         );
         (out, Some(depth_range(area, camera.eye, camera.forward())))
     }
+}
+
+fn quad_pass(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+) -> QuadPass {
+    let targets = QuadTargets {
+        color: COLOR_FORMAT,
+        pick: PICK_FORMAT,
+        depth: DEPTH_FORMAT,
+        samples,
+    };
+    QuadPass::new(device, shader, layout, &targets)
 }
 
 fn depth_range(bounds: Bounds, eye: DVec3, forward: DVec3) -> (f64, f64) {

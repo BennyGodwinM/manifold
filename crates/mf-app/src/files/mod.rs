@@ -4,6 +4,9 @@
 pub mod browser;
 mod browser_ui;
 pub mod recent;
+mod request;
+
+pub use request::{FileRequest, Purpose};
 
 use std::path::{Path, PathBuf};
 
@@ -16,16 +19,6 @@ pub const EXTENSION: &str = "mfd";
 pub enum DialogKind {
     Open,
     Save,
-}
-
-impl DialogKind {
-    /// The command that receives the chosen path.
-    pub fn command(self) -> &'static str {
-        match self {
-            Self::Open => "file.open",
-            Self::Save => "file.save_as",
-        }
-    }
 }
 
 /// How a dialog ended; `None` in `path` means cancelled.

@@ -31,6 +31,7 @@ mod files;
 mod measure;
 mod model;
 mod options;
+mod preview;
 mod scene;
 mod session;
 mod stress;

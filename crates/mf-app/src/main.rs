@@ -2,24 +2,27 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod app;
+mod batch;
 mod branding;
 mod cli;
 mod commands;
 mod defaults;
 mod diag;
+mod doc;
 mod files;
 mod icons;
 mod input;
 mod layout;
+mod panel;
 mod platform;
 mod prefs;
+mod script;
 mod shot;
 mod state;
 mod strings;
 #[cfg(test)]
 mod test_dir;
 mod theme;
-mod tree_model;
 mod viewport;
 
 use std::process::ExitCode;
@@ -36,6 +39,9 @@ fn main() -> ExitCode {
         strings::register_all();
         println!("{}", strings::tr("cli.help"));
         return ExitCode::SUCCESS;
+    }
+    if options.batch {
+        return batch::run(&options);
     }
     match app::run(options) {
         Ok(()) => ExitCode::SUCCESS,

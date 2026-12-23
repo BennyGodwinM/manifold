@@ -93,7 +93,12 @@ impl Session {
         self.new_document(doc)
     }
 
-    fn new_document(&mut self, doc: mf_doc::Document) -> Result<Report, SessionError> {
+    fn new_document(&mut self, mut doc: mf_doc::Document) -> Result<Report, SessionError> {
+        let units = self.options.units;
+        if doc.units() != units {
+            doc.transact("template", |tx| tx.set_units(units))?;
+            doc.clear_history();
+        }
         let id = self.adopt(doc, Mode::Lightweight);
         if let Some(open) = self.documents.get_mut(&id) {
             open.ensure_design(&self.features, self.options.spare_shapes);
@@ -333,7 +338,9 @@ impl Session {
         let retain = self.options.kept_recoveries;
         for (&id, open) in &mut self.documents {
             let revision = open.document.revision();
-            let due = open.is_dirty()
+            // Tentative values are not work to be recovered.
+            let due = open.preview.is_none()
+                && open.is_dirty()
                 && open.journaled_revision != Some(revision)
                 && open
                     .last_autosave

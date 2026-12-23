@@ -38,6 +38,7 @@ impl App {
         {
             log.set_level(level);
         }
+        super::setup::apply_plane_style(&mut self.state);
     }
 }
 

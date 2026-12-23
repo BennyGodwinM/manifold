@@ -1,4 +1,5 @@
 use mf_cmd::Args;
+use serde_json::Value;
 
 use super::*;
 use crate::defaults;
@@ -12,7 +13,7 @@ fn parts() -> (Registry, AppState) {
     );
     (
         registry(&defaults::action_bar()).unwrap(),
-        AppState::new(config),
+        AppState::new(config, None),
     )
 }
 
@@ -26,7 +27,43 @@ fn layout_and_shortcuts_name_registered_commands() {
         assert!(shortcut.parse::<mf_cmd::Shortcut>().is_ok(), "{shortcut}");
     }
     for meta in r.list() {
-        assert!(icons::exists(&meta.icon), "{}", meta.icon);
+        assert!(icons::exists(&meta.icon), "{}: {}", meta.id, meta.icon);
+    }
+}
+
+#[test]
+fn every_session_command_is_registered_and_every_button_is_callable() {
+    let (r, mut s) = parts();
+    for command in mf_session::command_table() {
+        assert!(r.meta(&command.meta.id).is_some(), "{}", command.meta.id);
+    }
+    r.execute("doc.new_part", &mut s, &Args::new()).unwrap();
+    let layout = defaults::action_bar();
+    let buttons: Vec<&String> = layout
+        .workbenches
+        .iter()
+        .flat_map(|w| &w.sections)
+        .flat_map(|section| &section.commands)
+        .collect();
+    for id in buttons {
+        assert!(r.meta(id).is_some(), "{id}");
+        assert!(r.enabled(id, &s), "{id}");
+        // It runs, or explains why it cannot; it is never a stub.
+        let result = r.execute(id, &mut s, &Args::new());
+        if let Err(e) = result {
+            assert!(!e.to_string().contains("planned"), "{id}: {e}");
+        }
+        crate::panel::cancel(&mut s);
+    }
+    for (_, _, _, (id, ..)) in parts::PLANNED {
+        assert!(!r.enabled(id, &s), "{id}");
+        assert!(
+            !layout
+                .workbenches
+                .iter()
+                .flat_map(|w| &w.sections)
+                .any(|x| x.commands.iter().any(|c| c == id))
+        );
     }
 }
 
@@ -43,25 +80,33 @@ fn theme_switch_and_tree_toggle_change_settings() {
 #[test]
 fn select_without_an_id_walks_through_the_parts() {
     let (r, mut s) = parts();
-    let selected = |s: &AppState| -> Vec<u32> {
-        let parts = s.scene.instances().iter();
-        parts.filter(|i| i.selected).map(|i| i.pick_id).collect()
-    };
-    for expected in [1, 2, 3, 4, 5, 6, 1] {
-        r.execute("edit.select", &mut s, &Args::new()).unwrap();
-        assert_eq!(selected(&s), [expected]);
+    r.execute("doc.new_part", &mut s, &Args::new()).unwrap();
+    for kind in ["prim.block", "prim.sphere"] {
+        let args = Args::from([("kind".to_owned(), Value::from(kind))]);
+        r.execute("feature.insert", &mut s, &args).unwrap();
     }
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        r.execute("edit.select", &mut s, &Args::new()).unwrap();
+        assert_eq!(s.selection().len(), 1);
+        seen.push(s.selection()[0]);
+    }
+    assert_eq!(seen[0], seen[2]);
+    assert_ne!(seen[0], seen[1]);
     r.execute("edit.deselect", &mut s, &Args::new()).unwrap();
-    assert!(selected(&s).is_empty());
+    assert!(s.selection().is_empty());
 }
 
 #[test]
-fn open_and_save_ask_for_a_file_or_take_a_path() {
+fn open_and_save_ask_for_a_file_without_a_path() {
+    use crate::files::Purpose;
     let (r, mut s) = parts();
-    r.execute("file.save", &mut s, &Args::new()).unwrap();
-    assert_eq!(s.dialog.take(), Some(crate::files::DialogKind::Save));
-    let args = Args::from([("path".to_owned(), Value::from("a.mfd"))]);
-    r.execute("file.open", &mut s, &args).unwrap();
-    assert_eq!(s.dialog, None);
-    assert!(s.prompt.ends_with("a.mfd"));
+    r.execute("doc.new_part", &mut s, &Args::new()).unwrap();
+    r.execute("doc.save", &mut s, &Args::new()).unwrap();
+    assert_eq!(s.request.take().map(|q| q.purpose), Some(Purpose::SaveAs));
+    r.execute("doc.open", &mut s, &Args::new()).unwrap();
+    assert_eq!(s.request.take().map(|q| q.purpose), Some(Purpose::Open));
+    let args = Args::from([("path".to_owned(), Value::from("no-such-file.mfd"))]);
+    let error = r.execute("doc.open", &mut s, &args).unwrap_err();
+    assert!(error.to_string().contains("no-such-file.mfd"), "{error}");
 }

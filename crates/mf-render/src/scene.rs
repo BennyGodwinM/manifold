@@ -73,6 +73,7 @@ pub struct Scene {
     shape_slots: HashMap<ShapeId, u32>,
     pub(crate) instances: Vec<Instance>,
     instance_index: HashMap<InstanceId, usize>,
+    pub(crate) quads: Vec<crate::quads::Quad>,
 }
 
 impl Scene {
@@ -194,6 +195,12 @@ impl Scene {
             self.instance_index.insert(moved.id, n);
         }
         true
+    }
+
+    /// Replaces the translucent quads (reference planes and the like). They
+    /// are not part of [`Scene::bounds`].
+    pub fn set_quads(&mut self, quads: Vec<crate::quads::Quad>) {
+        self.quads = quads;
     }
 
     /// Removes all shapes and instances.

@@ -1,11 +1,10 @@
-//! What the viewport draws. The document core implements [`SceneSource`];
-//! [`super::demo::DemoScene`] stands in until then.
+//! What the viewport draws: shared shapes, their placements and translucent
+//! quads. [`crate::doc::scene::SceneView`] provides it from the session.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glam::DMat4;
-use mf_render::{Bounds, MeshData};
+use mf_render::{Bounds, MeshData, Quad};
 
 /// Geometry shared by any number of instances.
 #[derive(Debug, Clone)]
@@ -38,31 +37,8 @@ pub trait SceneSource {
     fn revision(&self) -> u64;
     fn shapes(&self) -> &[SceneShape];
     fn instances(&self) -> &[SceneInstance];
-    /// The user picked `hit` (`None`: empty space). `toggle` adds or removes
-    /// it instead of replacing the selection; see [`apply_pick`].
-    fn report_pick(&mut self, hit: Option<u32>, toggle: bool);
-
-    fn selected_count(&self) -> usize {
-        self.instances().iter().filter(|i| i.selected).count()
-    }
-}
-
-/// The selection rule. A plain pick replaces the selection (empty space clears
-/// it); a toggling pick adds or removes one item and ignores empty space.
-/// Returns true if `selected` changed.
-pub fn apply_pick(selected: &mut BTreeSet<u32>, hit: Option<u32>, toggle: bool) -> bool {
-    let before = selected.clone();
-    match (hit, toggle) {
-        (Some(id), true) => {
-            if !selected.remove(&id) {
-                selected.insert(id);
-            }
-        }
-        (Some(id), false) => *selected = BTreeSet::from([id]),
-        (None, false) => selected.clear(),
-        (None, true) => {}
-    }
-    *selected != before
+    /// Reference planes.
+    fn quads(&self) -> &[Quad];
 }
 
 /// The renderer's form of a tessellated mesh.

@@ -71,6 +71,8 @@ pub struct OpenDocument {
     pub(crate) journal: Option<PathBuf>,
     /// A journal of an earlier session that must not be overwritten.
     pub(crate) pending_recovery: bool,
+    /// The document before a preview began.
+    pub(crate) preview: Option<Box<Document>>,
 }
 
 impl OpenDocument {

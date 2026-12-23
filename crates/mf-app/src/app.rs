@@ -1,26 +1,30 @@
-//! The application: start-up, the frame loop and saving the configuration.
+//! The application: the frame loop, running commands and saving the
+//! configuration.
 
 mod appearance;
+pub(crate) mod demo;
+mod lifecycle;
 mod setup;
+mod startup;
 
 use std::path::PathBuf;
 
 use egui::{CentralPanel, Panel, ViewportCommand};
 use mf_cmd::Args;
-use serde_json::Value;
 
 use crate::commands::Registry;
 use crate::files::recent::Recent;
-use crate::files::{BrowserDialogs, FileDialogs, NativeDialogs};
+use crate::files::{BrowserDialogs, NativeDialogs, Purpose};
 use crate::layout::{self, Ctx, Widgets};
+use crate::script::Step;
 use crate::shot::Shot;
-use crate::state::{AppState, Invocation};
+use crate::state::{AppState, Invocation, session_options};
 use crate::strings::tr_args;
 use crate::theme::Look;
 use crate::viewport::ViewportHost;
-use crate::{input, prefs};
+use crate::{input, panel, prefs};
 
-pub use setup::run;
+pub use setup::{load_config, run};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -41,13 +45,20 @@ struct App {
     log_viewer: layout::log_viewer::LogViewer,
     native: NativeDialogs,
     browser: BrowserDialogs,
+    /// What the open file dialog is for.
+    purpose: Option<Purpose>,
     look: Option<Look>,
     font: Option<String>,
     config_dir: Option<PathBuf>,
     saved: (u64, u64),
-    startup: Vec<String>,
+    startup: Vec<Step>,
+    /// Why a start-up step failed.
+    failure: Option<String>,
+    frames: u32,
     shot: Option<Shot>,
     size: Option<egui::Vec2>,
+    title: String,
+    closed: bool,
 }
 
 impl App {
@@ -63,6 +74,7 @@ impl App {
             saved: state.config.revision(),
             browser: BrowserDialogs::new(Recent::load(config_dir.as_deref(), limit)),
             native: NativeDialogs::default(),
+            purpose: None,
             state,
             registry,
             viewport,
@@ -73,33 +85,51 @@ impl App {
             font: None,
             config_dir,
             startup: Vec::new(),
+            failure: None,
+            frames: 0,
             shot: None,
             size: None,
+            title: String::new(),
+            closed: false,
         }
     }
 
-    fn execute(&mut self, id: &str, args: &Args) {
-        log::info!("command {id}");
-        if let Err(err) = self.registry.execute(id, &mut self.state, args) {
-            log::warn!("{id}: {err}");
-            self.state.prompt = tr_args("ui.error.command", &[("error", &err.to_string())]);
+    /// Runs one command; a failure is shown and logged, and returned.
+    fn execute(&mut self, id: &str, args: &Args) -> Result<(), String> {
+        log::info!("command {id} {}", serde_json::json!(args));
+        if matches!(id, "doc.save" | "doc.save_as" | "app.confirm_save") {
+            let width = self.state.config.settings.get_int("files.thumbnail_px");
+            let width = u32::try_from(width.unwrap_or(0)).unwrap_or(0);
+            self.state.thumbnail = self.viewport.capture(width);
         }
-        let mut recorder = self.registry.recorder();
-        if self.state.recording && !recorder.is_on() {
-            recorder.clear();
-            recorder.start();
-        } else if !self.state.recording && recorder.is_on() {
-            recorder.stop();
+        let result = self
+            .registry
+            .execute(id, &mut self.state, args)
+            .map_err(|e| e.to_string());
+        self.state.thumbnail = None;
+        if let Err(error) = &result {
+            log::warn!("{id} {}: {error}", serde_json::json!(args));
+            let text = tr_args("ui.error.command", &[("error", error)]);
+            self.state.prompt.clone_from(&text);
+            self.state.notify_error(text);
         }
+        self.state.journals.update(&self.state.session);
+        result
     }
 
     fn save_if_changed(&mut self, ctx: &egui::Context) {
         let revision = self.state.config.revision();
-        // Screenshot runs never write; wait until a drag has finished.
-        if self.shot.is_some() || revision == self.saved || ctx.input(|i| i.pointer.any_down()) {
+        if revision == self.saved {
             return;
         }
-        if let Some(dir) = &self.config_dir
+        // Screenshot runs never write; wait until a drag has finished.
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        *self.state.session.options_mut() =
+            session_options(&self.state.config, self.config_dir.as_deref());
+        if self.shot.is_none()
+            && let Some(dir) = &self.config_dir
             && let Err(err) = self.state.config.save(dir)
         {
             log::error!("{err}");
@@ -108,29 +138,11 @@ impl App {
         self.saved = revision;
     }
 
-    /// Start a file dialog a command asked for, and pass on its answer.
-    fn dialogs(&mut self, ctx: &egui::Context, parent: Option<&eframe::Frame>) {
-        let look = self.look.unwrap_or_default();
-        if let Some(kind) = self.state.dialog.take() {
-            let native = self.state.flag("files.native_dialogs") && self.shot.is_none();
-            let start = self.state.open_file.as_deref().and_then(|p| p.parent());
-            if native {
-                self.native.request(kind, start);
-            } else {
-                self.browser.request(kind, start);
-            }
-        }
-        let result = self
-            .native
-            .poll(ctx, &look, parent)
-            .or_else(|| self.browser.poll(ctx, &look, parent));
-        if let Some(result) = result
-            && let Some(path) = result.path
-        {
-            let value = Value::from(path.display().to_string());
-            let args = Args::from([("path".to_owned(), value)]);
-            self.execute(result.kind.command(), &args);
-            ctx.request_repaint();
+    fn window_title(&mut self, ctx: &egui::Context) {
+        let title = layout::top_bar::title(&self.state);
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
         }
     }
 }
@@ -151,13 +163,15 @@ impl App {
     /// One frame; separate from the eframe callback so tests can drive it.
     fn draw(&mut self, ui: &mut egui::Ui, parent: Option<&eframe::Frame>) {
         let ctx = ui.ctx().clone();
+        self.frames = self.frames.saturating_add(1);
         if let Some(shot) = &mut self.shot {
-            shot.frame(&ctx, self.size, self.viewport.ready());
+            let ready = self.viewport.ready()
+                && self.startup.is_empty()
+                && self.state.design_wait.is_none();
+            shot.frame(&ctx, self.size, ready);
         }
         self.apply_appearance(&ctx);
-        for id in std::mem::take(&mut self.startup) {
-            self.execute(&id, &Args::new());
-        }
+        self.run_startup(&ctx);
 
         let mut queue: Vec<Invocation> = Vec::new();
         if !self.prefs.capturing() {
@@ -169,6 +183,8 @@ impl App {
             ctx.memory_mut(|m| m.request_focus(layout::top_bar::Search::id()));
         }
         let look = self.look.unwrap_or_default();
+        self.design_mode(&ctx);
+        self.state.refresh();
         let mut cx = Ctx {
             look: &look,
             registry: &self.registry,
@@ -205,26 +221,29 @@ impl App {
                     ui.ctx().request_repaint();
                 }
                 if cx.state.flag("tree.visible") {
-                    layout::tree::show(ui, &mut cx, &mut self.widgets.tree, rect, action_bar);
+                    layout::tree::show(ui, &mut cx, rect, action_bar);
                 }
             });
-        layout::panels::show(&ctx, &mut cx);
+        panel::view::show(&ctx, &mut cx);
+        layout::properties::show(&ctx, &mut cx);
         layout::panels::help(&ctx, &mut cx);
         self.log_viewer.show(&ctx, &mut cx);
         layout::crash_dialog::show(&ctx, &mut cx, self.config_dir.as_deref());
+        layout::dialogs::show(&ctx, &mut cx);
         self.prefs.show(&ctx, &mut cx);
+        layout::notify::show(&ctx, &mut cx);
 
         if !queue.is_empty() {
             // The effects show in the next frame.
             ctx.request_repaint();
         }
         for (id, args) in queue {
-            self.execute(&id, &args);
+            let _ = self.execute(&id, &args);
         }
         self.dialogs(&ctx, parent);
-        if self.state.quit {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
-        }
+        self.closing(&ctx);
+        self.autosave(&ctx);
+        self.window_title(&ctx);
         self.save_if_changed(&ctx);
     }
 }

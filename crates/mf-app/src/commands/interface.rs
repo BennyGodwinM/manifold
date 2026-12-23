@@ -1,10 +1,17 @@
 //! Commands for the program itself: windows, panels, theme and macros.
 
-use mf_cmd::{CommandError, SettingValue};
+use std::path::PathBuf;
+use std::time::SystemTime;
 
-use super::{Registry, add, set, set_flag};
+use mf_cmd::{Args, CommandError, SettingValue};
+use mf_doc::DocKind;
+use serde_json::Value;
+
+use super::{Registry, add, failed, set, set_flag, text_arg};
 use crate::defaults::THEMES;
-use crate::strings::tr;
+use crate::script::Macro;
+use crate::state::AppState;
+use crate::strings::{tr, tr_args};
 
 pub fn register(r: &mut Registry) -> Result<(), CommandError> {
     add(
@@ -87,6 +94,10 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             set(s, "ui.theme", SettingValue::Choice(next.to_owned()))
         },
     )?;
+    macros(r)
+}
+
+fn macros(r: &mut Registry) -> Result<(), CommandError> {
     add(
         r,
         (
@@ -95,14 +106,94 @@ pub fn register(r: &mut Registry) -> Result<(), CommandError> {
             "Start or stop macro recording",
             "record",
         ),
-        |s, _| {
-            s.recording = !s.recording;
-            s.prompt = tr(if s.recording {
-                "ui.prompt.macro_started"
-            } else {
-                "ui.prompt.macro_stopped"
-            });
-            Ok(())
+        |s, args| match s.recording {
+            Some(_) => stop(s),
+            None => start(s, args),
         },
+    )?;
+    add(
+        r,
+        (
+            "tools.record_start",
+            "Start Recording",
+            "Record document commands as a script",
+            "record",
+        ),
+        start,
+    )?;
+    add(
+        r,
+        (
+            "tools.record_stop",
+            "Stop Recording",
+            "Write the recorded script",
+            "record",
+        ),
+        |s, _| stop(s),
     )
+}
+
+/// A new document that nothing has happened to yet would be missing from a
+/// replay, so its creation starts the script.
+fn prologue(s: &AppState, recording: &mut Macro) {
+    let Some(open) = s.session.active() else {
+        return;
+    };
+    let doc = open.document();
+    if open.path().is_some() || open.is_dirty() || !doc.undo_stack_names().is_empty() {
+        return;
+    }
+    let id = match doc.kind() {
+        DocKind::Product => "doc.new_product",
+        _ => "doc.new_part",
+    };
+    let args = Args::from([("name".to_owned(), Value::from(doc.name()))]);
+    recording.push(id, &args);
+}
+
+fn start(s: &mut AppState, args: &Args) -> Result<(), CommandError> {
+    if s.recording.is_some() {
+        return Err(failed(tr("ui.error.recording")));
+    }
+    let mut recording = Macro::default();
+    recording.path = text_arg(args, "path").map(PathBuf::from);
+    prologue(s, &mut recording);
+    s.recording = Some(recording);
+    s.prompt = tr("ui.prompt.macro_started");
+    Ok(())
+}
+
+/// Where a script goes when no path was given.
+fn default_path(s: &AppState) -> Option<PathBuf> {
+    let seconds = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let folder = s.config_dir.as_ref()?.join("macros");
+    Some(folder.join(format!("macro-{seconds}.jsonl")))
+}
+
+fn stop(s: &mut AppState) -> Result<(), CommandError> {
+    let Some(recording) = s.recording.take() else {
+        return Ok(());
+    };
+    let text = recording.text();
+    let count = recording.len().to_string();
+    let path = recording.path.clone().or_else(|| default_path(s));
+    s.last_macro = Some(text.clone());
+    let Some(path) = path else {
+        s.prompt = tr("ui.prompt.macro_stopped");
+        return Ok(());
+    };
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&path, text));
+    written.map_err(|e| failed(format!("{}: {e}", path.display())))?;
+    let shown = path.display().to_string();
+    s.prompt = tr_args(
+        "ui.prompt.macro_saved",
+        &[("path", &shown), ("count", &count)],
+    );
+    s.notify(s.prompt.clone());
+    Ok(())
 }

@@ -1,7 +1,7 @@
 //! Keeps the renderer's scene in step with a [`SceneSource`], changing only
 //! what differs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use mf_render::{Bounds, InstanceId, InstanceStyle, MeshData, Scene, ShapeId};
@@ -13,24 +13,30 @@ struct Held {
     lods: Arc<Vec<MeshData>>,
 }
 
+struct Placed {
+    id: InstanceId,
+    shape: u64,
+    /// Value the renderer holds.
+    seen: SceneInstance,
+}
+
 #[derive(Default)]
 pub struct SceneSync {
     pub scene: Scene,
     shapes: HashMap<u64, Held>,
-    /// Renderer instance, shape key and pick id, in the source's order.
-    instances: Vec<(InstanceId, u64, u32)>,
-    by_pick: HashMap<u32, usize>,
+    instances: HashMap<u32, Placed>,
     revision: Option<u64>,
-    highlight: Option<u32>,
+    highlight: HashSet<u32>,
+    highlight_revision: u64,
 }
 
-fn style(instance: &SceneInstance, highlight: Option<u32>) -> InstanceStyle {
+fn style(instance: &SceneInstance, highlight: &HashSet<u32>) -> InstanceStyle {
     InstanceStyle {
         color: instance.color,
         pick_id: instance.pick_id,
         visible: instance.visible,
         selected: instance.selected,
-        highlighted: highlight == Some(instance.pick_id),
+        highlighted: highlight.contains(&instance.pick_id),
     }
 }
 
@@ -44,8 +50,9 @@ impl SceneSync {
         self.revision
     }
 
-    pub fn highlight(&self) -> Option<u32> {
-        self.highlight
+    /// Changes with the pre-highlight.
+    pub fn highlight_revision(&self) -> u64 {
+        self.highlight_revision
     }
 
     /// Bring the scene up to date. Returns true if anything changed.
@@ -53,55 +60,65 @@ impl SceneSync {
         if self.revision == Some(source.revision()) {
             return false;
         }
-        let reshaped = self.update_shapes(source);
-        let instances = source.instances();
-        let same = !reshaped
-            && instances.len() == self.instances.len()
-            && instances
-                .iter()
-                .zip(&self.instances)
-                .all(|(a, b)| a.shape == b.1 && a.pick_id == b.2);
-        if same {
-            for (instance, held) in instances.iter().zip(&self.instances) {
-                self.scene.set_transform(held.0, instance.transform);
-                self.scene
-                    .set_style(held.0, style(instance, self.highlight));
-            }
-        } else {
-            for held in self.instances.drain(..) {
-                self.scene.remove_instance(held.0);
-            }
-            self.by_pick.clear();
-            for instance in instances {
-                let Some(shape) = self.shapes.get(&instance.shape) else {
-                    log::warn!("instance of unknown shape {}", instance.shape);
-                    continue;
-                };
-                let id = self.scene.add_instance(
-                    shape.id,
-                    instance.transform,
-                    style(instance, self.highlight),
-                );
-                self.by_pick.insert(instance.pick_id, self.instances.len());
-                self.instances.push((id, instance.shape, instance.pick_id));
+        self.update_shapes(source);
+        let mut gone: HashSet<u32> = self.instances.keys().copied().collect();
+        for instance in source.instances() {
+            gone.remove(&instance.pick_id);
+            match self.instances.get_mut(&instance.pick_id) {
+                Some(placed) if placed.shape == instance.shape => {
+                    if placed.seen != *instance {
+                        self.scene.set_transform(placed.id, instance.transform);
+                        self.scene
+                            .set_style(placed.id, style(instance, &self.highlight));
+                        placed.seen = *instance;
+                    }
+                }
+                _ => self.place(*instance),
             }
         }
+        for pick in gone {
+            if let Some(placed) = self.instances.remove(&pick) {
+                self.scene.remove_instance(placed.id);
+            }
+        }
+        self.scene.set_quads(source.quads().to_vec());
         self.revision = Some(source.revision());
         true
     }
 
-    /// Add, replace and remove shapes. Returns true if any changed.
-    fn update_shapes(&mut self, source: &dyn SceneSource) -> bool {
-        let mut changed = false;
+    fn place(&mut self, instance: SceneInstance) {
+        if let Some(old) = self.instances.remove(&instance.pick_id) {
+            self.scene.remove_instance(old.id);
+        }
+        let Some(shape) = self.shapes.get(&instance.shape) else {
+            log::warn!("instance of unknown shape {}", instance.shape);
+            return;
+        };
+        let id = self.scene.add_instance(
+            shape.id,
+            instance.transform,
+            style(&instance, &self.highlight),
+        );
+        let placed = Placed {
+            id,
+            shape: instance.shape,
+            seen: instance,
+        };
+        self.instances.insert(instance.pick_id, placed);
+    }
+
+    /// Add, replace and remove shapes. Removing one drops its instances.
+    fn update_shapes(&mut self, source: &dyn SceneSource) {
         let mut kept = HashMap::new();
+        let mut dropped = HashSet::new();
         for shape in source.shapes() {
             let held = match self.shapes.remove(&shape.key) {
                 Some(held) if Arc::ptr_eq(&held.lods, &shape.lods) => held,
                 old => {
                     if let Some(old) = old {
                         self.scene.remove_shape(old.id);
+                        dropped.insert(shape.key);
                     }
-                    changed = true;
                     let id = self
                         .scene
                         .add_shape(shape.lods.as_ref().clone(), shape.bounds);
@@ -113,30 +130,32 @@ impl SceneSync {
             };
             kept.insert(shape.key, held);
         }
-        for (_, old) in self.shapes.drain() {
+        for (key, old) in self.shapes.drain() {
             self.scene.remove_shape(old.id);
-            changed = true;
+            dropped.insert(key);
         }
         self.shapes = kept;
-        changed
+        if !dropped.is_empty() {
+            self.instances.retain(|_, p| !dropped.contains(&p.shape));
+        }
     }
 
-    /// Pre-highlight one instance. Returns true if the highlight changed.
-    pub fn set_highlight(&mut self, pick_id: Option<u32>) -> bool {
-        if pick_id == self.highlight {
+    /// Pre-highlight these instances. Returns true if the highlight changed.
+    pub fn set_highlight(&mut self, picks: HashSet<u32>) -> bool {
+        if picks == self.highlight {
             return false;
         }
-        for (id, on) in [(self.highlight, false), (pick_id, true)] {
-            let Some(&n) = id.and_then(|id| self.by_pick.get(&id)) else {
+        for &pick in picks.symmetric_difference(&self.highlight) {
+            let Some(placed) = self.instances.get(&pick) else {
                 continue;
             };
-            let instance = self.instances[n].0;
-            if let Some(mut style) = self.scene.style(instance) {
-                style.highlighted = on;
-                self.scene.set_style(instance, style);
+            if let Some(mut style) = self.scene.style(placed.id) {
+                style.highlighted = picks.contains(&pick);
+                self.scene.set_style(placed.id, style);
             }
         }
-        self.highlight = pick_id;
+        self.highlight = picks;
+        self.highlight_revision += 1;
         true
     }
 }

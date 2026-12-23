@@ -7,8 +7,12 @@ use egui::{
     TextEdit, Ui, UiBuilder, Vec2,
 };
 
+use mf_cmd::Args;
+use serde_json::Value;
+
 use super::Ctx;
 use crate::branding::PRODUCT;
+use crate::doc::{self, recent};
 use crate::icons;
 use crate::strings::tr;
 use crate::theme::Look;
@@ -40,7 +44,7 @@ pub fn top(ui: &mut Ui, cx: &mut Ctx, search: &mut Search) {
         .layout(Layout::left_to_right(Align::Center));
     ui.scope_builder(builder, |ui| {
         compass(ui, cx);
-        let title = format!("{PRODUCT} | {}", cx.state.document_name());
+        let title = title(cx.state);
         let text = egui::RichText::new(title).size(look.s.text_title).strong();
         ui.add(egui::Label::new(text).truncate());
     });
@@ -57,6 +61,14 @@ pub fn top(ui: &mut Ui, cx: &mut Ctx, search: &mut Search) {
     search_field(ui, cx, search, field);
     ui.painter()
         .hline(bar.x_range(), bar.bottom(), look.border());
+}
+
+/// The product and the active document, marked while unsaved.
+pub fn title(state: &crate::state::AppState) -> String {
+    match state.session.active() {
+        Some(open) => format!("{PRODUCT} | {}", doc::marked_title(open)),
+        None => PRODUCT.to_owned(),
+    }
 }
 
 /// The round four-quadrant button that lists the workbenches.
@@ -77,8 +89,40 @@ fn compass(ui: &mut Ui, cx: &mut Ctx) {
                 ui.close();
             }
         }
+        ui.separator();
+        document_entries(ui, cx);
     });
     response.on_hover_text(tr("ui.compass"));
+}
+
+/// New, open and the recent files.
+fn document_entries(ui: &mut Ui, cx: &mut Ctx) {
+    for id in ["doc.new_part", "doc.new_product", "doc.open"] {
+        if let Some(meta) = cx.registry.meta(id)
+            && ui.button(&meta.label).clicked()
+        {
+            cx.invoke(id);
+            ui.close();
+        }
+    }
+    let recent = recent::list(&cx.state.config.settings);
+    if recent.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.label(egui::RichText::new(tr("ui.recent_files")).color(cx.look.c.text_dim));
+    for path in recent {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let shown = path.display().to_string();
+        if ui.button(name).on_hover_text(&shown).clicked() {
+            let args = Args::from([("path".to_owned(), Value::from(shown))]);
+            cx.queue.push(("doc.open".to_owned(), args));
+            ui.close();
+        }
+    }
 }
 
 fn paint_compass(ui: &Ui, look: &Look, rect: Rect, response: &Response) {
@@ -144,10 +188,17 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
         .settings
         .get_int("search.results")
         .unwrap_or(1);
+    let planned = cx
+        .state
+        .config
+        .settings
+        .get_bool("ui.show_planned_commands")
+        .unwrap_or(false);
     let hits: Vec<(String, String)> = cx
         .registry
         .search(&search.text)
         .into_iter()
+        .filter(|m| planned || cx.registry.enabled(&m.id, cx.state))
         .take(usize::try_from(limit).unwrap_or(1))
         .map(|m| (m.id.clone(), m.label.clone()))
         .collect();
@@ -209,11 +260,16 @@ fn search_field(ui: &mut Ui, cx: &mut Ctx, search: &mut Search, rect: Rect) {
 pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
     let look = *cx.look;
     let bar = ui.max_rect();
-    let mut close = None;
+    let active = cx.state.session.active().map(|d| d.id());
+    let tabs: Vec<(u64, bool, String)> = cx
+        .state
+        .session
+        .documents()
+        .map(|d| (d.id().0, Some(d.id()) == active, doc::marked_title(d)))
+        .collect();
+    let document = |id: u64| Args::from([("doc".to_owned(), Value::from(id))]);
     ui.horizontal_centered(|ui| {
-        for index in 0..cx.state.documents.len() {
-            let active = index == cx.state.active_document;
-            let name = cx.state.documents[index].clone();
+        for (id, active, name) in tabs {
             let response = ui.selectable_label(active, name);
             if active {
                 let under = response.rect.x_range();
@@ -221,24 +277,30 @@ pub fn tabs(ui: &mut Ui, cx: &mut Ctx) {
                 ui.painter()
                     .hline(under, bar.bottom() - look.s.line, stroke);
             }
-            if response.clicked() {
-                cx.state.active_document = index;
+            if response.clicked() && !active {
+                cx.queue.push(("doc.activate".to_owned(), document(id)));
             }
-            if response.middle_clicked() {
-                close = Some(index);
-            }
+            let mut close = response.middle_clicked();
             response.context_menu(|ui| {
                 if ui.button(tr("ui.tab.close")).clicked() {
-                    close = Some(index);
+                    close = true;
                     ui.close();
                 }
             });
+            if close {
+                cx.queue.push(("doc.close".to_owned(), document(id)));
+            }
         }
-        if icons::button(ui, &look, "plus", &cx.tooltip("file.new")).clicked() {
-            cx.invoke("file.new");
-        }
+        let plus = icons::button(ui, &look, "plus", &tr("ui.tab.new"));
+        Popup::menu(&plus).show(|ui| {
+            for id in ["doc.new_part", "doc.new_product"] {
+                if let Some(meta) = cx.registry.meta(id)
+                    && ui.button(&meta.label).clicked()
+                {
+                    cx.invoke(id);
+                    ui.close();
+                }
+            }
+        });
     });
-    if let Some(index) = close {
-        cx.state.close_document(index);
-    }
 }

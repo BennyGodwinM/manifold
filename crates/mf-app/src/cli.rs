@@ -2,21 +2,27 @@
 
 use std::path::PathBuf;
 
+use mf_cmd::Args;
 use mf_render::StandardView;
+
+use crate::script::Step;
 
 pub const HELP: &str = "\
 Usage: manifold [options]
 
-  --open <file>       document to open (stored; not used yet)
-  --run <cmd,cmd,..>  execute command ids at start
-  --demo              show the demonstration solids
-  --demo-stress <n>   show n instances of them in a grid
-  --view <name>       front, back, left, right, top, bottom or iso
-  --shot <file.png>   draw the window, save a picture of it and exit
-  --size <W>x<H>      window size
-  --theme oled|light  theme for this run only
-  --config <dir>      settings folder
-  --help              show this text";
+  --open <file>         open a document
+  --script <file.jsonl> run one {\"id\":..,\"args\":..} command per line
+  --run <id:{json}>     run a command at start (repeatable); also <id,id,..>
+  --batch               run --open/--script/--run with no window; print a JSON
+                        report and exit non-zero on the first failing command
+  --demo                build the demonstration part
+  --demo-stress <n>     build a product of n instances
+  --view <name>         front, back, left, right, top, bottom or iso
+  --shot <file.png>     draw the window, save a picture of it and exit
+  --size <W>x<H>        window size
+  --theme oled|light    theme for this run only
+  --config <dir>        settings folder
+  --help                show this text";
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum CliError {
@@ -31,16 +37,39 @@ pub enum CliError {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Options {
     pub help: bool,
-    /// The demonstration scene; also shown until documents can be loaded.
+    pub batch: bool,
     pub demo: bool,
     pub demo_stress: Option<usize>,
     pub view: Option<StandardView>,
     pub open: Option<PathBuf>,
-    pub run: Vec<String>,
+    pub script: Option<PathBuf>,
+    pub run: Vec<Step>,
     pub shot: Option<PathBuf>,
     pub size: Option<(f32, f32)>,
     pub theme: Option<String>,
     pub config: Option<PathBuf>,
+}
+
+/// `id:{json}` is one command with arguments; otherwise a comma-separated list.
+fn parse_run(value: &str) -> Option<Vec<Step>> {
+    let plain = |id: &str| Step {
+        id: id.to_owned(),
+        args: Args::new(),
+    };
+    match value.split_once(':') {
+        Some((id, args)) if args.trim_start().starts_with('{') => Some(vec![Step {
+            id: id.trim().to_owned(),
+            args: serde_json::from_str(args).ok()?,
+        }]),
+        _ => Some(
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(plain)
+                .collect(),
+        ),
+    }
 }
 
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, CliError> {
@@ -56,8 +85,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, CliError
                 out.demo = true;
                 continue;
             }
-            "--open" | "--run" | "--shot" | "--size" | "--theme" | "--config" | "--demo-stress"
-            | "--view" => {}
+            "--batch" => {
+                out.batch = true;
+                continue;
+            }
+            "--open" | "--script" | "--run" | "--shot" | "--size" | "--theme" | "--config"
+            | "--demo-stress" | "--view" => {}
             _ => return Err(CliError::Unknown(option)),
         }
         let value = args
@@ -69,20 +102,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, CliError
         };
         match option.as_str() {
             "--open" => out.open = Some(value.clone().into()),
+            "--script" => out.script = Some(value.clone().into()),
             "--shot" => out.shot = Some(value.clone().into()),
             "--config" => out.config = Some(value.clone().into()),
-            "--run" => out.run.extend(
-                value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned),
-            ),
+            "--run" => out.run.extend(parse_run(&value).ok_or_else(bad)?),
             "--size" => out.size = Some(parse_size(&value).ok_or_else(bad)?),
             "--demo-stress" => {
                 let count = value.parse().ok().filter(|n| *n > 0);
                 out.demo_stress = Some(count.ok_or_else(bad)?);
-                out.demo = true;
             }
             "--view" => out.view = Some(parse_view(&value).ok_or_else(bad)?),
             _ => match value.as_str() {
@@ -132,12 +159,17 @@ mod tests {
         let o = run("--size 1600x900 --theme light --run a,b --shot s.png").unwrap();
         assert_eq!(o.size, Some((1600.0, 900.0)));
         assert_eq!(o.theme.as_deref(), Some("light"));
-        assert_eq!(o.run, ["a", "b"]);
+        let ids: Vec<&str> = o.run.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
         assert_eq!(o.shot, Some("s.png".into()));
-        let o = run("--demo-stress 10000 --view top").unwrap();
+        let o = run("--demo-stress 10000 --view top --batch --script m.jsonl").unwrap();
         assert_eq!(o.demo_stress, Some(10000));
         assert_eq!(o.view, Some(StandardView::Top));
+        assert!(o.batch && o.script == Some("m.jsonl".into()));
         assert!(run("--demo").unwrap().demo);
+        let o = run(r#"--run feature.insert:{"kind":"prim.block","params":{"dx":2}}"#).unwrap();
+        assert_eq!(o.run[0].id, "feature.insert");
+        assert_eq!(o.run[0].args["params"]["dx"], 2);
     }
 
     #[test]
@@ -146,6 +178,7 @@ mod tests {
         assert!(matches!(run("--theme pink"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--view up"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--demo-stress 0"), Err(CliError::Bad { .. })));
+        assert!(matches!(run("--run a:{"), Err(CliError::Bad { .. })));
         assert!(matches!(run("--shot"), Err(CliError::Missing(_))));
         assert!(matches!(run("--nope"), Err(CliError::Unknown(_))));
     }

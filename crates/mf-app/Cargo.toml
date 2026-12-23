@@ -15,6 +15,9 @@ workspace = true
 [dependencies]
 mf-cmd = { path = "../mf-cmd" }
 mf-diag = { path = "../mf-diag" }
+mf-doc = { path = "../mf-doc" }
+mf-feat = { path = "../mf-feat" }
+mf-session = { path = "../mf-session" }
 mf-math = { path = "../mf-math" }
 mf-ops = { path = "../mf-ops" }
 mf-render = { path = "../mf-render" }

@@ -90,6 +90,29 @@ impl Gpu {
         self.renderer.stats()
     }
 
+    /// A PNG of the last picture scaled to `width` pixels.
+    pub fn capture(&self, width: u32) -> Option<Vec<u8>> {
+        let [w, h] = self.renderer.size();
+        if width == 0 || self.texture.is_none() {
+            return None;
+        }
+        let pixels = self
+            .renderer
+            .read_rgba(&self.device, &self.queue)
+            .map_err(|e| log::warn!("thumbnail: {e}"))
+            .ok()?;
+        let full = image::RgbaImage::from_raw(w, h, pixels)?;
+        let width = width.min(w);
+        let height = (u64::from(h) * u64::from(width) / u64::from(w.max(1))).max(1) as u32;
+        let small = image::imageops::thumbnail(&full, width, height);
+        let mut png = std::io::Cursor::new(Vec::new());
+        small
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(|e| log::warn!("thumbnail: {e}"))
+            .ok()?;
+        Some(png.into_inner())
+    }
+
     /// The pick id under a pixel of the last picture.
     pub fn pick(&self, pixel: [u32; 2]) -> Option<u32> {
         self.renderer

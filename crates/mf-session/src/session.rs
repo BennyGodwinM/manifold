@@ -64,6 +64,12 @@ impl Session {
         &self.options
     }
 
+    /// The options, to follow settings changed while running. They apply to
+    /// documents opened or created afterwards.
+    pub fn options_mut(&mut self) -> &mut SessionOptions {
+        &mut self.options
+    }
+
     /// The feature kinds and their schemas.
     pub fn features(&self) -> &FeatureRegistry {
         &self.features
@@ -147,6 +153,7 @@ impl Session {
             last_autosave: None,
             journal: None,
             pending_recovery: false,
+            preview: None,
         };
         self.documents.insert(id, open);
         self.active = Some(id);
