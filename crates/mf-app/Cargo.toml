@@ -1,0 +1,15 @@
+[package]
+name = "mf-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "manifold"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]

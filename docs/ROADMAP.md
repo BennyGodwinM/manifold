@@ -1,0 +1,66 @@
+# Manifold roadmap and hand-over note
+
+Read this first in a new session, then `docs/ARCHITECTURE.md`.
+
+## What the user decided (prompt-wizard interview, 2026-12-22)
+
+| Topic | Decision |
+|---|---|
+| Kernel | Pure Rust, written from scratch |
+| Dependencies | General-purpose crates allowed; all CAD-specific code ours |
+| Scope | Every CATIA workbench: Sketcher + Part Design, Generative Shape Design, Assembly Design, Drafting, "even the niche ones on 3DEXPERIENCE" |
+| Added during the interview | "Allow mechanisms" (kinematics); "electrical CAD too, system diagrams etc"; "Don't forget app logo" |
+| Enterprise means | Robustness and data safety; large-model performance; interoperability; automation and extensibility (all four) |
+| Interface | 3DEXPERIENCE layout and style, OLED colour scheme (true black, blue accent), light option kept |
+| Stage order | Solids first |
+| Name | Manifold |
+| Logo | Solid with a cut: isometric block with a pocket and one filleted edge, blue edges on black |
+| Platforms | Windows first, portable code |
+| Model scale | Full product, 10,000+ parts |
+| Publishing | Public MIT repository `BennyGodwinM/manifold` with a GitHub Pages guide; each release needs its own go-ahead |
+| Run length | Keep going stage after stage; hand off to a new session at about 300K context |
+| Method | "Effective use": lead session plans and verifies, Sonnet medium-effort workers build |
+
+Assumptions made by the lead session (not the user's words): nothing is copied from Dustbench
+or Stressfield; default units mm and degrees; "mechanisms" means a DMU-Kinematics-style
+workbench placed right after Assembly.
+
+## Stages
+
+| # | Stage | Contents | Status |
+|---|---|---|---|
+| 1 | Foundation | Workspace, mf-math, mf-geom, mf-topo, primitives + mass properties, tessellation, document model + undo + file format + autosave, command and settings registries, wgpu viewport, 3DEXPERIENCE shell, logo, CI, guide skeleton | in progress |
+| 2 | Sketcher + Part Design | Constraint solver, sketch tools, Pad, Pocket, Shaft, Groove, Hole, Rib, Slot, booleans, Fillet, Chamfer, Draft, Shell, patterns, mirror, parameters and formulas, sub-shape naming | not started |
+| 3 | Generative Shape Design | Wireframe, extrude/revolve/sweep/multi-section/fill/blend surfaces, offset, trim/split/join/heal, curve and surface intersections, analysis (curvature, draft, connect checker) | not started |
+| 4 | Assembly + Mechanisms | Product structure, instances, assembly constraints and solver, clash and clearance, bill of materials; joints, commands, laws, motion playback, swept volume, traces | not started |
+| 5 | Drafting | Sheets, projected/section/detail views with hidden-line removal, dimensions, GD&T, annotations, title blocks, PDF/DXF output | not started |
+| 6 | Exchange + Automation | STEP AP203/214/242, IGES, STL, 3MF, OBJ; scripting API, macro recording, batch mode, plug-in interface, design tables | not started |
+| 7 | Electrical + Systems | Logical/system and schematic diagrams, component and connector catalogues, 3-D harness routing, bundle sizing, flattening, logical-to-physical links | not started |
+| 8 | Niche workbenches | Sheet metal, weldments/structure, tubing and piping, composites plies, mould tooling, freeform (class-A style) surfacing, tolerancing analysis, rendering, knowledge rules, human/ergonomics placeholder | not started |
+
+## Stage 1 work packages
+
+| Pkg | Output | Depends on | Risk |
+|---|---|---|---|
+| A | `mf-math` | - | high |
+| B | `mf-doc` (graph, params, undo, container, autosave) | - | high |
+| C | `mf-render` (offscreen wgpu renderer, picking, camera) | - | routine |
+| D | `mf-cmd` + `mf-app` shell (layout, theme, settings) | - | routine |
+| E | Logo, icons, README, LICENSE, CI | - | routine |
+| F | `mf-geom` | A | high |
+| G | `mf-topo` + `mf-ops` primitives and mass properties | F | high |
+| H | `mf-tess` | G | high |
+| I | `mf-feat` + app integration (viewport, tree, open/save, undo, `--shot`) | B C D G H | high |
+| J | Guide site skeleton with stage 1 theory | G H | routine |
+
+## Performance budgets (to be measured and filled in)
+
+| Measure | Budget | Measured |
+|---|---|---|
+| Frame time, 10,000 instances of 100 distinct shapes, 5M triangles in view | under 16 ms | - |
+| Open a 10,000-instance product from display cache | under 2 s | - |
+| Tessellate a 500-face body at default quality | under 50 ms | - |
+
+## State log
+
+- 2026-12-22: project created, architecture and roadmap written, stage 1 started.
