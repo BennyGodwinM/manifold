@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Overview - Manifold</title>
+<meta name="description" content="Manifold, a CAD system written from scratch in Rust: status by stage, how to build and run it, and where to read next." />
+<link rel="icon" href="favicon.ico" />
+<link rel="stylesheet" href="assets/site.css" />
+<script src="assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="assets/logo.png" alt="" />
+<a class="name" href="index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="index.html" aria-current="page">Overview</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
+<li><a href="quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="guide/getting-started.html">Getting started</a></li>
+<li><a href="guide/interface.html">Interface</a></li>
+<li><a href="guide/navigation.html">Navigation</a></li>
+<li><a href="guide/part-design.html">Part design</a></li>
+<li><a href="guide/products.html">Products</a></li>
+<li><a href="guide/files.html">Files</a></li>
+<li><a href="guide/automation.html">Automation</a></li>
+<li><a href="guide/settings.html">Settings</a></li>
+<li><a href="guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="theory/tolerances.html">Tolerances</a></li>
+<li><a href="theory/predicates.html">Predicates</a></li>
+<li><a href="theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="theory/brep.html">Boundary representation</a></li>
+<li><a href="theory/mass-properties.html">Mass properties</a></li>
+<li><a href="theory/tessellation.html">Tessellation</a></li>
+<li><a href="theory/document-model.html">Document model</a></li>
+<li><a href="theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Manifold</h1>
+<p class="lead">A CAD system written from scratch in Rust, with a CATIA-style workflow: a compass, workbenches, a specification tree and an action bar. Geometry kernel, boundary representation, tessellator, document model, file format and renderer are all part of this repository.</p>
+
+<div class="status">
+<p><strong>Status: stage 1 of 8, nothing released yet.</strong> There are no downloads; you build it from source. You cannot yet sketch, pad or otherwise design a real part.</p>
+<p>The kernel and the document core (new, open, save, primitive solids, undo, instances, mass properties) are implemented and tested. Their use from the window is being finished.<!-- VERIFY-UI --></p>
+</div>
+
+<figure>
+<img src="assets/shots/view-demo-oled.png" width="1600" height="900" data-final="s1-part" alt="Manifold window in the dark theme: a specification tree at the left, six solids (sphere, block, cylinder, torus, cone, L-shaped prism), an action bar at the bottom and an axis triad at the bottom right." />
+<figcaption>The window showing six demonstration solids. The picture predates the connection of documents to the window: its tree entries are placeholders.</figcaption>
+</figure>
+
+<h2>Stages</h2>
+<div class="scroll"><table>
+<thead><tr><th>#</th><th>Stage</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Foundation: kernel, primitive solids, mass properties, tessellation, document model and file format, commands, viewport, application shell</td><td class="ok">in progress</td></tr>
+<tr><td>2</td><td>Sketcher and Part Design</td><td class="planned">planned</td></tr>
+<tr><td>3</td><td>Generative Shape Design</td><td class="planned">planned</td></tr>
+<tr><td>4</td><td>Assembly and Mechanisms</td><td class="planned">planned</td></tr>
+<tr><td>5</td><td>Drafting</td><td class="planned">planned</td></tr>
+<tr><td>6</td><td>Exchange and Automation</td><td class="planned">planned</td></tr>
+<tr><td>7</td><td>Electrical and Systems</td><td class="planned">planned</td></tr>
+<tr><td>8</td><td>Niche workbenches</td><td class="planned">planned</td></tr>
+</tbody></table></div>
+<p>Contents of each stage are listed in the <a href="roadmap.html">roadmap</a>.</p>
+
+<h2>Build and run</h2>
+<p>Rust 1.95 or newer is required. On the <code>windows-gnullvm</code> toolchain, generate three import libraries once first; see <a href="guide/getting-started.html">Getting started</a>.</p>
+<pre><code>git clone https://github.com/BennyGodwinM/manifold
+cd manifold
+cargo run -p mf-app</code></pre>
+
+<h2>Where to read next</h2>
+<ul>
+<li><a href="guide/getting-started.html">Getting started</a> and the rest of the user guide.</li>
+<li><a href="theory/tolerances.html">Theory</a>: the mathematics and conventions behind what stage 1 implements, each page naming its source files.</li>
+<li><a href="quality.html">Quality</a>: the requirements the code is held to, test counts and measured budgets.</li>
+<li><a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">Architecture</a> (in the repository).</li>
+</ul>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

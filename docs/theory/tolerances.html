@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tolerances - Manifold</title>
+<meta name="description" content="Model resolution, linear and angular tolerance, how comparisons are made, and why the kernel uses no literal epsilons." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html" aria-current="page">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Tolerances</h1>
+<p class="lead">Floating-point coordinates are never exact, so "the same point" has to mean something definite. Manifold states that meaning in one value type and passes it to every function that needs it.</p>
+
+<h2>The two tolerances</h2>
+<div class="scroll"><table>
+<thead><tr><th>Field</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>linear</code></td><td>10<sup>−5</sup> mm (10<sup>−8</sup> m)</td><td>Points closer than this are the same point; lengths below it are zero.</td></tr>
+<tr><td><code>angular</code></td><td>10<sup>−11</sup> rad</td><td>Directions closer than this are parallel.</td></tr>
+</tbody></table></div>
+<p>The internal length unit is the millimetre and angles are radians; display units are converted only at the user interface. The tolerance is stored in each document, so a file keeps the resolution it was built with, and geometry caches are keyed on it.</p>
+
+<h2>Comparisons</h2>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>a</mi><mo>≈</mo><mi>b</mi><mo>⇔</mo><mo>|</mo><mi>a</mi><mo>−</mo><mi>b</mi><mo>|</mo><mo>≤</mo><msub><mi>ε</mi><mi>L</mi></msub><mspace width="2em" /><mi mathvariant="bold">p</mi><mo>≈</mo><mi mathvariant="bold">q</mi><mo>⇔</mo><mo>‖</mo><mi mathvariant="bold">p</mi><mo>−</mo><mi mathvariant="bold">q</mi><mo>‖</mo><mo>≤</mo><msub><mi>ε</mi><mi>L</mi></msub></mrow></math>
+<p>Parallel and perpendicular tests work on unit directions and use the two-argument arctangent, which keeps full accuracy near 0 and near π/2 (an arccosine of the dot product does not):</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mtext>parallel:</mtext><mspace width="0.5em" /><mi>atan2</mi><mo>(</mo><mo>‖</mo><mi mathvariant="bold">a</mi><mo>×</mo><mi mathvariant="bold">b</mi><mo>‖</mo><mo>,</mo><mo>|</mo><mi mathvariant="bold">a</mi><mo>·</mo><mi mathvariant="bold">b</mi><mo>|</mo><mo>)</mo><mo>≤</mo><msub><mi>ε</mi><mi>A</mi></msub></mrow></math>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mtext>perpendicular:</mtext><mspace width="0.5em" /><mi>atan2</mi><mo>(</mo><mo>|</mo><mi mathvariant="bold">a</mi><mo>·</mo><mi mathvariant="bold">b</mi><mo>|</mo><mo>,</mo><mo>‖</mo><mi mathvariant="bold">a</mi><mo>×</mo><mi mathvariant="bold">b</mi><mo>‖</mo><mo>)</mo><mo>≤</mo><msub><mi>ε</mi><mi>A</mi></msub></mrow></math>
+<p>A zero or non-finite vector is never reported as parallel or perpendicular to anything. Two angles are equal if their difference, reduced to (−π, π], is within the angular tolerance. Angles are normalised either to [0, 2π) or to (−π, π].</p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" role="img" aria-label="Two points within a sphere of radius epsilon are one point; two directions within a cone of half angle epsilon are parallel.">
+<circle class="faint" cx="140" cy="70" r="55" /><circle class="dot" cx="140" cy="70" r="4" /><circle class="dot" cx="170" cy="50" r="4" />
+<path class="accent" d="M140 70 L101 109" /><text x="128" y="112">ε_L</text><text x="140" y="142" text-anchor="middle">same point</text>
+<path class="line" d="M360 120 L600 40" /><path class="faint" d="M360 120 L585 12 M360 120 L610 68" />
+<path class="accent" d="M360 120 L590 30" /><text x="530" y="112">half angle ε_A</text><text x="480" y="142" text-anchor="middle">parallel directions</text>
+</svg>
+<figcaption>Not to scale.</figcaption>
+</figure>
+
+<h2>Why no literal epsilons</h2>
+<p>A constant such as <code>1e-9</code> written inside a function is a hidden decision: it has a unit nobody stated, it cannot follow the document, and two functions with different constants disagree about whether an edge is degenerate. Library functions therefore take <code>&amp;Tol</code> as an argument. This is a ground rule of the <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">architecture</a>.</p>
+<p>Numerical work also has constants that describe <em>arithmetic</em>, not the model: rounding bounds expressed as multiples of machine epsilon (as in <a href="predicates.html">predicates</a> and <a href="mass-properties.html">quadrature</a>). Those are not model tolerances.</p>
+<p>Tolerance is not used to decide which side of a line a point is on; that is done exactly by the <a href="predicates.html">predicates</a>.</p>
+
+<h2>Frames</h2>
+<p>A frame is an origin with a right-handed orthonormal basis (x, y, z). Building one from a z axis and an x hint projects the hint twice onto the plane normal to z (the second pass removes the rounding of the first) and fails if the hint is parallel to z within the angular tolerance. A frame read from a file is accepted only if it is orthonormal within a small fixed bound.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Unit tests check the default values, the parallel and perpendicular decisions on both sides of the limit, rejection of zero and non-finite input, and frame construction; property tests exercise angle normalisation and frame transforms. Body validity tests include one showing that the tolerance, not a constant, decides whether a defect is reported.</p></div>
+<p class="source">Source: <code>crates/mf-math/src/tol.rs</code>, <code>crates/mf-math/src/angle.rs</code>, <code>crates/mf-math/src/frame.rs</code>, <code>crates/mf-doc</code> (stored document tolerance).</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

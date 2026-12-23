@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Products - Manifold</title>
+<meta name="description" content="Products, instances, shared shapes, lightweight opening and the 10,000-instance stress command." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html" aria-current="page">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Products</h1>
+<div class="status"><p>A product places parts in space. Assembly constraints, mechanisms and bills of materials are <span class="planned">planned for stage 4</span>. The behaviour below is implemented in the document core; in the window, the Assembly section of the action bar offers New Product, Existing Component and Refresh Links.<!-- VERIFY-UI --></p></div>
+
+<h2>Definitions and instances</h2>
+<p>A new product contains a <strong>Definitions</strong> folder. A definition is a part body (or a group) stored there; it is not drawn by itself. An <strong>instance</strong> places something at a rigid transform. Its source is either:</p>
+<ul>
+<li>a definition in the same product (<code>product.insert_instance</code> with <code>definition</code>), or</li>
+<li>a part or product file (<code>path</code>), relative to the product file. The product must have been saved first.</li>
+</ul>
+<p>Instances go under the root or under an assembly group (<code>asm.group</code>). A group's instances may themselves refer to assemblies; placements multiply down the chain. An instance that would contain itself is refused.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" role="img" aria-label="Three instances refer to one definition, which holds one shared mesh.">
+<rect class="fill" x="20" y="70" width="170" height="44" rx="8" /><text x="105" y="97" text-anchor="middle">Definition (one mesh)</text>
+<rect class="fill" x="440" y="10" width="180" height="38" rx="8" /><text x="530" y="34" text-anchor="middle">Instance, transform T1</text>
+<rect class="fill" x="440" y="72" width="180" height="38" rx="8" /><text x="530" y="96" text-anchor="middle">Instance, transform T2</text>
+<rect class="fill" x="440" y="134" width="180" height="38" rx="8" /><text x="530" y="158" text-anchor="middle">Instance, transform T3</text>
+<path class="accent" d="M438 29 C330 29 300 80 192 88 M438 91 H192 M438 153 C330 153 300 104 192 98" />
+</svg>
+<figcaption>Geometry is built and tessellated once per definition, however often it is placed.</figcaption>
+</figure>
+
+<h2>Referenced files</h2>
+<p>A referenced file is read once per refresh, whatever the number of instances. A missing or unreadable file is reported against each instance that uses it, and the rest of the product still opens. <code>product.refresh</code> reads referenced files again; saving an open part updates open products that use it. Reference chains are limited to 16 files. Paths that are absolute, leave the product's folder or name a device are refused; see <a href="files.html">Files</a>.</p>
+
+<h2>Shared shapes</h2>
+<p>Meshes are keyed by the content of the solid, so identical definitions share one mesh, and instances add only a transform and a colour. Identical primitives placed by their own <code>placement</code> parameter are different solids and do not share; use instances for repetition.</p>
+
+<h2>Lightweight and design mode</h2>
+<p>A file opens with its tree and its display cache, without running the geometry kernel, when the cache matches the file and the current detail settings (<em>lightweight</em>). The first edit that needs geometry switches to <em>design</em> mode; <code>doc.design_mode</code> does so on request. Moving or hiding an instance keeps a product lightweight.</p>
+
+<h2>Stress test</h2>
+<p><code>debug.stress_product</code> creates an unsaved product named "Stress": by default 100 distinct shapes (1 to 1,000) and 10,000 instances on a square grid with 40 mm spacing. A product may expand to at most 1,000,000 instances (<code>product.max_instances</code>).</p>
+<p><code>manifold --demo-stress 10000</code> builds such a product at start-up.<!-- VERIFY-UI --></p>
+<figure>
+<img src="../assets/shots/view-stress.png" width="1600" height="900" data-final="s1-product" alt="A square grid of ten thousand small coloured solids with a statistics box: 10000 of 10000 instances, 6 draw calls, 5,421,340 triangles." />
+<figcaption>An earlier demonstration scene of 10,000 copies, with the statistics overlay: 10,000 instances, 5,421,340 triangles, 6 draw calls. The frame time shown is CPU time only.</figcaption>
+</figure>
+<p>Measured timings are in <a href="../quality.html">Quality</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

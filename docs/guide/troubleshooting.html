@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Troubleshooting - Manifold</title>
+<meta name="description" content="Where the logs and crash reports are, settings problems, and linker errors with the windows-gnullvm toolchain." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Troubleshooting</h1>
+
+<h2>Where things are</h2>
+<p>The settings folder is <code>Manifold</code> inside the operating system's configuration folder (on Windows <code>%APPDATA%\Manifold</code>), or the folder given with <code>--config</code>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Item</th><th>Location in the settings folder</th></tr></thead>
+<tbody>
+<tr><td>Settings and key bindings</td><td><code>settings.json</code></td></tr>
+<tr><td>Log</td><td><code>logs\manifold.log</code>; older files <code>manifold.1.log</code> and so on</td></tr>
+<tr><td>Crash reports</td><td><code>crashes\crash-*.json</code></td></tr>
+<tr><td>Translations</td><td><code>lang\&lt;code&gt;.json</code></td></tr>
+</tbody></table></div>
+
+<h2>Log</h2>
+<p><kbd>F12</kbd> shows recent lines with a level filter and the path of the file. Each line holds a UTC time, level, source and message. The file is rotated at 5 MiB and 5 files are kept (<code>log.max_mb</code>, <code>log.files</code>). Set <code>log.level</code> to <code>debug</code> before reproducing a problem. If the file cannot be written, lines go to standard error and the program carries on.</p>
+
+<h2>Crash reports</h2>
+<p>If the program crashes, a JSON report is written with the time, version, operating system, thread, message, source location, call stack and the last 100 log lines (<code>crash.log_lines</code>). The next start shows a notice with the report's path; closing it marks it as seen. The newest 20 reports are kept. Read a report before sharing it: log lines can contain file paths.</p>
+
+<h2>Settings problems</h2>
+<p>If <code>settings.json</code> cannot be parsed, it is copied to <code>settings.json.bad</code> and the program starts with defaults and says so. A single unusable entry is rejected with a warning; the others apply. Entries written by other versions are preserved. Delete the file to start afresh.</p>
+
+<h2>Build and link errors on windows-gnullvm</h2>
+<div class="scroll"><table>
+<thead><tr><th>Symptom</th><th>Remedy</th></tr></thead>
+<tbody>
+<tr><td>The build stops with a message naming <code>tools\make-import-libs.ps1</code>, or the linker cannot find <code>shell32</code>, <code>gdi32</code> or <code>advapi32</code></td><td><code>rustup component add llvm-tools</code>, then <code>powershell -ExecutionPolicy Bypass -File tools\make-import-libs.ps1</code></td></tr>
+<tr><td>The script reports that a tool is missing</td><td>Check that <code>llvm-tools</code> was added to the toolchain in use</td></tr>
+<tr><td>Linker not found or wrong linker</td><td>Build from inside the repository so that <code>.cargo\config.toml</code> (which selects <code>rust-lld</code>) applies; a <code>RUSTFLAGS</code> variable in your environment overrides it</td></tr>
+<tr><td>Errors from an OpenGL library</td><td>The OpenGL backend is deliberately not built with this toolchain; do not enable it</td></tr>
+</tbody></table></div>
+
+<h2>The 3-D view is empty or off</h2>
+<p>"no wgpu render state" in the log means no usable graphics device was found. Update the graphics driver. If frames are slow, turn on <code>view.stats_overlay</code> and set <code>render.samples</code> to 1.</p>
+
+<h2>Reporting a problem</h2>
+<p>Open an issue at <a href="https://github.com/BennyGodwinM/manifold/issues">github.com/BennyGodwinM/manifold/issues</a> with the version, the steps, the relevant log lines and, after a crash, the report.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

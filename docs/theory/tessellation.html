@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tessellation - Manifold</title>
+<meta name="description" content="Edge sampling to chord and angle tolerance, shared edge points for watertight meshes, constrained Delaunay triangulation and levels of detail." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html" aria-current="page">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Tessellation</h1>
+<p class="lead">The graphics processor draws triangles. A body is turned into a mesh that stays within stated limits of the true surfaces and has no cracks between faces.</p>
+
+<h2>Three steps</h2>
+<ol>
+<li>Every edge is sampled once, to the chord and angle limits and to the grid density of the faces using it.</li>
+<li>Every face is triangulated in its (u, v) rectangle with a constrained Delaunay triangulation; its boundary points are the edge samples.</li>
+<li>Face meshes are joined in face-id order. Edges and faces are processed in parallel, and the output does not depend on the number of threads.</li>
+</ol>
+
+<h2>Chord and angle tolerance</h2>
+<p>For an arc of radius r cut into steps of angle θ, the largest gap between arc and chord (the sagitta) is</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>h</mi><mo>=</mo><mi>r</mi><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>cos</mi><mfrac><mi>θ</mi><mn>2</mn></mfrac><mo>)</mo></mrow></mrow></math>
+<p>The step used for an analytic surface direction takes half of the chord limit c (the other half is left for the triangles) and never exceeds the angle limit:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>θ</mi><mo>=</mo><mi>min</mi><mrow><mo>(</mo><mn>2</mn><mi>arccos</mi><mo>(</mo><mn>1</mn><mo>−</mo><mfrac><mrow><mi>c</mi><mo>/</mo><mn>2</mn></mrow><mi>r</mi></mfrac><mo>)</mo><mo>,</mo><msub><mi>θ</mi><mi>max</mi></msub><mo>)</mo></mrow></mrow></math>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" role="img" aria-label="An arc, its chord, the sagitta h and the step angle theta.">
+<path class="line" d="M180 110 A180 180 0 0 1 460 110" /><path class="accent" d="M180 110 H460" />
+<path class="faint" d="M180 110 L320 223 M460 110 L320 223" /><path class="line" d="M320 110 V44 M314 54 L320 44 L326 54 M314 100 L320 110 L326 100" />
+<text x="330" y="80">h</text><text x="230" y="130">chord</text><text x="420" y="50">surface</text><text x="320" y="144" text-anchor="middle">step angle θ at the centre</text>
+</svg>
+</figure>
+<p>A full turn also gets at least a minimum number of segments. A torus always gets at least 6 cells each way and its chord limit is held below a quarter of the tube radius, so facets cannot face the wrong way. Each face has a cap on grid points (200,000); where it applies, the tolerances may not be met. The chord limit is a sampling target, not a proven bound for arbitrary NURBS geometry.</p>
+
+<h2>Watertight by construction</h2>
+<p>Each edge is discretised once. Both faces take those parameter values, and their boundary vertices get positions from the same list, so the two sides are bit-identical: there is no gap to close. Edge ends are the vertex points exactly. Lines and circles are spaced evenly; other curves start from their adaptive samples and are subdivided further where a face's grid needs it.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 140" role="img" aria-label="Two faces share the sample points of their common edge.">
+<path class="fill" d="M60 20 L320 30 L330 70 L322 112 L70 120 Z" /><path class="fill" d="M320 30 L580 16 L570 118 L322 112 L330 70 Z" />
+<path class="line" d="M60 20 L330 70 L70 120 M580 16 L330 70 L570 118" />
+<path class="accent" d="M320 30 L330 70 L322 112" /><circle class="dot" cx="320" cy="30" r="5" /><circle class="dot" cx="330" cy="70" r="5" /><circle class="dot" cx="322" cy="112" r="5" />
+<text x="190" y="136" text-anchor="middle">face A</text><text x="460" y="136" text-anchor="middle">face B</text><text x="326" y="16" text-anchor="middle">shared samples</text>
+</svg>
+</figure>
+
+<h2>Inside a face</h2>
+<p>The parameter rectangle is rescaled so that one grid cell is a unit square (planes keep a uniform scale). Interior grid points are placed inside the loops, at least 0.3 cell from the boundary, with a tiny fixed offset so that they are not all co-circular.</p>
+<h3>Constrained Delaunay triangulation</h3>
+<p>A triangulation is Delaunay when no point lies inside the circle through any triangle's corners; this avoids needless slivers. Points are inserted in lexicographic order with edge flips, using the exact <a href="predicates.html">orientation and in-circle predicates</a>. Loop segments are then forced in by flipping the edges that cross them (Sloan's method), and the Delaunay condition is restored elsewhere. A triangle is kept if it is enclosed by an odd number of loop boundaries. Triangles that collapse at a pole are dropped.</p>
+<p>Normals come from the surface, so shading is smooth across a face and sharp across edges; at poles they are the mean of the limit normals around the collapsed side. Triangles are counter-clockwise seen from outside.</p>
+
+<h2>Levels of detail</h2>
+<div class="scroll"><table>
+<thead><tr><th>Level</th><th>Chord tolerance</th><th>Angle tolerance</th><th>Minimum segments per turn</th></tr></thead>
+<tbody>
+<tr><td>0 (fine)</td><td>0.02 mm</td><td>10°</td><td>32</td></tr>
+<tr><td>1</td><td>0.1 mm</td><td>20°</td><td>16</td></tr>
+<tr><td>2 (coarse)</td><td>0.5 mm</td><td>40°</td><td>8</td></tr>
+</tbody></table></div>
+<p>The session defines these as settings. Which level is drawn is decided per instance by the <a href="rendering.html">renderer</a>.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Meshes of every primitive must be closed at three tolerances, stay closed at the coarsest settings and small caps, and respect the edge-length limit; area and volume are compared with closed forms and must converge as tolerances shrink; holes must stay empty; the triangulator is checked for the Delaunay property on random, lattice and co-circular input; one thread and eight must give identical bytes.</p></div>
+<p class="source">Source: <code>crates/mf-tess/src/</code> (<code>lib.rs</code>, <code>edges.rs</code>, <code>face.rs</code>, <code>cdt.rs</code>, <code>options.rs</code>), <code>crates/mf-geom/src/surface/mod.rs</code> (step angle); tests in <code>crates/mf-tess/tests/</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

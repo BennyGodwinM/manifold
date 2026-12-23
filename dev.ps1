@@ -1,4 +1,4 @@
-# Build helper. Usage:  .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny
+# Build helper. Usage:  .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny | site
 #
 #   test    cargo test --workspace
 #   lint    format check, then clippy with warnings as errors
@@ -6,6 +6,7 @@
 #   shot    renders the window to a picture and exits (manifold --shot <file>)
 #   brand   regenerates the logo PNG and ICO files from the SVG sources
 #   deny    licence, advisory, duplicate and source checks (needs cargo-deny)
+#   site    checks the guide site in docs/ (links, well-formedness, contrast)
 param(
     [string]$cmd = "run",
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$rest
@@ -42,8 +43,9 @@ try {
         "shot"  { cargo run -p mf-app -- --shot @rest }
         "brand" { cargo run --manifest-path tools/brandgen/Cargo.toml --release }
         "deny"  { cargo deny check -W unmaintained @rest }
+        "site"  { & "$PSScriptRoot\tools\check-site.ps1" }
         default {
-            Write-Host "Usage: .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny"
+            Write-Host "Usage: .\dev.ps1 test | lint | run [args] | shot <file.png> | brand | deny | site"
             exit 2
         }
     }

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Quality - Manifold</title>
+<meta name="description" content="The enterprise bar and how each row is met today, test counts per crate, and measured performance budgets." />
+<link rel="icon" href="favicon.ico" />
+<link rel="stylesheet" href="assets/site.css" />
+<script src="assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="assets/logo.png" alt="" />
+<a class="name" href="index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
+<li><a href="quality.html" aria-current="page">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="guide/getting-started.html">Getting started</a></li>
+<li><a href="guide/interface.html">Interface</a></li>
+<li><a href="guide/navigation.html">Navigation</a></li>
+<li><a href="guide/part-design.html">Part design</a></li>
+<li><a href="guide/products.html">Products</a></li>
+<li><a href="guide/files.html">Files</a></li>
+<li><a href="guide/automation.html">Automation</a></li>
+<li><a href="guide/settings.html">Settings</a></li>
+<li><a href="guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="theory/tolerances.html">Tolerances</a></li>
+<li><a href="theory/predicates.html">Predicates</a></li>
+<li><a href="theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="theory/brep.html">Boundary representation</a></li>
+<li><a href="theory/mass-properties.html">Mass properties</a></li>
+<li><a href="theory/tessellation.html">Tessellation</a></li>
+<li><a href="theory/document-model.html">Document model</a></li>
+<li><a href="theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Quality</h1>
+<p class="lead">The <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">architecture</a> sets a bar that applies to every crate at every stage. This page says how each row is met today, including what is not yet covered.</p>
+
+<h2>The bar</h2>
+<div class="scroll"><table>
+<thead><tr><th>Area</th><th>Requirement</th><th>Today</th></tr></thead>
+<tbody>
+<tr><td>Never lose work</td><td>Atomic saves, autosave journal, crash report that leaves the journal, transactional operations</td><td>Saves are atomic, edits are transactions, journals and crash reports exist; tested in the library crates (failed writes, failing evaluators, recovery). Autosave and the recovery offer in the window are being finished.<!-- VERIFY-UI --></td></tr>
+<tr><td>Files outlive versions</td><td>A golden file per schema version, loaded forever; newer files refused</td><td>Golden files for schema versions 1 and 2 and migration tests</td></tr>
+<tr><td>Hostile input</td><td>No parser panics, hangs or allocates without bound</td><td>Mutation and truncation tests on the container, display cache, mesh format and serialised bodies</td></tr>
+<tr><td>Valid geometry</td><td>Every returned body passes <code>Body::check</code>; closed-form comparisons</td><td>Checked by every builder; primitives compared with exact volume, area, centroid and inertia</td></tr>
+<tr><td>Determinism</td><td>Same input, same bits, any thread count</td><td>One thread against eight for meshes; determinism tests for sessions and mass properties</td></tr>
+<tr><td>Performance</td><td>Budgets measured; a regression fails the stage</td><td>See below; frame time is not yet measured</td></tr>
+<tr><td>Supply chain</td><td>Permissive licences, no known advisories, locked, few dependencies</td><td><code>cargo deny</code> in CI. Two named exceptions in <code>deny.toml</code>: <code>option-ext</code> (MPL-2.0, through the <code>dirs</code> crate) and the fonts in <code>epaint_default_fonts</code> (OFL-1.1, Ubuntu font licence)</td></tr>
+<tr><td>Diagnostics</td><td>Rotating log, errors with context, nothing silent</td><td>Log and crash reports; errors name the node or line</td></tr>
+<tr><td>Automation parity</td><td>Every UI action is a command with arguments</td><td>A test requires every action-bar button and session command to be registered</td></tr>
+<tr><td>Reach</td><td>One string table, accessible names, keyboard reachable</td><td>String table with a test that no visible text is missing from it; accessible names used by the UI tests. Full keyboard reachability has not been audited</td></tr>
+<tr><td>Untrusted files</td><td>Opening never runs code or leaves the document's folder unasked</td><td>Reference paths are validated textually, with traversal tests; symbolic links are not inspected</td></tr>
+<tr><td>Honest status</td><td>State what works and what does not</td><td>This guide; nothing has been released</td></tr>
+</tbody></table></div>
+
+<h2>Tests</h2>
+<p>Tests passing on 2026-12-23 on Windows, counted by running <code>cargo test -p</code> for each finished crate. The application crate is still being worked on and is not counted.</p>
+<div class="scroll"><table>
+<thead><tr><th>Crate</th><th>Tests</th></tr></thead>
+<tbody>
+<tr><td><code>mf-math</code></td><td>106</td></tr>
+<tr><td><code>mf-geom</code></td><td>125</td></tr>
+<tr><td><code>mf-topo</code></td><td>85</td></tr>
+<tr><td><code>mf-ops</code></td><td>69</td></tr>
+<tr><td><code>mf-tess</code></td><td>75</td></tr>
+<tr><td><code>mf-doc</code></td><td>108</td></tr>
+<tr><td><code>mf-feat</code></td><td>34</td></tr>
+<tr><td><code>mf-session</code></td><td>53</td></tr>
+<tr><td><code>mf-cmd</code></td><td>42</td></tr>
+<tr><td><code>mf-diag</code></td><td>38</td></tr>
+<tr><td><code>mf-render</code></td><td>13</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>748</strong></td></tr>
+</tbody></table></div>
+<p>Continuous integration runs format, lint and tests on Windows and Linux; GPU tests are skipped on Linux.</p>
+
+<h2>Performance budgets</h2>
+<div class="scroll"><table>
+<thead><tr><th>Measure</th><th>Budget</th><th>Measured</th></tr></thead>
+<tbody>
+<tr><td>Frame time, 10,000 instances of 100 shapes, 5 million triangles in view</td><td>under 16 ms</td><td>not yet measured</td></tr>
+<tr><td>Open a 10,000-instance product from its display cache</td><td>under 2 s</td><td>73 ms</td></tr>
+<tr><td>First scene snapshot of that product</td><td>under 200 ms</td><td>0.9 ms</td></tr>
+<tr><td>Scene update after editing one instance</td><td>under 5 ms</td><td>0.02 ms</td></tr>
+<tr><td>Tessellate a 500-face body at default quality</td><td>under 50 ms</td><td>3.5 ms</td></tr>
+<tr><td><code>Body::check</code> on a 500-face prism</td><td>under 5 ms</td><td>2.6 ms</td></tr>
+</tbody></table></div>
+<p>Measured in release builds on the development PC, as recorded in the <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ROADMAP.md">roadmap</a>.</p>
+
+<h2>Known gaps</h2>
+<ul>
+<li>Members of a part body are tracked through a hidden list, to be redesigned in stage 2.</li>
+<li>Identical primitives at different positions do not share a mesh.</li>
+<li>Holes nested inside holes are not detected by the body check.</li>
+<li>Closest point on a NURBS is not proven to be the global minimum.</li>
+<li>There is no editor for rearranging the action bar.</li>
+</ul>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

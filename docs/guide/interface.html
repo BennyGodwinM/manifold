@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Interface - Manifold</title>
+<meta name="description" content="The parts of the Manifold window: compass, command search, document tabs, specification tree, action bar, status line, panels, Preferences and themes." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html" aria-current="page">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Interface</h1>
+<p class="lead">The window has a top bar, document tabs, the 3-D view with the specification tree and action bar floating over it, and a status line.</p>
+
+<figure>
+<img src="../assets/shots/view-demo-light.png" width="1600" height="900" data-final="s1-light" alt="Manifold window in the light theme with the tree, six demonstration solids, the action bar with the Model section open and the status line." />
+<figcaption>The light theme. This picture was taken before documents were connected to the window: its tree entries and some action-bar icons are placeholders.</figcaption>
+</figure>
+
+<h2>Top bar</h2>
+<h3>Compass</h3>
+<p>The round four-quadrant button at the top left lists the workbenches: <strong>Part Design</strong> and <strong>Assembly Design</strong>. Switching to a part or a product selects the matching one.<!-- VERIFY-UI --></p>
+<h3>Command search</h3>
+<p><kbd>Ctrl</kbd>+<kbd>F</kbd> puts the cursor in the search field. Every word you type must appear in a command's name, id or tooltip. Names that start with the text come first, then names containing every word, then other matches. Use the arrow keys and <kbd>Enter</kbd>, or click. The number of results is the <code>search.results</code> setting (default 8).</p>
+<p>The two buttons at the right open Help (<kbd>F1</kbd>) and Preferences (<kbd>Ctrl</kbd>+<kbd>,</kbd>).</p>
+
+<h2>Documents and tabs</h2>
+<p>With no document open, the window offers New Part, New Product, Open and the recent files. Each open document has a tab; an asterisk marks unsaved changes. The <strong>+</strong> button offers a new part or product. Click a tab to switch; middle-click it or use its menu to close it. Closing a document with unsaved changes asks: <em>Save and Close</em>, <em>Discard and Close</em> or <em>Keep</em>.<!-- VERIFY-UI --></p>
+
+<h2>Specification tree</h2>
+<p>The tree is drawn over the view without a panel behind it. <kbd>F3</kbd> shows or hides it.</p>
+<ul>
+<li>Click a row to select it; with a modifier key, add it to the selection. The view highlights the same selection.<!-- VERIFY-UI --></li>
+<li>Double-click a feature to edit its values.<!-- VERIFY-UI --></li>
+<li><kbd>F2</kbd> or the context menu renames; <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> cancels.<!-- VERIFY-UI --></li>
+<li>The context menu also offers Edit, Hide/Show, Suppress, Delete and Mass Properties.<!-- VERIFY-UI --></li>
+<li>Hidden nodes are dimmed and a node in error carries a red mark.<!-- VERIFY-UI --></li>
+</ul>
+
+<h2>Action bar</h2>
+<p>The floating bar at the bottom holds the commands of the current workbench in sections. Click a section name to show it, the chevron to collapse the bar, and <kbd>F4</kbd> to hide it.</p>
+<div class="scroll"><table>
+<thead><tr><th>Section</th><th>Commands</th></tr></thead>
+<tbody>
+<tr><td>Standard</td><td>New Part, Open, Save, Save As, Undo, Redo</td></tr>
+<tr><td>Model (Part Design)</td><td>Block, Cylinder, Cone, Sphere, Torus, Prism, Plane</td></tr>
+<tr><td>Review (Part Design)</td><td>Mass Properties, Hide/Show, Suppress, Delete, Fit All</td></tr>
+<tr><td>Assembly (Assembly Design)</td><td>New Product, Existing Component, Refresh Links, Mass Properties, Hide/Show, Delete</td></tr>
+<tr><td>View</td><td>Fit All, the seven standard views, Projection</td></tr>
+<tr><td>Tools</td><td>Preferences, Tree, Action Bar, Theme, Record, Log</td></tr>
+</tbody></table></div>
+<p>The bar holds only commands that work. Tools of later stages (sketch, pad, pocket, fillet and so on) are hidden unless <code>ui.show_planned_commands</code> is on, and then appear disabled.<!-- VERIFY-UI --></p>
+
+<h2>Prompt and status line</h2>
+<p>The left side of the bottom line shows the prompt: what the program is waiting for, or the result of the last command. The right side shows a recording mark while a macro records, the number of selected items and the display units. Errors and saved macros also appear as notifications that disappear after <code>ui.notification_seconds</code>.<!-- VERIFY-UI --></p>
+
+<h2>Feature panel</h2>
+<p>Choosing a primitive opens a panel with its parameters and previews the result as you type (after <code>ui.preview_debounce_ms</code>). <strong>OK</strong> keeps it as a single undo step; <strong>Cancel</strong> or <kbd>Esc</kbd> leaves no trace. A value that cannot be used is explained in the panel, which stays open. The same panel edits an existing feature.<!-- VERIFY-UI --></p>
+<p>Other windows: the mass-properties panel, the log viewer (<kbd>F12</kbd>), Help with the key bindings, the offer to recover unsaved work, and a notice after a crash.<!-- VERIFY-UI --></p>
+
+<h2>Preferences</h2>
+<p>The Preferences window is generated from the list of settings, grouped by category, with a <strong>Key bindings</strong> page. Its search field looks through settings and commands. Each row has <strong>Reset</strong>; <strong>Reset all</strong> restores every setting and binding. Changes apply at once and are saved to <code>settings.json</code>. See <a href="settings.html">Settings</a>.</p>
+
+<h2>Themes</h2>
+<p>Two themes: <strong>OLED</strong> (true black background, blue accent; the default) and <strong>Light</strong>. Switch with the Theme button in the Tools section, or set <code>ui.theme</code>. Every theme colour can be changed in Preferences.</p>
+
+<h2>File dialogs</h2>
+<p>Open and Save As use the system dialog or, if <code>files.native_dialogs</code> is off, a built-in browser.<!-- VERIFY-UI --></p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

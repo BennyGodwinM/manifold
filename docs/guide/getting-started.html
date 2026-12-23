@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Getting started - Manifold</title>
+<meta name="description" content="Prerequisites, cloning, the Windows import-library script, building, running and command-line flags." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html" aria-current="page">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Getting started</h1>
+<p class="lead">Manifold is built from source. There is no installer or release yet.</p>
+
+<h2>Prerequisites</h2>
+<ul>
+<li>Git.</li>
+<li>Rust 1.95 or newer (<code>rust-version</code> in the root <code>Cargo.toml</code>).</li>
+<li>Windows 11 is the primary platform. Continuous integration also builds on Ubuntu.</li>
+<li>A graphics driver for Direct3D 12 or Vulkan (Windows), Vulkan (Linux) or Metal (macOS, not tested). The OpenGL backend is not built.</li>
+</ul>
+<p>On Linux, install the development packages the CI job uses:</p>
+<pre><code>sudo apt-get install pkg-config libgtk-3-dev libxkbcommon-dev libwayland-dev \
+  libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+  libfontconfig1-dev libvulkan1 mesa-vulkan-drivers</code></pre>
+
+<h2>Clone</h2>
+<pre><code>git clone https://github.com/BennyGodwinM/manifold
+cd manifold</code></pre>
+
+<h2>Import libraries (windows-gnullvm only)</h2>
+<p>The <code>x86_64-pc-windows-gnullvm</code> toolchain does not ship import libraries for <code>shell32</code>, <code>gdi32</code> and <code>advapi32</code>, which the clipboard needs. The MSVC toolchain does not need this step. Run once:</p>
+<pre><code>rustup component add llvm-tools
+powershell -ExecutionPolicy Bypass -File tools\make-import-libs.ps1</code></pre>
+<p>The libraries are written to <code>tools\implib\&lt;target&gt;\</code>. For ARM64 add <code>-Target aarch64-pc-windows-gnullvm</code>. If they are missing, the build stops and prints this command. The linker settings for this toolchain (<code>rust-lld</code>) are already in <code>.cargo\config.toml</code>.</p>
+
+<h2>Build and run</h2>
+<pre><code>cargo run -p mf-app              # debug build
+cargo run --release -p mf-app    # optimised build</code></pre>
+<p>The program is called <code>manifold</code>. On Windows, <code>dev.ps1</code> wraps the common tasks:</p>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>.\dev.ps1 run</code></td><td>Build and start the application.</td></tr>
+<tr><td><code>.\dev.ps1 test</code></td><td>Run the tests.</td></tr>
+<tr><td><code>.\dev.ps1 lint</code></td><td>Formatting and Clippy checks.</td></tr>
+<tr><td><code>.\dev.ps1 shot &lt;file.png&gt;</code></td><td>Draw the window, save a picture of it and exit.</td></tr>
+<tr><td><code>.\dev.ps1 brand</code></td><td>Regenerate the logo and icons.</td></tr>
+<tr><td><code>.\dev.ps1 deny</code></td><td>Supply-chain check (needs <code>cargo-deny</code>).</td></tr>
+<tr><td><code>.\dev.ps1 site</code></td><td>Check this guide: well-formed pages, working links, no external resources, contrast.</td></tr>
+</tbody></table></div>
+
+<h2>Command-line options</h2>
+<div class="scroll"><table>
+<thead><tr><th>Option</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>--open &lt;file&gt;</code></td><td>Open a document.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--script &lt;file.jsonl&gt;</code></td><td>Run a <a href="automation.html">script</a>.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--batch</code></td><td>Run without a window and print a JSON report.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--run &lt;id:{json}&gt;</code></td><td>Run a command; repeatable. Also a comma-separated list of ids.</td></tr>
+<tr><td><code>--demo</code></td><td>Build the demonstration part.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--demo-stress &lt;n&gt;</code></td><td>Build a product of <var>n</var> instances.<!-- VERIFY-UI --></td></tr>
+<tr><td><code>--view &lt;name&gt;</code></td><td><code>front</code>, <code>back</code>, <code>left</code>, <code>right</code>, <code>top</code>, <code>bottom</code> or <code>iso</code>.</td></tr>
+<tr><td><code>--shot &lt;file.png&gt;</code></td><td>Draw the window, save a picture and exit. Settings are not written.</td></tr>
+<tr><td><code>--size &lt;W&gt;x&lt;H&gt;</code></td><td>Window size.</td></tr>
+<tr><td><code>--theme oled|light</code></td><td>Theme for this run only.</td></tr>
+<tr><td><code>--config &lt;dir&gt;</code></td><td>Folder for settings, logs and crash reports.</td></tr>
+<tr><td><code>--help</code>, <code>-h</code></td><td>Print the options.</td></tr>
+</tbody></table></div>
+<p>An unknown option or a bad value prints the usage text and exits with code 2. A start-up failure exits with code 1.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

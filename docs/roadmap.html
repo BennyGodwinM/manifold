@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roadmap - Manifold</title>
+<meta name="description" content="The eight stages of Manifold, their contents and status." />
+<link rel="icon" href="favicon.ico" />
+<link rel="stylesheet" href="assets/site.css" />
+<script src="assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="assets/logo.png" alt="" />
+<a class="name" href="index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="index.html">Overview</a></li>
+<li><a href="roadmap.html" aria-current="page">Roadmap</a></li>
+<li><a href="quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="guide/getting-started.html">Getting started</a></li>
+<li><a href="guide/interface.html">Interface</a></li>
+<li><a href="guide/navigation.html">Navigation</a></li>
+<li><a href="guide/part-design.html">Part design</a></li>
+<li><a href="guide/products.html">Products</a></li>
+<li><a href="guide/files.html">Files</a></li>
+<li><a href="guide/automation.html">Automation</a></li>
+<li><a href="guide/settings.html">Settings</a></li>
+<li><a href="guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="theory/tolerances.html">Tolerances</a></li>
+<li><a href="theory/predicates.html">Predicates</a></li>
+<li><a href="theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="theory/brep.html">Boundary representation</a></li>
+<li><a href="theory/mass-properties.html">Mass properties</a></li>
+<li><a href="theory/tessellation.html">Tessellation</a></li>
+<li><a href="theory/document-model.html">Document model</a></li>
+<li><a href="theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Roadmap</h1>
+<p class="lead">Eight stages, solids first. Only stage 1 is under way. A stage is released when all its quality checks pass; no dates are promised.</p>
+<div class="scroll"><table>
+<thead><tr><th>Stage</th><th>Name</th><th>Contents</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Foundation</td><td>Geometry and topology kernel, primitives and mass properties, tessellation, documents with undo, file format and autosave, command and settings registries, 3-D view, application shell, CI, this guide</td><td><span class="ok">in progress</span>, not released</td></tr>
+<tr><td>2</td><td>Sketcher and Part Design</td><td>Constraint solver, sketch tools, pad, pocket, shaft, groove, hole, rib, slot, booleans, fillet, chamfer, draft, shell, patterns, mirror, parameters and formulas, face and edge naming</td><td><span class="planned">planned</span></td></tr>
+<tr><td>3</td><td>Generative Shape Design</td><td>Wireframe, extrude, revolve, sweep, multi-section, fill and blend surfaces, offset, trim, split, join, heal, intersections, surface analysis</td><td><span class="planned">planned</span></td></tr>
+<tr><td>4</td><td>Assembly and mechanisms</td><td>Product structure, instances, assembly constraints, clash and clearance, bill of materials; joints, commands, laws, motion playback, swept volume, traces</td><td><span class="planned">planned</span></td></tr>
+<tr><td>5</td><td>Drafting</td><td>Sheets, views with hidden-line removal, dimensions, geometric tolerancing, annotations, title blocks, PDF and DXF output</td><td><span class="planned">planned</span></td></tr>
+<tr><td>6</td><td>Exchange and automation</td><td>STEP, IGES, STL, 3MF, OBJ; scripting API, macro recording, batch mode, plug-ins, design tables</td><td><span class="planned">planned</span></td></tr>
+<tr><td>7</td><td>Electrical and systems</td><td>System and schematic diagrams, component and connector catalogues, 3-D harness routing, bundle sizing, flattening, logical-to-physical links</td><td><span class="planned">planned</span></td></tr>
+<tr><td>8</td><td>Specialist workbenches</td><td>Sheet metal, weldments, tubing and piping, composites, mould tooling, class-A surfacing, tolerance analysis, rendering, knowledge rules, ergonomics</td><td><span class="planned">planned</span></td></tr>
+</tbody></table></div>
+<p>Basic forms of some stage 4 and 6 items (instances, scripts, batch runs) already exist in stage 1 because the foundation needs them.</p>
+<p>The working record is <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ROADMAP.md">ROADMAP.md</a>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

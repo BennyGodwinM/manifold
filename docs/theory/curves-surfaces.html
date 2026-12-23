@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Curves and surfaces - Manifold</title>
+<meta name="description" content="Parametrisations of the analytic types, B-spline basis, rational curves and the quotient rule, knot insertion, degree elevation and exact conics." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html" aria-current="page">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Curves and surfaces</h1>
+<p class="lead">Every curve is a map from an interval into the plane or space; every surface a map from a rectangle of (u, v) into space. Analytic shapes are kept as analytic types, not converted to splines.</p>
+
+<h2>Analytic curves</h2>
+<div class="scroll"><table>
+<thead><tr><th>Type</th><th>Point at parameter t</th><th>Parameter</th></tr></thead>
+<tbody>
+<tr><td>Line</td><td>o + t·d, d a unit vector</td><td>distance along the line</td></tr>
+<tr><td>Circle (3-D)</td><td>c + r(cos t·x + sin t·y)</td><td>angle in radians</td></tr>
+<tr><td>Circle (2-D)</td><td>angle measured from a stored x direction, counter-clockwise unless flagged clockwise</td><td>angle</td></tr>
+<tr><td>Ellipse</td><td>c + a cos t·x + b sin t·y, with a ≥ b</td><td>eccentric angle (not the polar angle)</td></tr>
+</tbody></table></div>
+
+<h2>Analytic surfaces</h2>
+<p>All are placed by a frame (origin o, axes x, y, z). Write e(u) = cos u·x + sin u·y.</p>
+<div class="scroll"><table>
+<thead><tr><th>Surface</th><th>S(u, v)</th><th>u, v</th><th>Normal</th></tr></thead>
+<tbody>
+<tr><td>Plane</td><td>o + u·x + v·y</td><td>lengths</td><td>z</td></tr>
+<tr><td>Cylinder</td><td>o + r·e(u) + v·z</td><td>angle, height</td><td>radially outward</td></tr>
+<tr><td>Cone</td><td>o + (r + v tan α)·e(u) + v·z</td><td>angle, height; half angle 0 &lt; |α| &lt; π/2; apex at v = −r / tan α</td><td>cos α·e(u) − sin α·z</td></tr>
+<tr><td>Sphere</td><td>o + r(cos v·e(u) + sin v·z)</td><td>longitude, latitude in [−π/2, π/2]</td><td>outward</td></tr>
+<tr><td>Torus</td><td>o + (R + r cos v)·e(u) + r sin v·z</td><td>around the axis, around the tube; R &gt; r &gt; 0; v = 0 is the outer equator</td><td>cos v·e(u) + sin v·z</td></tr>
+</tbody></table></div>
+<p>The normal is the unit vector of ∂S/∂u × ∂S/∂v; at a singular point (pole, apex) it is taken as the limit from inside the parameter range.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 190" role="img" aria-label="Sphere longitude and latitude, and torus radii.">
+<circle class="fill" cx="150" cy="95" r="70" /><ellipse class="faint" cx="150" cy="95" rx="70" ry="22" /><path class="accent" d="M150 95 L210 107 M150 95 L198 46" />
+<text x="228" y="118">u (longitude)</text><text x="203" y="42">v (latitude)</text><path class="line" d="M150 25 V8 M146 14 L150 6 L154 14" /><text x="158" y="14">z</text>
+<circle class="fill" cx="400" cy="100" r="38" /><circle class="fill" cx="560" cy="100" r="38" /><path class="faint" d="M480 25 V175 M400 100 H560" />
+<path class="accent" d="M480 100 H560 M560 100 L587 73" /><text x="515" y="94">R</text><text x="594" y="72">r</text><text x="480" y="186" text-anchor="middle">torus section through its axis</text>
+</svg>
+</figure>
+
+<h2>B-spline basis</h2>
+<p>A NURBS curve of degree p has control points P<sub>i</sub>, positive weights w<sub>i</sub> and a clamped knot vector U. Its domain is [U<sub>p</sub>, U<sub>n</sub>] for n control points; degrees up to 25 are accepted. The basis functions satisfy the Cox–de Boor recurrence:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>N</mi><mrow><mi>i</mi><mo>,</mo><mn>0</mn></mrow></msub><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo><mo>=</mo><mrow><mo>{</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><msub><mi>U</mi><mi>i</mi></msub><mo>≤</mo><mi>u</mi><mo>&lt;</mo><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mtext>otherwise</mtext></mtd></mtr></mtable></mrow></mrow></math>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>N</mi><mrow><mi>i</mi><mo>,</mo><mi>p</mi></mrow></msub><mo>=</mo><mfrac><mrow><mi>u</mi><mo>−</mo><msub><mi>U</mi><mi>i</mi></msub></mrow><mrow><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mi>p</mi></mrow></msub><mo>−</mo><msub><mi>U</mi><mi>i</mi></msub></mrow></mfrac><msub><mi>N</mi><mrow><mi>i</mi><mo>,</mo><mi>p</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mfrac><mrow><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mi>p</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><mi>u</mi></mrow><mrow><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mi>p</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub></mrow></mfrac><msub><mi>N</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn><mo>,</mo><mi>p</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></math>
+<p>(a term with a zero denominator counts as zero). Evaluation finds the knot span containing u, builds the p + 1 non-zero basis values and their derivatives (up to third order) in one triangular table, and forms the weighted sum. This gives the same point as de Boor's point-by-point algorithm; the code takes the basis-function route because the derivatives come from the same table.</p>
+
+<h2>Rational curves and the quotient rule</h2>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi mathvariant="bold">C</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi mathvariant="bold">A</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo></mrow><mrow><mi>w</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo></mrow></mfrac><mo>=</mo><mfrac><mrow><mo>∑</mo><msub><mi>N</mi><mrow><mi>i</mi><mo>,</mo><mi>p</mi></mrow></msub><msub><mi>w</mi><mi>i</mi></msub><msub><mi mathvariant="bold">P</mi><mi>i</mi></msub></mrow><mrow><mo>∑</mo><msub><mi>N</mi><mrow><mi>i</mi><mo>,</mo><mi>p</mi></mrow></msub><msub><mi>w</mi><mi>i</mi></msub></mrow></mfrac></mrow></math>
+<p>The numerator A and denominator w are ordinary splines in homogeneous coordinates (wx, wy, wz, w). Differentiating A = wC with Leibniz' rule and solving for the highest derivative gives, order by order:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mi mathvariant="bold">C</mi><mrow><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo></mrow></msup><mo>=</mo><mfrac><mrow><msup><mi mathvariant="bold">A</mi><mrow><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo></mrow></msup><mo>−</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover><mrow><mo>(</mo><mfrac linethickness="0"><mi>k</mi><mi>i</mi></mfrac><mo>)</mo></mrow><msup><mi>w</mi><mrow><mo stretchy="false">(</mo><mi>i</mi><mo stretchy="false">)</mo></mrow></msup><msup><mi mathvariant="bold">C</mi><mrow><mo>(</mo><mi>k</mi><mo>−</mo><mi>i</mi><mo>)</mo></mrow></msup></mrow><mi>w</mi></mfrac></mrow></math>
+<p>A surface net is indexed with u as the outer index (point i·n<sub>v</sub> + j), and the same rules apply in each direction.</p>
+
+<h2>Knot insertion</h2>
+<p>Inserting u once into span k (Boehm's algorithm) replaces p − s control points, s being the current multiplicity of u, without changing the curve. It is done on homogeneous points:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi mathvariant="bold">Q</mi><mi>i</mi></msub><mo>=</mo><mo>(</mo><mn>1</mn><mo>−</mo><msub><mi>α</mi><mi>i</mi></msub><mo>)</mo><msub><mi mathvariant="bold">P</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>α</mi><mi>i</mi></msub><msub><mi mathvariant="bold">P</mi><mi>i</mi></msub><mo>,</mo><mspace width="1em" /><msub><mi>α</mi><mi>i</mi></msub><mo>=</mo><mfrac><mrow><mi>u</mi><mo>−</mo><msub><mi>U</mi><mi>i</mi></msub></mrow><mrow><msub><mi>U</mi><mrow><mi>i</mi><mo>+</mo><mi>p</mi></mrow></msub><mo>−</mo><msub><mi>U</mi><mi>i</mi></msub></mrow></mfrac><mo>,</mo><mspace width="1em" /><mi>i</mi><mo>=</mo><mi>k</mi><mo>−</mo><mi>p</mi><mo>+</mo><mn>1</mn><mo>…</mo><mi>k</mi><mo>−</mo><mi>s</mi></mrow></math>
+<p>Raising a knot to multiplicity p splits the curve there; doing so at every interior knot yields its Bézier pieces.</p>
+
+<h2>Degree elevation</h2>
+<p>The curve is split into Bézier pieces and each is raised one degree at a time:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi mathvariant="bold">Q</mi><mi>i</mi></msub><mo>=</mo><mfrac><mi>i</mi><mrow><mi>p</mi><mo>+</mo><mn>1</mn></mrow></mfrac><msub><mi mathvariant="bold">P</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mfrac><mi>i</mi><mrow><mi>p</mi><mo>+</mo><mn>1</mn></mrow></mfrac><mo>)</mo></mrow><msub><mi mathvariant="bold">P</mi><mi>i</mi></msub></mrow></math>
+<p>Redundant knots are then removed so that the continuity at each interior knot is unchanged (its multiplicity grows by the number of degrees added).</p>
+
+<h2>Exact conics</h2>
+<p>A circular or elliptical arc is exactly a rational quadratic spline. The arc is cut into equal segments of at most a quarter turn. Segment ends lie on the curve with weight 1; each middle control point is at (cos a / w, sin a / w) on the unit circle, where a is the middle angle and w = cos(step / 2) is its weight. The knots are the segment angles.</p>
+<p>The spline parameter is not the angle. With ψ the angle measured from the middle of a segment, the local parameter t in [0, 1] is</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>t</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><mrow><mi>tan</mi><mo>(</mo><mi>ψ</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow><mrow><mi>tan</mi><mo>(</mo><mtext>step</mtext><mo>/</mo><mn>4</mn><mo>)</mo></mrow></mfrac><mo>)</mo></mrow><mo>,</mo><mspace width="1em" /><mi>ψ</mi><mo>=</mo><mn>2</mn><mi>atan</mi><mo>(</mo><mo>(</mo><mn>2</mn><mi>t</mi><mo>−</mo><mn>1</mn><mo>)</mo><mi>tan</mi><mo>(</mo><mtext>step</mtext><mo>/</mo><mn>4</mn><mo>)</mo><mo>)</mo></mrow></math>
+<p>The same mapping is used for the angular directions of cylinders, cones, spheres and tori converted to splines.</p>
+
+<h2>Sampling and measures</h2>
+<p>Conic arcs are refined until both the distance from each chord and the turn of the tangent are within the limits; for an ellipse arc the farthest point from a chord is at the middle parameter, so the test is exact. NURBS curves are split into Bézier pieces and halved until flat enough. Arc length and surface area are adaptive quadratures. The closest point on an ellipse is found by bisection on a Lagrange multiplier; on a NURBS by Newton iterations from several starts, which is not proven to find the global minimum.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Tests cover evaluation and derivatives, NURBS operations preserving the shape, closest-point projection, sampling tolerances, surface parametrisations and transforms, with closed-form answers for conics and property tests on random input.</p></div>
+<p class="source">Source: <code>crates/mf-geom/src/curve/</code>, <code>surface/</code>, <code>nurbs/</code> (basis, operations, arcs, knots), <code>measure.rs</code>; tests in <code>crates/mf-geom/tests/</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

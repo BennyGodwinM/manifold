@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Navigation - Manifold</title>
+<meta name="description" content="Mouse navigation presets, standard views, fit all, projection, selection, pre-highlight and the axis triad." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html" aria-current="page">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Navigation</h1>
+<p class="lead">Two mouse presets are built in, chosen with <code>nav.preset</code>. The default is <code>catia</code>.</p>
+
+<h2>Mouse buttons</h2>
+<div class="scroll"><table>
+<thead><tr><th>Action</th><th><code>catia</code> preset</th><th><code>orbit</code> preset</th></tr></thead>
+<tbody>
+<tr><td>Pan</td><td>Hold middle and drag</td><td>Hold middle and drag</td></tr>
+<tr><td>Rotate</td><td>Hold middle, then also hold left or right, and drag</td><td>Hold right and drag</td></tr>
+<tr><td>Zoom by dragging</td><td>Hold middle, click left or right (press and release) and keep dragging: up zooms in</td><td>none</td></tr>
+<tr><td>Zoom by wheel</td><td>Wheel; away from you zooms in, at the cursor</td><td>Same</td></tr>
+<tr><td>Select</td><td>Left click</td><td>Left click</td></tr>
+<tr><td>Add to or remove from selection</td><td><kbd>Ctrl</kbd>+left click</td><td><kbd>Ctrl</kbd>+left click</td></tr>
+</tbody></table></div>
+<p>A left click made while the middle or right button is held belongs to the navigation chord and selects nothing. The selection modifier can be changed to <kbd>Shift</kbd> or <kbd>Alt</kbd> (<code>select.toggle_modifier</code>).</p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 110" role="img" aria-label="Catia preset states: middle down pans; adding left or right rotates; releasing that button while middle stays down zooms.">
+<rect class="fill" x="10" y="35" width="120" height="40" rx="8" /><text x="70" y="60" text-anchor="middle">Pan</text>
+<rect class="fill" x="260" y="35" width="120" height="40" rx="8" /><text x="320" y="60" text-anchor="middle">Rotate</text>
+<rect class="fill" x="510" y="35" width="120" height="40" rx="8" /><text x="570" y="60" text-anchor="middle">Zoom</text>
+<path class="accent" d="M132 55 H256 M248 49 L258 55 L248 61" /><text x="195" y="45" text-anchor="middle">+ left or right</text>
+<path class="accent" d="M382 55 H506 M498 49 L508 55 L498 61" /><text x="445" y="45" text-anchor="middle">release it</text>
+<text x="320" y="100" text-anchor="middle">middle button held throughout</text>
+</svg>
+<figcaption>The <code>catia</code> preset.</figcaption>
+</figure>
+
+<h2>Rotation</h2>
+<p>Horizontal movement turns about the world Z axis, vertical movement about the screen's horizontal axis; the model follows the mouse. The default speed is 0.4 degrees per pixel. The centre of rotation (<code>nav.pivot</code>) is the centre of the visible model (<code>model</code>, default), the middle of the screen (<code>screen</code>) or the part under the cursor when rotation starts (<code>cursor</code>). Each direction can be inverted.</p>
+
+<h2>Standard views</h2>
+<p>The world is Z-up. The View section of the action bar, the search field and <code>--view</code> give these:</p>
+<div class="scroll"><table>
+<thead><tr><th>View</th><th>Command</th><th>Looking direction</th><th>Up on screen</th></tr></thead>
+<tbody>
+<tr><td>Front</td><td><code>view.front</code></td><td>+Y</td><td>+Z</td></tr>
+<tr><td>Back</td><td><code>view.back</code></td><td>−Y</td><td>+Z</td></tr>
+<tr><td>Left</td><td><code>view.left</code></td><td>+X</td><td>+Z</td></tr>
+<tr><td>Right</td><td><code>view.right</code></td><td>−X</td><td>+Z</td></tr>
+<tr><td>Top</td><td><code>view.top</code></td><td>−Z</td><td>+Y</td></tr>
+<tr><td>Bottom</td><td><code>view.bottom</code></td><td>+Z</td><td>−Y</td></tr>
+<tr><td>Isometric</td><td><code>view.iso</code></td><td>(−1, 1, −1), from the front-right-top</td><td>Z upwards</td></tr>
+</tbody></table></div>
+<p>Changes of view are animated over <code>view.animation_ms</code> (250 ms; 0 jumps).</p>
+
+<figure>
+<img src="../assets/shots/view-top.png" width="1600" height="900" data-final="s1-part" alt="Top view of the six demonstration solids: a rectangle, a circle, a cone seen from above, a sphere, a torus and an L-shaped prism; the triad shows x to the right and y up." />
+<figcaption>Top view of the demonstration solids.</figcaption>
+</figure>
+
+<h2>Fit all and projection</h2>
+<p><kbd>F</kbd> fits the visible model into the area above the action bar, with the margin <code>view.fit_margin</code> (1.15). Set <code>view.fit_on_standard</code> to fit on every standard view.</p>
+<p><kbd>F5</kbd> switches between perspective (field of view 30 degrees) and parallel projection.</p>
+
+<h2>Selection and pre-highlight</h2>
+<p>The part under the cursor is highlighted before you click (<code>view.hover_highlight</code>). A click selects it (the same selection as in the tree); a click on empty space clears it. Visible reference planes can be picked too.<!-- VERIFY-UI --> Selected parts are tinted orange and their edges drawn in the selection colour. <kbd>Esc</kbd> closes an open panel first, then clears the selection.<!-- VERIFY-UI --></p>
+<figure>
+<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-part" alt="Demonstration solids with the cylinder selected and tinted orange; the status line reads 1 selected." />
+<figcaption>One part selected.</figcaption>
+</figure>
+
+<h2>Triad</h2>
+<p>The axis triad at the bottom right follows the camera (x red, y green, z blue). Click an axis tip to look from that end of the axis; click it again to look from the opposite end.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

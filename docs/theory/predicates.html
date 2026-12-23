@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Robust predicates - Manifold</title>
+<meta name="description" content="Orientation and in-circle determinants, floating-point filters with their error bounds, and the exact fallback." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html" aria-current="page">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Robust predicates</h1>
+<p class="lead">Triangulation and loop checking ask yes-or-no geometric questions. Answered with rounded arithmetic, the answers can contradict each other. Manifold returns the sign the exact determinant has: <code>Negative</code>, <code>Zero</code> or <code>Positive</code>.</p>
+
+<h2>Orientation in the plane</h2>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>orient2d</mi><mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>,</mo><mi>c</mi><mo>)</mo><mo>=</mo><mi>sign</mi><mrow><mo>[</mo><mrow><mo>(</mo><msub><mi>a</mi><mi>x</mi></msub><mo>−</mo><msub><mi>c</mi><mi>x</mi></msub><mo>)</mo><mo>(</mo><msub><mi>b</mi><mi>y</mi></msub><mo>−</mo><msub><mi>c</mi><mi>y</mi></msub><mo>)</mo><mo>−</mo><mo>(</mo><msub><mi>a</mi><mi>y</mi></msub><mo>−</mo><msub><mi>c</mi><mi>y</mi></msub><mo>)</mo><mo>(</mo><msub><mi>b</mi><mi>x</mi></msub><mo>−</mo><msub><mi>c</mi><mi>x</mi></msub><mo>)</mo></mrow><mo>]</mo></mrow></mrow></math>
+<p>Positive: <em>a</em>, <em>b</em>, <em>c</em> turn counter-clockwise. Zero: collinear.</p>
+
+<h2>Orientation in space</h2>
+<p>With <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi mathvariant="bold">a</mi><mo>′</mo><mo>=</mo><mi mathvariant="bold">a</mi><mo>−</mo><mi mathvariant="bold">d</mi></mrow></math> and likewise for b and c:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>orient3d</mi><mo>=</mo><mi>sign</mi><mrow><mo>[</mo><msub><mi>a</mi><mi>z</mi></msub><mo>′</mo><mo>(</mo><msub><mi>b</mi><mi>x</mi></msub><mo>′</mo><msub><mi>c</mi><mi>y</mi></msub><mo>′</mo><mo>−</mo><msub><mi>c</mi><mi>x</mi></msub><mo>′</mo><msub><mi>b</mi><mi>y</mi></msub><mo>′</mo><mo>)</mo><mo>+</mo><msub><mi>b</mi><mi>z</mi></msub><mo>′</mo><mo>(</mo><msub><mi>c</mi><mi>x</mi></msub><mo>′</mo><msub><mi>a</mi><mi>y</mi></msub><mo>′</mo><mo>−</mo><msub><mi>a</mi><mi>x</mi></msub><mo>′</mo><msub><mi>c</mi><mi>y</mi></msub><mo>′</mo><mo>)</mo><mo>+</mo><msub><mi>c</mi><mi>z</mi></msub><mo>′</mo><mo>(</mo><msub><mi>a</mi><mi>x</mi></msub><mo>′</mo><msub><mi>b</mi><mi>y</mi></msub><mo>′</mo><mo>−</mo><msub><mi>b</mi><mi>x</mi></msub><mo>′</mo><msub><mi>a</mi><mi>y</mi></msub><mo>′</mo><mo>)</mo><mo>]</mo></mrow></mrow></math>
+<p>Positive when <em>d</em> is on the side from which <em>a</em>, <em>b</em>, <em>c</em> appear clockwise: below the plane of a triangle that is counter-clockwise seen from above.</p>
+
+<h2>In-circle</h2>
+<p>With differences taken from <em>d</em> and the lift <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><msub><mi>λ</mi><mi>a</mi></msub><mo>=</mo><msubsup><mi>a</mi><mi>x</mi><mrow><mo>′</mo><mn>2</mn></mrow></msubsup><mo>+</mo><msubsup><mi>a</mi><mi>y</mi><mrow><mo>′</mo><mn>2</mn></mrow></msubsup></mrow></math>:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>incircle</mi><mo>=</mo><mi>sign</mi><mrow><mo>[</mo><msub><mi>λ</mi><mi>a</mi></msub><mo>(</mo><mi>b</mi><mo>′</mo><mo>×</mo><mi>c</mi><mo>′</mo><mo>)</mo><mo>+</mo><msub><mi>λ</mi><mi>b</mi></msub><mo>(</mo><mi>c</mi><mo>′</mo><mo>×</mo><mi>a</mi><mo>′</mo><mo>)</mo><mo>+</mo><msub><mi>λ</mi><mi>c</mi></msub><mo>(</mo><mi>a</mi><mo>′</mo><mo>×</mo><mi>b</mi><mo>′</mo><mo>)</mo><mo>]</mo></mrow></mrow></math>
+<p>where <em>p</em>×<em>q</em> = <em>p<sub>x</sub>q<sub>y</sub></em> − <em>q<sub>x</sub>p<sub>y</sub></em>. For counter-clockwise <em>a</em>, <em>b</em>, <em>c</em>, positive means <em>d</em> is inside their circle.</p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" role="img" aria-label="Left: a counter-clockwise triangle has positive orientation. Right: a point inside the circle through three points gives a positive in-circle test.">
+<path class="fill" d="M60 140 L220 140 L140 30 Z" /><text x="42" y="158">a</text><text x="226" y="158">b</text><text x="136" y="24">c</text>
+<path class="accent" d="M115 110 A30 30 0 1 0 165 105 M158 100 L166 104 L164 114" /><text x="140" y="172" text-anchor="middle">orient2d positive</text>
+<circle class="line" cx="460" cy="85" r="70" /><circle class="dot" cx="399" cy="120" r="5" /><circle class="dot" cx="521" cy="120" r="5" /><circle class="dot" cx="460" cy="15" r="5" /><circle class="dot" cx="475" cy="90" r="5" />
+<text x="382" y="138">a</text><text x="530" y="138">b</text><text x="470" y="14">c</text><text x="484" y="94">d</text><text x="460" y="172" text-anchor="middle">incircle positive</text>
+</svg>
+</figure>
+
+<h2>The floating-point filter</h2>
+<p>The determinant is first evaluated in ordinary double precision. It is accepted if its magnitude exceeds a bound on the accumulated rounding error, proportional to a <em>permanent</em> (the same expression with every term taken positive). With <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>u</mi><mo>=</mo><msup><mn>2</mn><mrow><mo>−</mo><mn>53</mn></mrow></msup></mrow></math>:</p>
+<div class="scroll"><table>
+<thead><tr><th>Predicate</th><th>Bound factor</th><th>Permanent</th></tr></thead>
+<tbody>
+<tr><td>orient2d</td><td>(3 + 16u)u</td><td>|left| + |right|, the two products</td></tr>
+<tr><td>orient3d</td><td>(7 + 56u)u</td><td>each z′ magnitude times the sum of the magnitudes of its two products</td></tr>
+<tr><td>incircle</td><td>(10 + 96u)u</td><td>the lifts times the sums of product magnitudes</td></tr>
+</tbody></table></div>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mo>|</mo><mi>det</mi><mo>|</mo><mo>&gt;</mo><mi>k</mi><mo>·</mo><mtext>permanent</mtext><mo>⇒</mo><mtext>sign(det) is correct</mtext></mrow></math>
+
+<h2>The exact fallback</h2>
+<p>When the filter cannot decide, the determinant is recomputed with no rounding at all, by one of two methods:</p>
+<ul>
+<li><strong>Floating-point expansions</strong>, when every coordinate is zero or has a magnitude between 2<sup>−140</sup> and 2<sup>200</sup>. A value is held as a sum of non-overlapping doubles. The building blocks are error-free transformations: two-sum and fast two-sum give the rounding error of an addition, and a split with 2<sup>27</sup> + 1 followed by Dekker's two-product gives that of a multiplication.</li>
+<li><strong>Big integers</strong> otherwise: all inputs are scaled to a common binary unit and the determinant is evaluated with arbitrary-size integer arithmetic (32-bit limbs), which cannot overflow or underflow.</li>
+</ul>
+<p>A NaN or infinite coordinate gives <code>Zero</code>.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Results are compared with an independent 128-bit integer oracle at coordinate scales from 2<sup>−900</sup> to 2<sup>900</sup>; permuting the arguments must flip signs consistently; a 64 × 64 grid of points one unit in the last place off a line, large co-circular point sets, mixed extreme magnitudes and random near-degenerate inputs are checked; the two exact methods are checked against each other.</p></div>
+<p class="source">Source: <code>crates/mf-math/src/predicates.rs</code>, <code>predicates_tests.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

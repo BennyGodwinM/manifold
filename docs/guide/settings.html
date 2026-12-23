@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Settings - Manifold</title>
+<meta name="description" content="Every setting: id, default, meaning and range, from the factory defaults in the code." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html" aria-current="page">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Settings</h1>
+<p class="lead">Every number, colour and switch the program reads is a setting with a default. Change them in Preferences (<kbd>Ctrl</kbd>+<kbd>,</kbd>); they are saved in <code>settings.json</code> in the <a href="troubleshooting.html">settings folder</a>. Only changed values need to be there. A value out of range or of the wrong type is rejected with a warning.</p>
+<h2>Interface</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>ui.language</code></td><td>en</td><td>Code of a file in the lang folder of the settings folder; used at the next start.</td></tr>
+<tr><td><code>ui.theme</code></td><td>oled</td><td>Theme: oled or light</td></tr>
+<tr><td><code>ui.scale</code></td><td>1.0</td><td>Multiplies every size on top of the system display scale (0.5 to 3)</td></tr>
+<tr><td><code>ui.font_path</code></td><td>(empty)</td><td>TTF or OTF file; empty uses the system interface font</td></tr>
+<tr><td><code>ui.preview_debounce_ms</code></td><td>250</td><td>Delay before a panel preview, ms (0 to 5000)</td></tr>
+<tr><td><code>ui.notification_seconds</code></td><td>8</td><td>How long notifications stay, seconds (1 to 600)</td></tr>
+<tr><td><code>ui.show_planned_commands</code></td><td>false</td><td>Show planned commands, disabled</td></tr>
+<tr><td><code>tree.visible</code></td><td>true</td><td>Show the specification tree</td></tr>
+<tr><td><code>action_bar.visible</code></td><td>true</td><td>Show the action bar</td></tr>
+<tr><td><code>action_bar.collapsed</code></td><td>false</td><td>Collapse the action bar</td></tr>
+<tr><td><code>search.results</code></td><td>8</td><td>Search results shown (1 to 30)</td></tr>
+</tbody></table></div>
+<h2>Units</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>units.length</code></td><td>mm</td><td>Length unit: mm, cm, m, in</td></tr>
+<tr><td><code>units.angle</code></td><td>deg</td><td>Angle unit: deg, rad</td></tr>
+</tbody></table></div>
+<h2>Files</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>files.autosave_seconds</code></td><td>60</td><td>Autosave interval, seconds; 0 is off (0 to 3600)</td></tr>
+<tr><td><code>files.recovery_dir</code></td><td>(empty)</td><td>Recovery folder for unsaved documents; empty uses the default</td></tr>
+<tr><td><code>files.kept_recoveries</code></td><td>5</td><td>Set-aside recovery journals kept per document (1 to 1000)</td></tr>
+<tr><td><code>files.recent_files_max</code></td><td>10</td><td>Recent files kept (0 to 50)</td></tr>
+<tr><td><code>files.recent_files</code></td><td>[]</td><td>Recent files, a JSON list</td></tr>
+<tr><td><code>files.recent_max</code></td><td>8</td><td>Recent folders kept (0 to 50)</td></tr>
+<tr><td><code>files.native_dialogs</code></td><td>true</td><td>Use the system file dialogs; off uses the built-in file browser</td></tr>
+<tr><td><code>files.thumbnail_px</code></td><td>256</td><td>Thumbnail width in pixels; 0 is none (0 to 2048)</td></tr>
+<tr><td><code>files.auto_design_mode</code></td><td>true</td><td>Build design geometry after opening</td></tr>
+</tbody></table></div>
+<h2>Editing and products</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>edit.undo_depth</code></td><td>100</td><td>Undo steps (0 to 10000)</td></tr>
+<tr><td><code>product.max_instances</code></td><td>1000000</td><td>Most instances a product may expand to (0 to 10000000)</td></tr>
+</tbody></table></div>
+<h2>Display</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>tess.lod0.chord</code></td><td>0.02</td><td>Detail level 0: chord tolerance, mm (0.0001 to 100)</td></tr>
+<tr><td><code>tess.lod0.angle</code></td><td>10</td><td>Detail level 0: angle tolerance, degrees (1 to 90)</td></tr>
+<tr><td><code>tess.lod0.segments</code></td><td>32</td><td>Detail level 0: segments per circle (3 to 4096)</td></tr>
+<tr><td><code>tess.lod1.chord</code></td><td>0.1</td><td>Detail level 1: chord tolerance, mm (0.0001 to 100)</td></tr>
+<tr><td><code>tess.lod1.angle</code></td><td>20</td><td>Detail level 1: angle tolerance, degrees (1 to 90)</td></tr>
+<tr><td><code>tess.lod1.segments</code></td><td>16</td><td>Detail level 1: segments per circle (3 to 4096)</td></tr>
+<tr><td><code>tess.lod2.chord</code></td><td>0.5</td><td>Detail level 2: chord tolerance, mm (0.0001 to 100)</td></tr>
+<tr><td><code>tess.lod2.angle</code></td><td>40</td><td>Detail level 2: angle tolerance, degrees (1 to 90)</td></tr>
+<tr><td><code>tess.lod2.segments</code></td><td>8</td><td>Detail level 2: segments per circle (3 to 4096)</td></tr>
+<tr><td><code>display.shape_color</code></td><td>0.62 0.66 0.72 (RGB of 1)</td><td>Colour of shapes</td></tr>
+<tr><td><code>display.spare_shapes</code></td><td>256</td><td>Unused meshes kept for quick undo (0 to 100000)</td></tr>
+</tbody></table></div>
+<h2>3-D view</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>view.projection</code></td><td>perspective</td><td>perspective or parallel</td></tr>
+<tr><td><code>view.fov</code></td><td>30</td><td>Field of view, degrees (5 to 100)</td></tr>
+<tr><td><code>view.fit_margin</code></td><td>1.15</td><td>Fit margin (1 to 3)</td></tr>
+<tr><td><code>view.animation_ms</code></td><td>250</td><td>View transition, ms (0 to 2000)</td></tr>
+<tr><td><code>view.fit_on_standard</code></td><td>false</td><td>Fit all on standard views</td></tr>
+<tr><td><code>view.hover_highlight</code></td><td>true</td><td>Highlight under the cursor</td></tr>
+<tr><td><code>view.stats_overlay</code></td><td>false</td><td>Show frame statistics</td></tr>
+<tr><td><code>view.plane_min_size</code></td><td>30</td><td>Smallest reference plane half-size, mm (0.001 to 1e9)</td></tr>
+<tr><td><code>view.plane_margin</code></td><td>1.2</td><td>Reference plane size relative to the model (1 to 10)</td></tr>
+<tr><td><code>select.toggle_modifier</code></td><td>ctrl</td><td>Key that adds to the selection: ctrl, shift, alt</td></tr>
+</tbody></table></div>
+<h2>Rendering</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>render.samples</code></td><td>4</td><td>Anti-aliasing samples: 1 or 4</td></tr>
+<tr><td><code>render.edges</code></td><td>true</td><td>Show edges</td></tr>
+<tr><td><code>render.grid</code></td><td>false</td><td>Show ground grid</td></tr>
+<tr><td><code>render.ambient</code></td><td>0.22</td><td>Ambient light (0 to 1)</td></tr>
+<tr><td><code>render.light1_x</code></td><td>0.35</td><td>Key light direction X (-1 to 1)</td></tr>
+<tr><td><code>render.light1_y</code></td><td>0.55</td><td>Key light direction Y (-1 to 1)</td></tr>
+<tr><td><code>render.light1_z</code></td><td>0.75</td><td>Key light direction Z (-1 to 1)</td></tr>
+<tr><td><code>render.light1_intensity</code></td><td>0.62</td><td>Key light strength (0 to 2)</td></tr>
+<tr><td><code>render.light2_x</code></td><td>-0.7</td><td>Fill light direction X (-1 to 1)</td></tr>
+<tr><td><code>render.light2_y</code></td><td>-0.15</td><td>Fill light direction Y (-1 to 1)</td></tr>
+<tr><td><code>render.light2_z</code></td><td>0.55</td><td>Fill light direction Z (-1 to 1)</td></tr>
+<tr><td><code>render.light2_intensity</code></td><td>0.28</td><td>Fill light strength (0 to 2)</td></tr>
+<tr><td><code>render.edge_bias</code></td><td>0.0006</td><td>Edge depth bias (0 to 0.01)</td></tr>
+<tr><td><code>render.selection_tint</code></td><td>0.65</td><td>Selection tint (0 to 1)</td></tr>
+<tr><td><code>render.highlight_tint</code></td><td>0.4</td><td>Hover tint (0 to 1)</td></tr>
+<tr><td><code>render.lod_medium_px</code></td><td>64</td><td>Medium detail below this size in pixels (0 to 4096)</td></tr>
+<tr><td><code>render.lod_coarse_px</code></td><td>24</td><td>Coarse detail below this size in pixels (0 to 4096)</td></tr>
+<tr><td><code>render.min_px</code></td><td>0.5</td><td>Hide parts smaller than this, pixels (0 to 64)</td></tr>
+<tr><td><code>render.grid_spacing</code></td><td>25</td><td>Grid spacing, mm (0.001 to 1e6)</td></tr>
+</tbody></table></div>
+<h2>Navigation</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>nav.preset</code></td><td>catia</td><td>catia: middle pans, middle + left or right rotates, click then drag zooms. orbit: right rotates, middle pans.</td></tr>
+<tr><td><code>nav.pivot</code></td><td>model</td><td>Rotate about: model, screen, cursor</td></tr>
+<tr><td><code>nav.rotate_speed</code></td><td>0.4</td><td>Rotation, degrees per pixel (0.01 to 5)</td></tr>
+<tr><td><code>nav.pan_speed</code></td><td>1.0</td><td>Pan speed (0.1 to 10)</td></tr>
+<tr><td><code>nav.wheel_step</code></td><td>1.15</td><td>Wheel zoom per notch (1.01 to 3)</td></tr>
+<tr><td><code>nav.wheel_points</code></td><td>50</td><td>Touchpad points per notch (1 to 1000)</td></tr>
+<tr><td><code>nav.drag_zoom_speed</code></td><td>0.008</td><td>Drag zoom per pixel (0.0005 to 0.1)</td></tr>
+<tr><td><code>nav.invert_rotate_x</code></td><td>false</td><td>Invert horizontal rotation</td></tr>
+<tr><td><code>nav.invert_rotate_y</code></td><td>false</td><td>Invert vertical rotation</td></tr>
+<tr><td><code>nav.invert_pan</code></td><td>false</td><td>Invert panning</td></tr>
+<tr><td><code>nav.invert_wheel</code></td><td>false</td><td>Invert wheel zoom</td></tr>
+<tr><td><code>nav.invert_drag_zoom</code></td><td>false</td><td>Invert drag zoom</td></tr>
+</tbody></table></div>
+<h2>Diagnostics</h2>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>log.level</code></td><td>info</td><td>off, error, warn, info, debug, trace</td></tr>
+<tr><td><code>log.max_mb</code></td><td>5</td><td>Log file size limit, MB (1 to 1000)</td></tr>
+<tr><td><code>log.files</code></td><td>5</td><td>Log files kept (1 to 100)</td></tr>
+<tr><td><code>log.viewer_lines</code></td><td>500</td><td>Lines in the log viewer (10 to 10000)</td></tr>
+<tr><td><code>crash.log_lines</code></td><td>100</td><td>Log lines in a crash report (0 to 500)</td></tr>
+<tr><td><code>crash.keep_reports</code></td><td>20</td><td>Crash reports kept (1 to 1000)</td></tr>
+<tr><td><code>debug.stress_shapes</code></td><td>100</td><td>Shapes in the stress product (1 to 1000)</td></tr>
+</tbody></table></div>
+<h2>Sizes</h2>
+<p>All sizes are in interface points and are multiplied by <code>ui.scale</code>.</p>
+<div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
+<tr><td><code>window.width</code></td><td>1440</td><td>Start-up window width (640 to 7680)</td></tr>
+<tr><td><code>window.height</code></td><td>900</td><td>Start-up window height (400 to 4320)</td></tr>
+<tr><td><code>size.text</code></td><td>14</td><td>Text size (8 to 32)</td></tr>
+<tr><td><code>size.text_small</code></td><td>11.5</td><td>Small text size (7 to 28)</td></tr>
+<tr><td><code>size.text_title</code></td><td>16</td><td>Title text size (10 to 40)</td></tr>
+<tr><td><code>size.topbar</code></td><td>46</td><td>Top bar height (30 to 90)</td></tr>
+<tr><td><code>size.tabbar</code></td><td>30</td><td>Tab row height (22 to 60)</td></tr>
+<tr><td><code>size.statusbar</code></td><td>28</td><td>Status bar height (20 to 60)</td></tr>
+<tr><td><code>size.compass</code></td><td>34</td><td>Compass diameter (20 to 70)</td></tr>
+<tr><td><code>size.search</code></td><td>420</td><td>Search field width (160 to 900)</td></tr>
+<tr><td><code>size.button</code></td><td>30</td><td>Toolbar button size (20 to 64)</td></tr>
+<tr><td><code>size.icon</code></td><td>22</td><td>Icon size (12 to 48)</td></tr>
+<tr><td><code>size.icon_stroke</code></td><td>1.5</td><td>Icon line width (0.5 to 4)</td></tr>
+<tr><td><code>size.action_width</code></td><td>66</td><td>Action bar button width (40 to 140)</td></tr>
+<tr><td><code>size.action_icon</code></td><td>28</td><td>Action bar icon size (16 to 64)</td></tr>
+<tr><td><code>size.tree_row</code></td><td>24</td><td>Tree row height (16 to 48)</td></tr>
+<tr><td><code>size.tree_indent</code></td><td>18</td><td>Tree indent (8 to 48)</td></tr>
+<tr><td><code>size.tree_width</code></td><td>320</td><td>Tree maximum width (160 to 900)</td></tr>
+<tr><td><code>size.triad</code></td><td>46</td><td>Axis triad size (20 to 120)</td></tr>
+<tr><td><code>size.triad_pick</code></td><td>12</td><td>Triad click radius (4 to 40)</td></tr>
+<tr><td><code>size.dialog_width</code></td><td>460</td><td>Dialog width (240 to 1200)</td></tr>
+<tr><td><code>size.browser_width</code></td><td>640</td><td>File browser width (360 to 1600)</td></tr>
+<tr><td><code>size.browser_height</code></td><td>440</td><td>File browser height (240 to 1200)</td></tr>
+<tr><td><code>size.log_width</code></td><td>820</td><td>Log viewer width (320 to 2400)</td></tr>
+<tr><td><code>size.log_height</code></td><td>420</td><td>Log viewer height (160 to 1600)</td></tr>
+<tr><td><code>size.radius</code></td><td>6</td><td>Corner radius (0 to 20)</td></tr>
+<tr><td><code>size.gap</code></td><td>6</td><td>Spacing (0 to 20)</td></tr>
+<tr><td><code>size.margin</code></td><td>12</td><td>Overlay margin (0 to 48)</td></tr>
+<tr><td><code>size.line</code></td><td>1</td><td>Border width (0 to 4)</td></tr>
+<tr><td><code>size.panel_width</code></td><td>280</td><td>Command panel width (200 to 600)</td></tr>
+<tr><td><code>size.prefs_width</code></td><td>860</td><td>Preferences width (520 to 1600)</td></tr>
+<tr><td><code>size.prefs_height</code></td><td>560</td><td>Preferences height (300 to 1200)</td></tr>
+</tbody></table></div>
+<h2>Theme colours</h2>
+<p>Each theme has its own colours, with ids <code>theme.oled.<em>name</em></code> and <code>theme.light.<em>name</em></code>. Values are RRGGBBAA.</p>
+<div class="scroll"><table><thead><tr><th>Name</th><th>Meaning</th><th>OLED</th><th>Light</th></tr></thead><tbody>
+<tr><td><code>background</code></td><td>Window background</td><td><code>000000ff</code></td><td><code>f3f5f8ff</code></td></tr>
+<tr><td><code>viewport_background</code></td><td>Viewport background</td><td><code>000000ff</code></td><td><code>f4f6faff</code></td></tr>
+<tr><td><code>panel</code></td><td>Panels and bars</td><td><code>0a0b0dff</code></td><td><code>ffffffff</code></td></tr>
+<tr><td><code>raised</code></td><td>Buttons and fields</td><td><code>14171cff</code></td><td><code>edf0f4ff</code></td></tr>
+<tr><td><code>hover</code></td><td>Hovered item</td><td><code>1f242cff</code></td><td><code>dde5efff</code></td></tr>
+<tr><td><code>border</code></td><td>Borders</td><td><code>262b33ff</code></td><td><code>c5cdd8ff</code></td></tr>
+<tr><td><code>text</code></td><td>Text</td><td><code>e6eaf0ff</code></td><td><code>17202bff</code></td></tr>
+<tr><td><code>text_dim</code></td><td>Secondary text</td><td><code>98a2b0ff</code></td><td><code>56616fff</code></td></tr>
+<tr><td><code>accent</code></td><td>Accent</td><td><code>3b9cffff</code></td><td><code>0a66c8ff</code></td></tr>
+<tr><td><code>selection</code></td><td>Selection fill</td><td><code>12406eff</code></td><td><code>bfdcffff</code></td></tr>
+<tr><td><code>icon</code></td><td>Icon lines</td><td><code>d5dbe4ff</code></td><td><code>2a3644ff</code></td></tr>
+<tr><td><code>error</code></td><td>Errors</td><td><code>ff5c66ff</code></td><td><code>c42b36ff</code></td></tr>
+<tr><td><code>plane</code></td><td>Reference plane fill</td><td><code>3b9cff14</code></td><td><code>0a66c814</code></td></tr>
+<tr><td><code>plane_edge</code></td><td>Reference plane outline</td><td><code>4a78acff</code></td><td><code>5a86bcff</code></td></tr>
+<tr><td><code>shadow</code></td><td>Shadow</td><td><code>000000b0</code></td><td><code>00000030</code></td></tr>
+<tr><td><code>axis_x</code></td><td>X axis</td><td><code>ff5c66ff</code></td><td><code>c42b36ff</code></td></tr>
+<tr><td><code>axis_y</code></td><td>Y axis</td><td><code>4cd17aff</code></td><td><code>1f8a45ff</code></td></tr>
+<tr><td><code>axis_z</code></td><td>Z axis</td><td><code>3b9cffff</code></td><td><code>0a66c8ff</code></td></tr>
+<tr><td><code>compass_a</code></td><td>Compass quadrant A</td><td><code>3b9cffff</code></td><td><code>0a66c8ff</code></td></tr>
+<tr><td><code>compass_b</code></td><td>Compass quadrant B</td><td><code>1c5f9fff</code></td><td><code>6aa9e8ff</code></td></tr>
+<tr><td><code>viewport_bottom</code></td><td>Viewport background, lower edge</td><td><code>000000ff</code></td><td><code>c6d0deff</code></td></tr>
+<tr><td><code>edge</code></td><td>Model edges</td><td><code>aab4c4ff</code></td><td><code>1c2430ff</code></td></tr>
+<tr><td><code>select3d</code></td><td>Selected parts</td><td><code>ff8c0dff</code></td><td><code>f07800ff</code></td></tr>
+<tr><td><code>hover3d</code></td><td>Hovered part</td><td><code>40a6ffff</code></td><td><code>1c86f0ff</code></td></tr>
+<tr><td><code>grid</code></td><td>Grid lines</td><td><code>1f2126ff</code></td><td><code>b6c0ceff</code></td></tr>
+<tr><td><code>grid_major</code></td><td>Grid major lines</td><td><code>383d47ff</code></td><td><code>8f9bacff</code></td></tr>
+</tbody></table></div>
+<h2>Key bindings and the action bar</h2>
+<p><code>settings.json</code> also holds changed key bindings (<code>keybindings</code>; <code>null</code> unbinds) and a changed action-bar arrangement (<code>action_bar</code>). Entries the program does not know are preserved. The default keys:</p>
+<div class="scroll"><table><thead><tr><th>Command id</th><th>Key</th></tr></thead><tbody>
+<tr><td><code>doc.new_part</code></td><td><kbd>Ctrl+N</kbd></td></tr>
+<tr><td><code>doc.open</code></td><td><kbd>Ctrl+O</kbd></td></tr>
+<tr><td><code>doc.save</code></td><td><kbd>Ctrl+S</kbd></td></tr>
+<tr><td><code>doc.save_as</code></td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
+<tr><td><code>app.quit</code></td><td><kbd>Ctrl+Q</kbd></td></tr>
+<tr><td><code>edit.undo</code></td><td><kbd>Ctrl+Z</kbd></td></tr>
+<tr><td><code>edit.redo</code></td><td><kbd>Ctrl+Y</kbd></td></tr>
+<tr><td><code>feature.delete</code></td><td><kbd>Delete</kbd></td></tr>
+<tr><td><code>feature.rename</code></td><td><kbd>F2</kbd></td></tr>
+<tr><td><code>edit.deselect</code></td><td><kbd>Escape</kbd></td></tr>
+<tr><td><code>app.preferences</code></td><td><kbd>Ctrl+,</kbd></td></tr>
+<tr><td><code>app.help</code></td><td><kbd>F1</kbd></td></tr>
+<tr><td><code>view.toggle_tree</code></td><td><kbd>F3</kbd></td></tr>
+<tr><td><code>view.toggle_action_bar</code></td><td><kbd>F4</kbd></td></tr>
+<tr><td><code>view.fit_all</code></td><td><kbd>F</kbd></td></tr>
+<tr><td><code>view.toggle_projection</code></td><td><kbd>F5</kbd></td></tr>
+<tr><td><code>app.focus_search</code></td><td><kbd>Ctrl+F</kbd></td></tr>
+<tr><td><code>app.show_log</code></td><td><kbd>F12</kbd></td></tr>
+</tbody></table></div>
+<p class="source">Source: <code>crates/mf-app/src/defaults.rs</code>, <code>defaults/viewport.rs</code>, <code>defaults/documents.rs</code>, <code>crates/mf-session/src/options.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

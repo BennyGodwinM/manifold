@@ -72,7 +72,22 @@ workbench placed right after Assembly.
   K (mf-diag, deny.toml) verified by the lead session (tests re-run, critical code read, pictures
   viewed) and pushed. In progress: H (mf-tess) and L (kernel polish: checker additions, Interval
   serde, public quadrature rules, Linux CI GPU-test opt-out). Not started: I (integration), J (guide).
-- Known gaps to close in package I: clipboard paste is off in mf-app (windows-gnullvm lacks the
+- 2026-12-23 (session 1, later): also verified and pushed: H (mf-tess), L (kernel polish), I1 (mf-feat +
+  mf-session headless core), I2a (app viewport, navigation, picking, diagnostics, i18n, clipboard via
+  `tools/make-import-libs.ps1`, file dialogs), and the document-layer gap fixes (schema version 2: point
+  lists; evaluator tolerance; definition cycle detection; kept recovery journals). CI green on Windows,
+  Linux and deny. In progress: I2b (session wired into the app; brief asks for pictures
+  `target\tmp\s1-*.png`) and J (guide site in `docs/`, leaves `<!-- VERIFY-UI -->` markers and
+  `data-final` image placeholders to resolve after I2b). After both: resolve markers, drop final
+  screenshots into `docs/assets/shots/`, enable GitHub Pages, run the stage 1 gate (whole-workspace
+  fmt, clippy, tests; real app picture check), tag v0.1.0 only if every Enterprise-bar row holds.
+- Carried to stage 2 (not blockers for stage 1): container children are not first-class dependencies
+  (`part.body` keeps a hidden `members` list; redesign with ordered feature semantics for Pad/Pocket);
+  identical primitives at different placements do not share meshes (placement is baked into the body);
+  nested holes-in-holes not checked by `Body::check`; NURBS closest point is multi-start, not provably
+  global; exe icon not embedded on this PC (no resource compiler; do it in the release workflow);
+  action-bar customisation has no editing UI.
+- Known gaps to close in package I (written earlier; most are now closed, see above): clipboard paste is off in mf-app (windows-gnullvm lacks the
   gdi32/shell32/advapi32 import libraries); crash hook, log file and string table from mf-diag are
   not wired into the app yet; action-bar customisation has no editing UI; macro recording cannot be
   exported; exe icon not embedded; `rust-version` in the root manifest is unverified.

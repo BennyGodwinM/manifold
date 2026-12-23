@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mass properties - Manifold</title>
+<meta name="description" content="Divergence theorem, reduction to parameter-space boundary integrals by Green's theorem, quadrature, inertia tensor and principal axes." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html" aria-current="page">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Mass properties</h1>
+<p class="lead">Volume, centroid and inertia are integrals over the inside of a solid. They are computed from its boundary alone, without meshing it.</p>
+
+<h2>Volume integrals as surface integrals</h2>
+<p>The divergence theorem turns a volume integral of div F into the flux of F through the boundary. Each monomial needed is the divergence of a simple field. Positions are taken relative to a reference point r (the centre of the bounding box), and n = S<sub>u</sub> × S<sub>v</sub> is the unnormalised normal:</p>
+<div class="scroll"><table>
+<thead><tr><th>Volume integral</th><th>Flux integrand over (u, v)</th></tr></thead>
+<tbody>
+<tr><td>V = ∫ 1</td><td>p·n / 3</td></tr>
+<tr><td>∫ x, ∫ y, ∫ z</td><td>x² n<sub>x</sub> / 2, y² n<sub>y</sub> / 2, z² n<sub>z</sub> / 2</td></tr>
+<tr><td>∫ x², ∫ y², ∫ z²</td><td>x³ n<sub>x</sub> / 3, and likewise</td></tr>
+<tr><td>∫ xy</td><td>(x² y n<sub>x</sub> + x y² n<sub>y</sub>) / 4</td></tr>
+<tr><td>∫ yz</td><td>(y² z n<sub>y</sub> + y z² n<sub>z</sub>) / 4</td></tr>
+<tr><td>∫ zx</td><td>(z² x n<sub>z</sub> + z x² n<sub>x</sub>) / 4</td></tr>
+</tbody></table></div>
+<p>A reversed face contributes with the opposite sign. Surface area is the integral of |n|.</p>
+
+<h2>Trimmed faces: Green's theorem</h2>
+<p>A face covers only the part D of the parameter rectangle inside its loops. Green's theorem replaces the area integral over D by an integral round the pcurves:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mo>∬</mo><mi>D</mi></msub><mi>f</mi><mo>(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo>)</mo><mspace width="0.2em" /><mi>d</mi><mi>u</mi><mspace width="0.2em" /><mi>d</mi><mi>v</mi><mo>=</mo><msub><mo>∮</mo><mrow><mo>∂</mo><mi>D</mi></mrow></msub><mi>F</mi><mo>(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo>)</mo><mspace width="0.2em" /><mi>d</mi><mi>v</mi><mo>,</mo><mspace width="1.5em" /><mi>F</mi><mo>(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo>)</mo><mo>=</mo><msubsup><mo>∫</mo><msub><mi>u</mi><mn>0</mn></msub><mi>u</mi></msubsup><mi>f</mi><mo>(</mo><mi>t</mi><mo>,</mo><mi>v</mi><mo>)</mo><mspace width="0.2em" /><mi>d</mi><mi>t</mi></mrow></math>
+<p>u<sub>0</sub> is the lower u bound of the face. The loops are already oriented (outer and inner in opposite senses), so holes subtract by themselves.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" role="img" aria-label="A trimmed region in the u v plane; for points on its boundary, an inner integral runs horizontally from u0.">
+<path class="line" d="M80 160 H560 M80 160 V15" /><text x="566" y="164">u</text><text x="68" y="18">v</text>
+<path class="fill" d="M250 40 C330 10 480 40 470 90 C460 150 300 160 250 120 C215 92 215 55 250 40 Z" />
+<circle class="fill" cx="360" cy="90" r="24" />
+<path class="faint" d="M130 10 V170" /><text x="134" y="176">u0</text>
+<path class="accent" d="M130 70 H465" /><circle class="dot" cx="465" cy="70" r="5" /><text x="300" y="66">F(u, v)</text>
+<path class="line" d="M463 108 L470 96 L476 110" /><text x="488" y="100">loop, counter-clockwise</text>
+</svg>
+</figure>
+
+<h2>Quadrature</h2>
+<p>Gauss–Legendre quadrature with n points is exact for polynomials of degree 2n − 1.</p>
+<ul>
+<li>Inner integral in u: order 16, split at the surface's breaks (angle steps, knots); adaptive for NURBS only.</li>
+<li>Outer integral along the pcurve: order 12, adaptive. A panel is bisected until it agrees with the sum of its halves within the requested accuracy times a scale, to at most 30 levels and 4,000 panels.</li>
+<li>Pcurve segments are first split at their own breaks and where they cross a surface break (16 samples then bisection), so each panel sees a smooth integrand.</li>
+<li>The requested accuracy cannot be below 64 machine epsilons; rounding noise is scaled by the distance of the body from the origin relative to its size.</li>
+</ul>
+<p>Mass properties use a relative accuracy of 10<sup>−9</sup>.</p>
+
+<h2>Centroid and inertia</h2>
+<p>With density 1, the centroid is c = ∫p / V (then moved back by r). Second moments are shifted to the centroid, for example X = ∫x² − V c<sub>x</sub>², and the cross terms likewise. The tensor is</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi mathvariant="bold">I</mi><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><mi>Y</mi><mo>+</mo><mi>Z</mi></mtd><mtd><mo>−</mo><mi>XY</mi></mtd><mtd><mo>−</mo><mi>ZX</mi></mtd></mtr><mtr><mtd><mo>−</mo><mi>XY</mi></mtd><mtd><mi>Z</mi><mo>+</mo><mi>X</mi></mtd><mtd><mo>−</mo><mi>YZ</mi></mtd></mtr><mtr><mtd><mo>−</mo><mi>ZX</mi></mtd><mtd><mo>−</mo><mi>YZ</mi></mtd><mtd><mi>X</mi><mo>+</mo><mi>Y</mi></mtd></mtr></mtable><mo>]</mo></mrow></mrow></math>
+
+<h2>Principal axes</h2>
+<p>The symmetric tensor is diagonalised by cyclic Jacobi rotations (at most 32 sweeps), each zeroing one off-diagonal entry with the smaller rotation. Moments are returned in ascending order with a right-handed set of axes.</p>
+
+<h2>Combining bodies</h2>
+<p>For several solids placed by rigid motions (R, t), centroids are volume-weighted and each tensor is rotated and moved by the parallel-axis theorem, d being the offset of that part's centroid from the total centroid:</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi mathvariant="bold">I</mi><mo>=</mo><mo>∑</mo><mrow><mo>[</mo><mi mathvariant="bold">R</mi><msub><mi mathvariant="bold">I</mi><mi>i</mi></msub><msup><mi mathvariant="bold">R</mi><mi>T</mi></msup><mo>+</mo><msub><mi>V</mi><mi>i</mi></msub><mo>(</mo><mo>|</mo><mi mathvariant="bold">d</mi><msup><mo>|</mo><mn>2</mn></msup><mn mathvariant="bold">1</mn><mo>−</mo><mi mathvariant="bold">d</mi><msup><mi mathvariant="bold">d</mi><mi>T</mi></msup><mo>)</mo><mo>]</mo></mrow></mrow></math>
+<p>Each definition of a product is measured once, however many instances it has.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Block, cylinder, frustum, cone, sphere, torus, L-shaped prism and a block with a hole are compared with closed-form volume, area, centroid and inertia. The tensor must turn with the body, scale correctly, subtract a cavity, hold for very small and very large sizes and be bit-identical from run to run.</p></div>
+<p class="source">Source: <code>crates/mf-topo/src/integrate.rs</code>, <code>crates/mf-ops/src/mass.rs</code>, <code>crates/mf-math/src/quad.rs</code>, <code>crates/mf-session/src/measure.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

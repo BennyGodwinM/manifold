@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rendering - Manifold</title>
+<meta name="description" content="Instancing, culling, level-of-detail selection, camera-relative precision and ID-buffer picking." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html" aria-current="page">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Rendering</h1>
+<p class="lead">The renderer draws into an off-screen texture with wgpu. It knows nothing about B-rep: it receives shapes (meshes at several levels of detail) and instances (transform, colour, id).</p>
+
+<h2>Instancing</h2>
+<p>Each shape's meshes are uploaded once. Visible instances are grouped by (shape, level) with a counting sort, and each group is one instanced draw call for faces and one for edges. Ten thousand instances of a few shapes are a handful of draw calls.</p>
+
+<h2>Culling</h2>
+<p>For each visible instance the CPU tests its world box against the view volume: four side planes, plus the near plane in perspective. A box with centre c and half-size h is outside a plane with inward normal n and offset d when</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi mathvariant="bold">n</mi><mo>·</mo><mi mathvariant="bold">c</mi><mo>+</mo><mi>d</mi><mo>+</mo><mo>|</mo><mi mathvariant="bold">n</mi><mo>|</mo><mo>·</mo><mi mathvariant="bold">h</mi><mo>&lt;</mo><mn>0</mn></mrow></math>
+<p>The test is conservative. From 2,000 instances it runs on all cores.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" role="img" aria-label="View frustum: boxes inside are drawn, boxes outside are rejected, far boxes use coarse meshes.">
+<circle class="dot" cx="40" cy="80" r="6" /><text x="14" y="104">eye</text><path class="line" d="M40 80 L600 8 M40 80 L600 152" />
+<path class="faint" d="M140 60 V100" /><text x="118" y="52">near</text>
+<rect class="fill" x="180" y="66" width="34" height="34" /><rect class="fill" x="350" y="70" width="22" height="22" /><rect class="fill" x="510" y="72" width="12" height="12" />
+<rect class="faint" x="330" y="2" width="26" height="24" /><text x="197" y="120" text-anchor="middle">fine</text><text x="361" y="120" text-anchor="middle">medium</text><text x="516" y="120" text-anchor="middle">coarse</text><text x="366" y="20">rejected</text>
+</svg>
+</figure>
+
+<h2>Level of detail</h2>
+<p>The size on screen of an instance's bounding sphere (radius r = |h|) at viewport height H is, in perspective with depth z and vertical field of view φ,</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>d</mi><mo>=</mo><mfrac><mrow><mn>2</mn><mi>r</mi><mi>H</mi></mrow><mrow><mn>2</mn><mi>z</mi><mi>tan</mi><mo>(</mo><mi>φ</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow></mfrac></mrow></math>
+<p>(in parallel projection the denominator is the view height). The application uses two thresholds: below 64 px the medium mesh, below 24 px the coarse one. Below 0.5 px the instance is not drawn. All three are settings.</p>
+
+<h2>Precision far from the origin</h2>
+<p>GPU arithmetic is single precision. Positions are therefore made relative to the camera before conversion: the eye position is subtracted from each instance's translation in double precision, and the view matrix holds only the rotation.</p>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi mathvariant="bold">p</mi><mtext>clip</mtext></msub><mo>=</mo><mi mathvariant="bold">P</mi><mspace width="0.2em" /><msub><mi mathvariant="bold">R</mi><mtext>view</mtext></msub><mo>(</mo><mi mathvariant="bold">R</mi><mi mathvariant="bold">p</mi><mo>+</mo><mo>(</mo><mi mathvariant="bold">t</mi><mo>−</mo><mtext>eye</mtext><mo>)</mo><mo>)</mo></mrow></math>
+<p>Depth is reversed (near 1, far 0) in 32-bit float, with no far plane in perspective, which spreads depth precision over the whole range. Normals are transformed by the cofactor matrix, correct under mirroring and unequal scaling.</p>
+
+<h2>Shading and edges</h2>
+<p>Faces are lit by an ambient term and two directional lights fixed to the camera, two-sided. Edges are line lists pulled slightly towards the viewer so they lie on top of their faces. Selected instances are tinted orange and the hovered one blue. Anti-aliasing is 4× by default.</p>
+
+<h2>ID-buffer picking</h2>
+<p>To find what is under the cursor, the faces are drawn again into a 32-bit integer target in which each pixel holds the instance's pick id, with the scissor limited to that one pixel. The pixel is read back; 0 means empty space. This is as accurate as the picture, whatever the geometry. It picks instances through their faces, and reference planes, which are drawn as tinted rectangles;  faces, edges and vertices of a body cannot yet be picked individually.</p>
+<p>The application renders only when the camera, the scene, the highlight, the size or a setting has changed.</p>
+
+<div class="tested"><h3>How it is tested</h3>
+<p>Unit tests cover the camera (standard views, fit, zoom about the cursor), the culling planes and the level choice; GPU tests draw and pick a cube, require the same picture far from the origin, and check hiding and styles. The GPU tests run on Windows in CI; they are skipped on the Linux runner, whose software driver crashes.</p></div>
+<p class="source">Source: <code>crates/mf-render/src/</code> (<code>renderer.rs</code>, <code>cull.rs</code>, <code>camera.rs</code>, <code>shader.wgsl</code>), <code>crates/mf-app/src/viewport/options.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

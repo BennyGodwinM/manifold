@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Automation - Manifold</title>
+<meta name="description" content="Command ids and their arguments, JSON-lines scripts, batch mode and macro recording." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html" aria-current="page">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Automation</h1>
+<p class="lead">Every document operation is a command with an id and named arguments. Scripts, batch runs and macros use the same commands as the window.</p>
+
+<h2>Document commands</h2>
+<p>Arguments marked * are required. Unknown arguments are refused. Node and document ids are numbers. Lengths are millimetres and angles radians.</p>
+<div class="scroll"><table>
+<thead><tr><th>Id</th><th>Arguments</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>doc.new_part</code></td><td>name</td><td>Create a part</td></tr>
+<tr><td><code>doc.new_product</code></td><td>name</td><td>Create a product</td></tr>
+<tr><td><code>doc.open</code></td><td>path*</td><td>Open a file</td></tr>
+<tr><td><code>doc.save</code></td><td></td><td>Save the document</td></tr>
+<tr><td><code>doc.save_as</code></td><td>path*</td><td>Save to a new file</td></tr>
+<tr><td><code>doc.close</code></td><td>doc, discard</td><td>Close; unsaved changes are refused unless discard is true</td></tr>
+<tr><td><code>doc.activate</code></td><td>doc*</td><td>Switch document</td></tr>
+<tr><td><code>doc.recover</code></td><td>path, journal (one or both)</td><td>Recover unsaved work</td></tr>
+<tr><td><code>doc.design_mode</code></td><td></td><td>Build all geometry</td></tr>
+<tr><td><code>edit.undo</code>, <code>edit.redo</code></td><td></td><td>Undo or redo one step; reports its name</td></tr>
+<tr><td><code>feature.insert</code></td><td>kind*, parent, params, name</td><td>Add a feature</td></tr>
+<tr><td><code>feature.set_param</code></td><td>node*, name*, value*</td><td>Change a value</td></tr>
+<tr><td><code>feature.set_params</code></td><td>node*, params*</td><td>Change several values in one undo step</td></tr>
+<tr><td><code>feature.rename</code></td><td>node*, name*</td><td>Rename</td></tr>
+<tr><td><code>feature.delete</code></td><td>node*</td><td>Delete a node</td></tr>
+<tr><td><code>feature.delete_many</code></td><td>nodes*</td><td>Delete nodes together, even if they use each other</td></tr>
+<tr><td><code>feature.suppress</code></td><td>node*, suppressed (default true)</td><td>Switch a feature off or on</td></tr>
+<tr><td><code>node.set_visible</code></td><td>node*, visible*</td><td>Show or hide</td></tr>
+<tr><td><code>select.set</code>, <code>select.add</code></td><td>nodes*</td><td>Replace or extend the selection</td></tr>
+<tr><td><code>select.clear</code></td><td></td><td>Select nothing</td></tr>
+<tr><td><code>product.insert_instance</code></td><td>definition or path, placement (16 numbers, column-major), parent, name</td><td>Place a part or definition in a product</td></tr>
+<tr><td><code>product.refresh</code></td><td></td><td>Read referenced files again</td></tr>
+<tr><td><code>measure.mass_properties</code></td><td>node*</td><td>Volume, area, centroid and inertia</td></tr>
+<tr><td><code>debug.stress_product</code></td><td>shapes (100), instances (10000)</td><td>Build a large test product</td></tr>
+</tbody></table></div>
+<p>Feature kinds for <code>feature.insert</code> and their parameters are listed under <a href="part-design.html">Part design</a>. A parameter value is a number for lengths, angles and reals, a whole number, true or false, a string, three numbers for a point or vector, sixteen for a transform, or a list of [x, y] pairs for a prism profile.</p>
+<p>The window adds commands of its own for views, panels and dialogs (for example <code>view.iso</code>, <code>view.fit_all</code>, <code>app.preferences</code>). The command search (<kbd>Ctrl</kbd>+<kbd>F</kbd>) lists what is available. <!-- VERIFY-UI --></p>
+
+<h2>Scripts</h2>
+<p>A script is a text file with one JSON object per line: <code>id</code> and, if needed, <code>args</code>. Blank lines are skipped. A bad line is reported with its number.</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Bracket"}}
+{"id":"feature.insert","args":{"kind":"prim.block","params":{"dx":80,"dy":40,"dz":12}}}
+{"id":"feature.insert","args":{"kind":"prim.cylinder","params":{"radius":8,"height":30}}}
+{"id":"doc.save_as","args":{"path":"bracket.mfd"}}</code></pre>
+<p>A script cannot yet use the result of an earlier line, so commands that need a node id must be given the number.</p>
+<pre><code>manifold --script part.jsonl <!-- VERIFY-UI --></code></pre>
+
+<h2>Running commands from the command line</h2>
+<p><code>--run</code> takes a comma-separated list of ids, or one <code>id:{json}</code> with arguments, and may be repeated: <!-- VERIFY-UI --></p>
+<pre><code>manifold --run view.top
+manifold --run 'feature.insert:{"kind":"prim.block","params":{"dx":20}}'</code></pre>
+
+<h2>Batch mode</h2>
+<p><code>--batch</code> runs without a window: first <code>--open</code>, then the <code>--script</code> file, then each <code>--run</code>. It prints one JSON report and stops at the first failing command with a non-zero exit code. Only document commands exist in batch mode. <!-- VERIFY-UI --></p>
+<p>On success the report is <code>{"ok":true,"steps":…,"results":[…]}</code>, each result giving the id and the command's report: document, created node, nodes in error and data. On failure it gives <code>ok: false</code>, the file, line, id, error and the number of commands done.</p>
+
+<h2>Macro recording</h2>
+<p><em>Start Recording</em> and <em>Stop Recording</em> write the document commands you run as a script, to a given path or to <code>macros\macro-&lt;time&gt;.jsonl</code> in the settings folder. Only successful commands are recorded. If the document is new and untouched, the script begins with the command that created it. <!-- VERIFY-UI --></p>
+
+<div class="note"><p>A scripting language, plug-ins and design tables are planned for stage 6.</p></div>
+<p class="source">Source: <code>crates/mf-session/src/commands.rs</code>, <code>crates/mf-app/src/script.rs</code>, <code>batch.rs</code>, <code>cli.rs</code>.</p>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>

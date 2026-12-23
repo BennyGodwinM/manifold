@@ -1,0 +1,133 @@
+/* Manifold guide. Dark (true black) by default, light on request, black on white in print. */
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --panel: #0a0b0d;
+  --raised: #14171c;
+  --border: #262b33;
+  --text: #ffffff;
+  --muted: #b9c2d0;
+  --link: #7ab4ff;
+  --accent: #2f81f7;
+  --ok: #7ee2a0;
+  --warn: #ffd479;
+  --bad: #ff9aa0;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f4f6f9;
+  --raised: #e9edf3;
+  --border: #c5cdd8;
+  --text: #10151c;
+  --muted: #3b4554;
+  --link: #0a4a9e;
+  --accent: #2f81f7;
+  --ok: #0b4f25;
+  --warn: #553b00;
+  --bad: #87141d;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 4rem; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 0.5rem; top: 0.5rem; z-index: 5; background: var(--panel); padding: 0.5rem; }
+
+header.top {
+  display: flex; align-items: center; gap: 0.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+header.top img { width: 32px; height: 32px; }
+header.top .name { font-weight: 600; font-size: 1.1rem; color: var(--text); text-decoration: none; }
+header.top .tag { color: var(--muted); font-size: 0.85rem; }
+header.top .spacer { flex: 1; }
+button {
+  font: inherit; color: var(--text); background: var(--raised);
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+#nav-button { display: none; }
+
+.shell { display: flex; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
+nav#site-nav {
+  width: 15rem; flex: none;
+  padding: 1rem;
+  border-right: 1px solid var(--border);
+  position: sticky; top: 0; max-height: 100vh; overflow-y: auto;
+}
+nav#site-nav h2 { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 1.2rem 0 0.3rem; border: 0; padding: 0; }
+nav#site-nav ul { list-style: none; margin: 0; padding: 0; }
+nav#site-nav a { display: block; padding: 0.15rem 0.6rem; border-left: 3px solid transparent; color: var(--text); text-decoration: none; }
+nav#site-nav a:hover { background: var(--raised); }
+nav#site-nav a[aria-current="page"] { border-left-color: var(--accent); background: var(--raised); font-weight: 600; }
+
+main { flex: 1; min-width: 0; padding: 1.5rem 2rem 3rem; max-width: 60rem; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h2 { font-size: 1.3rem; margin: 2rem 0 0.6rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--border); }
+h3 { font-size: 1.05rem; margin: 1.4rem 0 0.4rem; }
+p, ul, ol, table, pre, figure { margin: 0 0 0.9rem; }
+.lead { color: var(--muted); }
+code, pre, kbd { font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+code { background: var(--raised); padding: 0.05rem 0.3rem; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+kbd { border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 0.35rem; background: var(--raised); white-space: nowrap; }
+.scroll { overflow-x: auto; margin: 0 0 0.9rem; }
+.scroll table { margin: 0; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid var(--border); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+th { background: var(--panel); }
+.note, .tested, .status {
+  border: 1px solid var(--border); border-left: 4px solid var(--accent);
+  background: var(--panel); border-radius: 6px; padding: 0.75rem 1rem; margin: 0 0 1rem;
+}
+.note > :last-child, .tested > :last-child, .status > :last-child { margin-bottom: 0; }
+.tested h3 { margin-top: 0; }
+.source { color: var(--muted); font-size: 0.85rem; }
+.ok { color: var(--ok); }
+.planned { color: var(--warn); }
+.no { color: var(--bad); }
+figure { border: 1px solid var(--border); border-radius: 6px; padding: 0.5rem; background: var(--panel); }
+figure img, figure svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+figcaption { color: var(--muted); font-size: 0.9rem; padding-top: 0.4rem; }
+svg .line { fill: none; stroke: var(--text); stroke-width: 1.5; }
+svg .faint { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .accent { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+svg .fill { fill: var(--raised); stroke: var(--text); stroke-width: 1.5; }
+svg .dot { fill: var(--accent); }
+svg text { fill: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; }
+math[display="block"] { margin: 0.6rem 0 1rem; overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+
+footer { border-top: 1px solid var(--border); background: var(--panel); color: var(--muted); padding: 1rem 1.5rem; font-size: 0.85rem; }
+
+@media (max-width: 800px) {
+  .shell { display: block; }
+  nav#site-nav { width: auto; position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--border); }
+  main { padding: 1rem; }
+  header.top .tag { display: none; }
+  .js #nav-button { display: inline-block; }
+  .js nav#site-nav { display: none; }
+  .js nav#site-nav.open { display: block; }
+}
+
+@media print {
+  :root, :root[data-theme="light"] {
+    --bg: #ffffff; --panel: #ffffff; --raised: #f2f2f2; --border: #999999;
+    --text: #000000; --muted: #333333; --link: #000000;
+    --ok: #000000; --warn: #000000; --bad: #000000;
+  }
+  nav#site-nav, button, .skip { display: none !important; }
+  .shell { display: block; }
+  main { max-width: none; padding: 0; }
+  pre { white-space: pre-wrap; }
+  figure, table, pre, .tested { break-inside: avoid; }
+}

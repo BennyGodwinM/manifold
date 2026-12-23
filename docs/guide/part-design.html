@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Part design - Manifold</title>
+<meta name="description" content="Reference planes, PartBody, the six primitive solids with parameters and limits, editing, undo, hide, suppress, delete, errors and mass properties." />
+<link rel="icon" href="../favicon.ico" />
+<link rel="stylesheet" href="../assets/site.css" />
+<script src="../assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<img src="../assets/logo.png" alt="" />
+<a class="name" href="../index.html">Manifold</a>
+<span class="tag">Stage 1 of 8, not released</span>
+<span class="spacer"></span>
+<button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
+<button type="button" id="theme-button" hidden="hidden">Light / dark</button>
+</header>
+<div class="shell">
+<nav id="site-nav" aria-label="Site">
+<h2>Manifold</h2>
+<ul>
+<li><a href="../index.html">Overview</a></li>
+<li><a href="../roadmap.html">Roadmap</a></li>
+<li><a href="../quality.html">Quality</a></li>
+</ul>
+<h2>User guide</h2>
+<ul>
+<li><a href="../guide/getting-started.html">Getting started</a></li>
+<li><a href="../guide/interface.html">Interface</a></li>
+<li><a href="../guide/navigation.html">Navigation</a></li>
+<li><a href="../guide/part-design.html" aria-current="page">Part design</a></li>
+<li><a href="../guide/products.html">Products</a></li>
+<li><a href="../guide/files.html">Files</a></li>
+<li><a href="../guide/automation.html">Automation</a></li>
+<li><a href="../guide/settings.html">Settings</a></li>
+<li><a href="../guide/troubleshooting.html">Troubleshooting</a></li>
+</ul>
+<h2>Theory</h2>
+<ul>
+<li><a href="../theory/tolerances.html">Tolerances</a></li>
+<li><a href="../theory/predicates.html">Predicates</a></li>
+<li><a href="../theory/curves-surfaces.html">Curves and surfaces</a></li>
+<li><a href="../theory/brep.html">Boundary representation</a></li>
+<li><a href="../theory/mass-properties.html">Mass properties</a></li>
+<li><a href="../theory/tessellation.html">Tessellation</a></li>
+<li><a href="../theory/document-model.html">Document model</a></li>
+<li><a href="../theory/rendering.html">Rendering</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Part design</h1>
+<div class="status"><p>Stage 1 offers primitive solids only. Sketches, pads, pockets, fillets and booleans are <span class="planned">planned for stage 2</span>. In the window, choose a primitive in the Model section of the action bar, set its values in the panel and press OK; double-click it in the tree to change it.<!-- VERIFY-UI --> The same operations are commands, listed under <a href="automation.html">Automation</a>.</p></div>
+
+<h2>A new part</h2>
+<p>A new part holds three reference planes and one body, <strong>PartBody</strong>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Plane</th><th>Normal</th><th>Local x axis</th></tr></thead>
+<tbody>
+<tr><td>xy plane</td><td>+Z</td><td>+X</td></tr>
+<tr><td>yz plane</td><td>+X</td><td>+Y</td></tr>
+<tr><td>zx plane</td><td>+Y</td><td>+Z</td></tr>
+</tbody></table></div>
+<p>A solid inserted without a parent goes into the first body of the part. A body may hold any number of solids; they are kept side by side and are not merged (merging is a boolean operation, planned for stage 2).</p>
+
+<h2>Primitive solids</h2>
+<p>Lengths are in millimetres. Every solid has a <code>placement</code> (a rigid transform, 16 numbers, column-major; default identity) that positions its local frame.</p>
+<div class="scroll"><table>
+<thead><tr><th>Kind</th><th>Parameters (default)</th><th>Where it sits in its frame</th><th>Geometric limits</th></tr></thead>
+<tbody>
+<tr><td><code>prim.block</code></td><td><code>dx</code>, <code>dy</code>, <code>dz</code> (10)</td><td>One corner at the origin, extending along +x, +y, +z</td><td>Each size above the linear tolerance</td></tr>
+<tr><td><code>prim.cylinder</code></td><td><code>radius</code> (5), <code>height</code> (10)</td><td>Base circle centred at the origin, axis +z</td><td>Both above tolerance</td></tr>
+<tr><td><code>prim.cone</code></td><td><code>bottom_radius</code> (5), <code>top_radius</code> (2), <code>height</code> (10)</td><td>Base centred at the origin, axis +z</td><td>One radius may be 0 (a point), not both. Radii equal within tolerance give a cylinder</td></tr>
+<tr><td><code>prim.sphere</code></td><td><code>radius</code> (5)</td><td>Centred at the origin, poles on the z axis</td><td>Radius above tolerance</td></tr>
+<tr><td><code>prim.torus</code></td><td><code>major_radius</code> (10), <code>minor_radius</code> (2)</td><td>Centred at the origin, ring in the xy plane</td><td>Major minus minor above tolerance (ring torus only)</td></tr>
+<tr><td><code>prim.prism</code></td><td><code>profile</code> (triangle (0,0), (10,0), (5,8)), <code>height</code> (10)</td><td>Profile polygon in the xy plane, extruded along +z</td><td>A simple polygon, either winding: edges longer than tolerance, no crossings or touching. At most 1,000 points</td></tr>
+</tbody></table></div>
+<p>Lengths accept 0 to 10<sup>9</sup> mm at the parameter level; the geometric limits are checked when the solid is built.</p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 170" role="img" aria-label="Parameters of the block, cylinder, cone and torus.">
+<path class="fill" d="M20 60 H100 V130 H20 Z M20 60 L50 35 H130 L100 60 M130 35 V105 L100 130" />
+<text x="60" y="148" text-anchor="middle">dx</text><text x="124" y="128">dy</text><text x="6" y="100">dz</text>
+<path class="fill" d="M180 50 V130 A40 12 0 0 0 260 130 V50" /><ellipse class="fill" cx="220" cy="50" rx="40" ry="12" />
+<path class="accent" d="M220 50 H260" /><text x="240" y="32" text-anchor="middle">radius</text><text x="266" y="95">height</text>
+<path class="fill" d="M340 130 L370 50 H410 L440 130 A50 12 0 0 1 340 130 Z" /><ellipse class="fill" cx="390" cy="50" rx="20" ry="6" />
+<path class="accent" d="M390 50 H410 M390 130 H440" /><text x="396" y="36" text-anchor="middle">top_radius</text><text x="390" y="160" text-anchor="middle">bottom_radius</text>
+<ellipse class="fill" cx="550" cy="90" rx="75" ry="45" /><ellipse cx="550" cy="90" rx="30" ry="16" fill="var(--panel)" stroke="var(--text)" />
+<ellipse class="faint" cx="550" cy="90" rx="52" ry="30" /><path class="accent" d="M550 90 H602" /><text x="550" y="82" text-anchor="middle">major</text><text x="622" y="70" text-anchor="middle">minor</text>
+</svg>
+<figcaption>Primitive parameters.</figcaption>
+</figure>
+
+<figure>
+<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-panel" alt="Demonstration solids with the cylinder selected and tinted orange." />
+<figcaption>A selected solid. This picture does not show the feature panel.</figcaption>
+</figure>
+
+<h2>Editing</h2>
+<p>Features are named <var>Label.n</var> with the smallest unused number (Block.1, Block.2). Each edit is one transaction followed by a rebuild of only the features it affects.</p>
+<div class="scroll"><table>
+<thead><tr><th>Task</th><th>Command</th><th>Behaviour</th></tr></thead>
+<tbody>
+<tr><td>Change a value</td><td><code>feature.set_param</code>, <code>feature.set_params</code></td><td>Out-of-range or wrongly typed values are refused and nothing changes. The second changes several values as one undo step.</td></tr>
+<tr><td>Rename</td><td><code>feature.rename</code></td><td>Renaming the root renames the document.</td></tr>
+<tr><td>Hide or show</td><td><code>node.set_visible</code></td><td>Display only; geometry is untouched.</td></tr>
+<tr><td>Suppress</td><td><code>feature.suppress</code></td><td>The feature is left out of the rebuild and of its body; it can be switched back on.</td></tr>
+<tr><td>Delete</td><td><code>feature.delete</code>, <code>feature.delete_many</code></td><td>Removes the node and everything below it. The command refuses while another node uses it: <em>'X' is used by 'Y'</em>. The <kbd>Delete</kbd> key in the window instead offers to delete the users too.<!-- VERIFY-UI --></td></tr>
+<tr><td>Undo, redo</td><td><code>edit.undo</code>, <code>edit.redo</code></td><td>100 steps by default. A new edit clears the redo list. Selection changes are not undo steps.</td></tr>
+</tbody></table></div>
+
+<h2>Errors</h2>
+<p>A feature that cannot be built is marked in error with the message <em>name: reason</em>, for example a torus whose tube is wider than its ring. Features that depend on it are marked <em>depends on failed node 'X'</em>, those depending on a suppressed one <em>depends on suppressed node 'X'</em>. The rest of the part still builds. Correcting the value, or undoing, clears the error.</p>
+
+<figure>
+<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-error" alt="Demonstration solids with the cylinder selected and tinted orange." />
+<figcaption>A selected solid. This picture does not show a feature in error.</figcaption>
+</figure>
+
+<h2>Mass properties</h2>
+<p>The <em>Mass Properties</em> command (<code>measure.mass_properties</code>) reports volume, surface area, centroid and the inertia tensor about the centroid for unit density, for the selected node or, with nothing selected, the whole document.<!-- VERIFY-UI --> For a body or an assembly the contributions are combined. The method and its accuracy are described in <a href="../theory/mass-properties.html">Mass properties</a>.</p>
+<figure>
+<img src="../assets/shots/view-selected.png" width="1600" height="900" data-final="s1-props" alt="Demonstration solids with the cylinder selected and tinted orange." />
+<figcaption>A selected solid. This picture does not show the mass-properties panel.</figcaption>
+</figure>
+</main>
+</div>
+<footer>
+<p>Manifold is open source under the MIT licence: <a href="https://github.com/BennyGodwinM/manifold">github.com/BennyGodwinM/manifold</a>. It is an independent project, not affiliated with or endorsed by Dassault Syst&#232;mes or any other CAD vendor.</p>
+</footer>
+</body>
+</html>
