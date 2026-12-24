@@ -73,7 +73,8 @@ pub fn offset(
     // Which side the pointer is on: the one whose result comes nearer to it.
     let tried = |side: &str, tol: &Tol| -> Result<f64, String> {
         let mut next = model.sketch.clone();
-        mf_session::preview_sketch_ops(&mut next, &[op(side, 1)], tol, usize::MAX)?;
+        mf_session::preview_sketch_ops(&mut next, &[op(side, 1)], tol, usize::MAX)
+            .map_err(|e| e.to_string())?;
         let (all, _) = shapes(&next, tol);
         let new = all.iter().filter(|c| model.sketch.entity(c.id).is_err());
         Ok(nearest(new, at))

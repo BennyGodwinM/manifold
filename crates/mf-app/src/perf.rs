@@ -2,6 +2,9 @@
 
 use std::time::Instant;
 
+/// The unit of the frame timings.
+const MS_PER_S: f64 = 1e3;
+
 /// Times of the frame before the one being drawn, in milliseconds.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FrameTimes {
@@ -15,7 +18,7 @@ pub struct FrameTimes {
 impl FrameTimes {
     /// Ends the measurement started at `start`.
     pub fn finish(&mut self, start: Instant) {
-        self.ui_ms = start.elapsed().as_secs_f64() * 1e3;
+        self.ui_ms = start.elapsed().as_secs_f64() * MS_PER_S;
     }
 }
 

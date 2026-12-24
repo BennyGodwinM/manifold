@@ -81,7 +81,11 @@ fn point_lists_are_lengths() {
 struct Settings(Mutex<Vec<(Tolerance, Units)>>);
 
 impl Evaluator for Settings {
-    fn evaluate(&self, _: &Node, inputs: &Inputs) -> std::result::Result<Output, String> {
+    fn evaluate(
+        &self,
+        _: &Node,
+        inputs: &Inputs,
+    ) -> std::result::Result<Output, mf_diag::msg::Msg> {
         self.0
             .lock()
             .unwrap()

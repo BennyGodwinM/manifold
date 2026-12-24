@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The unit of the frame statistics.
+const MS_PER_S: f64 = 1e3;
+
 impl Renderer {
     /// Draws a frame and returns the colour target.
     pub fn render(
@@ -118,7 +121,7 @@ impl Renderer {
             instances_drawn: instances.len(),
             triangles_drawn: triangles,
             draw_calls,
-            cpu_ms: start.elapsed().as_secs_f64() * 1e3,
+            cpu_ms: start.elapsed().as_secs_f64() * MS_PER_S,
         };
         &self.targets.color_view
     }

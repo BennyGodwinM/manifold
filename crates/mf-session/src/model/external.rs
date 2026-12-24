@@ -1,5 +1,7 @@
 //! Models of referenced files.
 
+use mf_diag::{msg, msg::Msg};
+
 use super::*;
 
 impl Loader<'_> {
@@ -8,8 +10,8 @@ impl Loader<'_> {
         &mut self,
         folder: &Path,
         relative: &str,
-    ) -> Result<Arc<ExternalModel>, String> {
-        let path = resolve_source_path(folder, relative).map_err(|e| e.to_string())?;
+    ) -> Result<Arc<ExternalModel>, Msg> {
+        let path = resolve_source_path(folder, relative).map_err(|e| e.msg())?;
         if let Some(known) = self.externals.get(&path) {
             let usable = !self.need_bodies || known.as_ref().is_ok_and(|m| m.units.is_some());
             if usable {
@@ -17,10 +19,10 @@ impl Loader<'_> {
             }
         }
         if self.stack.contains(&path) {
-            return Err(format!("'{relative}' references itself"));
+            return Err(msg!("session.external.itself", path = relative));
         }
         if self.stack.len() >= self.options.max_link_depth {
-            return Err(format!("'{relative}': references are nested too deeply"));
+            return Err(msg!("session.external.deep", path = relative));
         }
         self.stack.push(path.clone());
         let result = self.load(&path, relative).map(Arc::new);
@@ -29,11 +31,12 @@ impl Loader<'_> {
         result
     }
 
-    pub(super) fn load(&mut self, path: &Path, relative: &str) -> Result<ExternalModel, String> {
+    pub(super) fn load(&mut self, path: &Path, relative: &str) -> Result<ExternalModel, Msg> {
+        let unopened = |cause: Msg| msg!("session.external.open", path = relative, cause = cause);
         if !path.is_file() {
-            return Err(format!("referenced file '{relative}' is missing"));
+            return Err(msg!("session.external.missing", path = relative));
         }
-        let loaded = load_document(path).map_err(|e| format!("cannot open '{relative}': {e}"))?;
+        let loaded = load_document(path).map_err(|e| unopened(e.msg()))?;
         let mut doc = loaded.document;
         let cached = loaded
             .extra_sections
@@ -51,9 +54,9 @@ impl Loader<'_> {
             None => {
                 self.features
                     .prepare(&mut doc)
-                    .map_err(|e| format!("cannot open '{relative}': {e}"))?;
+                    .map_err(|e| unopened(e.msg()))?;
                 doc.rebuild(&self.features.evaluators());
-                display::refresh(&doc, self.features, self.cache, BTreeMap::new())
+                display::shown_of(&doc, self.features, self.cache)
                     .into_iter()
                     .map(|(id, s)| (id, s.entry))
                     .collect()

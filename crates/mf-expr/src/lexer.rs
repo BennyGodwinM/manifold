@@ -1,6 +1,7 @@
 //! Text to tokens.
 
 use crate::error::ParseError;
+use mf_diag::msg;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum TokenKind {
@@ -84,7 +85,7 @@ fn number(text: &str, at: &mut usize) -> Result<TokenKind, ParseError> {
     if char_at(text, *at) == Some('.') {
         *at += 1;
         if skip_digits(text, at) == 0 {
-            let message = "expected a digit after the decimal point";
+            let message = msg!("expr.parse.decimal_digit");
             return Err(ParseError::at(text, *at, message));
         }
     }
@@ -99,12 +100,12 @@ fn number(text: &str, at: &mut usize) -> Result<TokenKind, ParseError> {
         }
     }
     if char_at(text, *at) == Some('.') {
-        let message = "a number can have only one decimal point";
+        let message = msg!("expr.parse.two_points");
         return Err(ParseError::at(text, *at, message));
     }
     match text.get(start..*at).and_then(|s| s.parse::<f64>().ok()) {
         Some(value) if value.is_finite() => Ok(TokenKind::Number(value)),
-        _ => Err(ParseError::at(text, start, "this number is too large")),
+        _ => Err(ParseError::at(text, start, msg!("expr.parse.number_large"))),
     }
 }
 
@@ -131,7 +132,7 @@ fn name(text: &str, at: &mut usize) -> Result<TokenKind, ParseError> {
         }
         *at += 1;
         if !char_at(text, *at).is_some_and(|c| is_name_char(c) || c == '`') {
-            let message = "expected a name after '\\'";
+            let message = msg!("expr.parse.name_after_path");
             return Err(ParseError::at(text, *at, message));
         }
         full.push('\\');
@@ -147,12 +148,12 @@ fn quoted_segment(text: &str, at: &mut usize) -> Result<String, ParseError> {
         match char_at(text, *at) {
             Some('`') => break,
             Some(c) if c.is_control() => {
-                let message = "a quoted name cannot contain line breaks or control characters";
+                let message = msg!("expr.parse.name_control");
                 return Err(ParseError::at(text, *at, message));
             }
             Some(c) => *at += c.len_utf8(),
             None => {
-                let message = "expected '`' to end the quoted name";
+                let message = msg!("expr.parse.name_open");
                 return Err(ParseError::at(text, open, message));
             }
         }
@@ -160,14 +161,14 @@ fn quoted_segment(text: &str, at: &mut usize) -> Result<String, ParseError> {
     let inner = text.get(start..*at).unwrap_or_default().to_owned();
     *at += 1;
     if inner.is_empty() {
-        return Err(ParseError::at(text, open, "a quoted name cannot be empty"));
+        return Err(ParseError::at(text, open, msg!("expr.parse.name_empty")));
     }
     Ok(inner)
 }
 
 fn string(text: &str, at: &mut usize) -> Result<TokenKind, ParseError> {
     let open = *at;
-    let unterminated = || ParseError::at(text, open, "expected '\"' to end the text");
+    let unterminated = || ParseError::at(text, open, msg!("expr.parse.text_open"));
     let mut out = String::new();
     *at += 1;
     loop {
@@ -183,7 +184,7 @@ fn string(text: &str, at: &mut usize) -> Result<TokenKind, ParseError> {
                     'r' => '\r',
                     't' => '\t',
                     _ => {
-                        let message = "unknown escape; use \\\" \\\\ \\n \\r or \\t";
+                        let message = msg!("expr.parse.escape");
                         return Err(ParseError::at(text, *at - 1, message));
                     }
                 });
@@ -205,11 +206,14 @@ fn symbol(text: &str, at: &mut usize, c: char) -> Result<TokenKind, ParseError> 
         return Ok(TokenKind::Symbol(found));
     }
     let message = match c {
-        '=' => "use '==' to compare".to_owned(),
-        '&' => "use 'and'".to_owned(),
-        '|' => "use 'or'".to_owned(),
-        '!' => "use 'not'".to_owned(),
-        _ => format!("unexpected character {c:?}"),
+        '=' => msg!("expr.parse.use_equals"),
+        '&' => msg!("expr.parse.use_and"),
+        '|' => msg!("expr.parse.use_or"),
+        '!' => msg!("expr.parse.use_not"),
+        _ => msg!(
+            "expr.parse.character",
+            character = c.escape_debug().to_string()
+        ),
     };
     Err(ParseError::at(text, *at, message))
 }

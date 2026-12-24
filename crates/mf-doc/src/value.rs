@@ -2,6 +2,7 @@
 
 use crate::error::{DocError, Result};
 use crate::node::NodeId;
+use mf_diag::msg;
 use serde::de::{Deserializer, Error as _, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -28,17 +29,18 @@ where
         type Value = Vec<[f64; N]>;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "a list of at most {MAX_POINTS} points")
+            let message = mf_diag::msg!("doc.value.point_list", limit = MAX_POINTS);
+            write!(f, "{message}")
         }
 
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
             let mut out = Vec::new();
             while let Some(point) = seq.next_element::<[f64; N]>()? {
                 if out.len() == MAX_POINTS {
-                    return Err(A::Error::custom("point list is too long"));
+                    return Err(A::Error::custom(mf_diag::msg!("doc.value.points_long")));
                 }
                 if point.iter().any(|v| !v.is_finite()) {
-                    return Err(A::Error::custom("point is not finite"));
+                    return Err(A::Error::custom(mf_diag::msg!("doc.value.point_finite")));
                 }
                 out.push(point);
             }
@@ -105,8 +107,9 @@ impl TryFrom<Vec<SubRef>> for SubList {
 
     fn try_from(items: Vec<SubRef>) -> Result<Self> {
         if items.len() > MAX_SUB_REFS {
-            return Err(DocError::InvalidValue(format!(
-                "at most {MAX_SUB_REFS} sub-shape references"
+            return Err(DocError::InvalidValue(msg!(
+                "doc.value.sub_refs",
+                limit = MAX_SUB_REFS
             )));
         }
         let nodes = items.iter().map(|r| r.node).collect();
@@ -251,6 +254,7 @@ impl Value {
 
 /// A node parameter: a value with optional formula text and limits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Param {
     /// Current value.
     pub value: Value,
@@ -301,7 +305,7 @@ impl Param {
     /// [`DocError::InvalidValue`] or [`DocError::OutOfRange`].
     pub fn validate(&self) -> Result<()> {
         if !self.value.is_finite() {
-            return Err(DocError::InvalidValue("number is not finite".into()));
+            return Err(DocError::InvalidValue(msg!("doc.value.not_finite")));
         }
         let count = match &self.value {
             Value::Points2(p) => p.len(),
@@ -309,8 +313,9 @@ impl Param {
             _ => 0,
         };
         if count > MAX_POINTS {
-            return Err(DocError::InvalidValue(format!(
-                "a point list holds at most {MAX_POINTS} points"
+            return Err(DocError::InvalidValue(msg!(
+                "doc.value.points",
+                limit = MAX_POINTS
             )));
         }
         let named: &[SubRef] = match &self.value {
@@ -321,21 +326,19 @@ impl Param {
         if let Value::ValuedSubShapes { list, values } = &self.value
             && list.items.len() != values.len()
         {
-            return Err(DocError::InvalidValue(
-                "every sub-shape reference needs one value".into(),
-            ));
+            return Err(DocError::InvalidValue(msg!("doc.value.one_per_reference")));
         }
         if named.iter().any(|r| r.name.len() > MAX_SUB_NAME) {
-            return Err(DocError::InvalidValue("sub-shape name is too long".into()));
+            return Err(DocError::InvalidValue(msg!("doc.value.name_too_long")));
         }
         let limits = [self.min, self.max];
         if limits.iter().flatten().any(|v| !v.is_finite()) {
-            return Err(DocError::InvalidValue("limit is not finite".into()));
+            return Err(DocError::InvalidValue(msg!("doc.value.limit_not_finite")));
         }
         if let (Some(min), Some(max)) = (self.min, self.max)
             && min > max
         {
-            return Err(DocError::InvalidValue("minimum exceeds maximum".into()));
+            return Err(DocError::InvalidValue(msg!("doc.value.limits")));
         }
         if let Some(v) = self.value.as_number()
             && (self.min.is_some_and(|m| v < m) || self.max.is_some_and(|m| v > m))

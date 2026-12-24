@@ -11,6 +11,7 @@
 //!     error_length u32, UTF-8 bytes (0 = no error)
 //! ```
 
+use mf_diag::msg::Msg;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -52,12 +53,12 @@ pub struct DisplayCache {
     pub nodes: BTreeMap<NodeId, NodeDisplay>,
 }
 
-fn bad(what: &str) -> FeatError {
-    FeatError::Display(what.to_owned())
+fn bad(key: &'static str) -> FeatError {
+    FeatError::Display(Msg::new(key))
 }
 
 fn put_len(out: &mut Vec<u8>, n: usize) -> Result<(), FeatError> {
-    let n = u32::try_from(n).map_err(|_| bad("too large"))?;
+    let n = u32::try_from(n).map_err(|_| bad("feat.display.large"))?;
     out.extend_from_slice(&n.to_le_bytes());
     Ok(())
 }
@@ -67,7 +68,7 @@ struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], FeatError> {
         if n > self.0.len() {
-            return Err(bad("truncated"));
+            return Err(bad("feat.display.truncated"));
         }
         let (head, tail) = self.0.split_at(n);
         self.0 = tail;
@@ -85,7 +86,7 @@ impl<'a> Reader<'a> {
     }
 
     fn len(&mut self) -> Result<usize, FeatError> {
-        usize::try_from(self.u32()?).map_err(|_| bad("too large"))
+        usize::try_from(self.u32()?).map_err(|_| bad("feat.display.large"))
     }
 
     fn u128(&mut self) -> Result<u128, FeatError> {
@@ -109,7 +110,7 @@ impl DisplayCache {
             let levels = u8::try_from(meshes.lods.len())
                 .ok()
                 .filter(|&n| n > 0 && usize::from(n) <= MAX_LEVELS)
-                .ok_or_else(|| bad("bad level count"))?;
+                .ok_or_else(|| bad("feat.display.levels"))?;
             out.push(levels);
             for mesh in &meshes.lods {
                 let bytes = mesh.to_bytes();
@@ -144,7 +145,7 @@ impl DisplayCache {
     pub fn decode(bytes: &[u8]) -> Result<Self, FeatError> {
         let mut r = Reader(bytes);
         if r.array::<4>()? != *MAGIC {
-            return Err(bad("not a display cache"));
+            return Err(bad("feat.display.not_cache"));
         }
         let version = r.u32()?;
         if version != DISP_VERSION {
@@ -163,16 +164,17 @@ impl DisplayCache {
                 .last_key_value()
                 .is_some_and(|(k, _)| *k >= key)
             {
-                return Err(bad("shapes out of order"));
+                return Err(bad("feat.display.shape_order"));
             }
             let levels = usize::from(r.array::<1>()?[0]);
             if levels == 0 || levels > MAX_LEVELS {
-                return Err(bad("bad level count"));
+                return Err(bad("feat.display.levels"));
             }
             let mut lods = Vec::with_capacity(levels);
             for _ in 0..levels {
                 let n = r.len()?;
-                let mesh = Mesh::from_bytes(r.take(n)?).map_err(|e| bad(&e.to_string()))?;
+                let mesh = Mesh::from_bytes(r.take(n)?)
+                    .map_err(|e| FeatError::Display(Msg::verbatim(e)))?;
                 lods.push(mesh);
             }
             cache.shapes.insert(key, Arc::new(ShapeMeshes::new(lods)));
@@ -180,26 +182,26 @@ impl DisplayCache {
         for _ in 0..r.len()? {
             let id = NodeId(u64::from_le_bytes(r.array()?));
             if cache.nodes.last_key_value().is_some_and(|(k, _)| *k >= id) {
-                return Err(bad("nodes out of order"));
+                return Err(bad("feat.display.node_order"));
             }
             let fingerprint = r.u128()?;
             let count = r.len()?;
             if count.checked_mul(16).is_none_or(|n| n > r.0.len()) {
-                return Err(bad("truncated"));
+                return Err(bad("feat.display.truncated"));
             }
             let mut keys = Vec::with_capacity(count);
             for _ in 0..count {
                 let key = ShapeKey(r.u128()?);
                 if !cache.shapes.contains_key(&key) {
-                    return Err(bad("node refers to a missing shape"));
+                    return Err(bad("feat.display.missing_shape"));
                 }
                 keys.push(key);
             }
             let n = r.len()?;
             if n > MAX_ERROR {
-                return Err(bad("error text too long"));
+                return Err(bad("feat.display.error_long"));
             }
-            let text = std::str::from_utf8(r.take(n)?).map_err(|_| bad("bad text"))?;
+            let text = std::str::from_utf8(r.take(n)?).map_err(|_| bad("feat.display.text"))?;
             let error = (!text.is_empty()).then(|| text.to_owned());
             cache.nodes.insert(
                 id,
@@ -211,7 +213,7 @@ impl DisplayCache {
             );
         }
         if !r.0.is_empty() {
-            return Err(bad("trailing data"));
+            return Err(bad("feat.display.trailing"));
         }
         Ok(cache)
     }

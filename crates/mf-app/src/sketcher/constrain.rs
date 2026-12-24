@@ -60,7 +60,8 @@ pub fn over_constrains(model: &Model, ops: &[Value], tol: &Tol) -> Result<bool, 
     };
     let before = report(&model.sketch)?;
     let mut next = model.sketch.clone();
-    let created = mf_session::preview_sketch_ops(&mut next, ops, tol, usize::MAX)?;
+    let created = mf_session::preview_sketch_ops(&mut next, ops, tol, usize::MAX)
+        .map_err(|e| e.to_string())?;
     let after = report(&next)?;
     Ok(after.redundant.len() > before.redundant.len()
         || after.conflicting.len() > before.conflicting.len()

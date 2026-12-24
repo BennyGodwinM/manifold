@@ -91,10 +91,10 @@ pub fn validate_source_path(path: &str) -> Result<()> {
         return Ok(());
     }
     if path.starts_with(['/', '\\']) || path.contains(':') {
-        return reject("path must be relative");
+        return reject("doc.path.relative");
     }
     if path.chars().any(char::is_control) {
-        return reject("control character");
+        return reject("doc.path.control");
     }
     let mut depth = 0usize;
     for part in path.split(['/', '\\']) {
@@ -102,15 +102,15 @@ pub fn validate_source_path(path: &str) -> Result<()> {
             "" | "." => {}
             ".." => match depth.checked_sub(1) {
                 Some(d) => depth = d,
-                None => return reject("leaves the document folder"),
+                None => return reject("doc.path.leaves"),
             },
-            _ if part.ends_with(['.', ' ']) => return reject("name ends in a dot or space"),
-            _ if is_device_name(part) => return reject("reserved device name"),
+            _ if part.ends_with(['.', ' ']) => return reject("doc.path.trailing"),
+            _ if is_device_name(part) => return reject("doc.path.device"),
             _ => depth += 1,
         }
     }
     if depth == 0 {
-        return reject("names no file");
+        return reject("doc.path.no_file");
     }
     Ok(())
 }
@@ -310,7 +310,8 @@ impl Transaction<'_> {
         let source = match source {
             SourceNode::Embedded(id) => Value::Ref(id),
             SourceNode::External(i) => Value::Int(
-                i64::try_from(i).map_err(|_| DocError::InvalidValue("node id too large".into()))?,
+                i64::try_from(i)
+                    .map_err(|_| DocError::InvalidValue(mf_diag::msg!("doc.value.id_large")))?,
             ),
         };
         self.add(

@@ -107,7 +107,7 @@ pub(crate) struct SceneState {
     by_instance: HashMap<NodeId, Vec<usize>>,
     enclosing: HashSet<NodeId>,
     shapes: ShapeMap,
-    pub(crate) errors: BTreeMap<NodeId, String>,
+    pub(crate) errors: BTreeMap<NodeId, mf_diag::msg::Msg>,
     picks: HashMap<(u64, NodeId, u32), u32>,
     occurrences: HashMap<(u64, NodeId), u64>,
     revision: u64,
@@ -118,6 +118,11 @@ pub(crate) struct SceneState {
 impl SceneState {
     pub(crate) fn invalidate(&mut self) {
         self.valid = false;
+    }
+
+    /// Number of placed shapes.
+    pub(crate) fn len(&self) -> usize {
+        self.instances.len()
     }
 
     pub(crate) fn is_valid(&self) -> bool {
@@ -167,42 +172,20 @@ impl SceneState {
         let mut change = Change::default();
         self.by_pick.clear();
         self.by_instance.clear();
-        let mut items = Vec::with_capacity(flat.items.len());
+        self.items.clear();
         for item in flat.items {
-            let Some(meshes) = cache.get(item.shape) else {
+            let Some(pick_id) = self.place(item, cache, selected, color) else {
                 continue;
             };
-            let next = u32::try_from(self.picks.len() + 1).unwrap_or(u32::MAX);
-            let pick_id = *self
-                .picks
-                .entry((item.occurrence, item.feature, item.index))
-                .or_insert(next);
-            let instance = SceneInstance {
-                shape: item.shape,
-                transform: item.world,
-                node: item.chain.last().copied().unwrap_or(item.feature),
-                pick_id,
-                visible: item.visible,
-                selected: selected(&item),
-                color: item.color.unwrap_or(color),
+            let Some(instance) = self.instances.last() else {
+                continue;
             };
-            self.shapes
-                .entry(item.shape)
-                .or_insert_with(|| meshes.clone());
             match old.get(&pick_id) {
                 None => change.added.push(pick_id),
-                Some(before) if *before != instance => change.changed.push(pick_id),
+                Some(before) if before != instance => change.changed.push(pick_id),
                 Some(_) => {}
             }
-            let at = self.instances.len();
-            self.by_pick.insert(pick_id, at);
-            if let Some(&inner) = item.chain.last() {
-                self.by_instance.entry(inner).or_default().push(at);
-            }
-            self.instances.push(instance);
-            items.push(item);
         }
-        self.items = items;
         change.removed = old
             .keys()
             .copied()
@@ -224,6 +207,71 @@ impl SceneState {
         self.errors = flat.errors;
         self.valid = true;
         self.push(change, history);
+    }
+
+    /// Adds the shapes of one new occurrence at the end of the scene, which
+    /// is what recomputing it all would find.
+    pub(crate) fn append(
+        &mut self,
+        flat: Flat,
+        cache: &ShapeCache,
+        selected: &dyn Fn(&Item) -> bool,
+        color: [f32; 4],
+        history: usize,
+    ) {
+        let mut change = Change::default();
+        for item in flat.items {
+            let known = self.shapes.contains_key(&item.shape);
+            let Some(pick_id) = self.place(item, cache, selected, color) else {
+                continue;
+            };
+            change.added.push(pick_id);
+            if let Some(instance) = self.instances.last()
+                && !known
+            {
+                change.added_shapes.push(instance.shape);
+            }
+        }
+        change.added_shapes.sort_unstable();
+        self.enclosing.extend(flat.enclosing);
+        self.errors.extend(flat.errors);
+        self.push(change, history);
+    }
+
+    /// Adds one item and returns its pick id; `None` without its meshes.
+    fn place(
+        &mut self,
+        item: Item,
+        cache: &ShapeCache,
+        selected: &dyn Fn(&Item) -> bool,
+        color: [f32; 4],
+    ) -> Option<u32> {
+        let meshes = cache.get(item.shape)?;
+        let next = u32::try_from(self.picks.len() + 1).unwrap_or(u32::MAX);
+        let pick_id = *self
+            .picks
+            .entry((item.occurrence, item.feature, item.index))
+            .or_insert(next);
+        let instance = SceneInstance {
+            shape: item.shape,
+            transform: item.world,
+            node: item.chain.last().copied().unwrap_or(item.feature),
+            pick_id,
+            visible: item.visible,
+            selected: selected(&item),
+            color: item.color.unwrap_or(color),
+        };
+        self.shapes
+            .entry(item.shape)
+            .or_insert_with(|| meshes.clone());
+        let at = self.instances.len();
+        self.by_pick.insert(pick_id, at);
+        if let Some(&inner) = item.chain.last() {
+            self.by_instance.entry(inner).or_default().push(at);
+        }
+        self.instances.push(instance);
+        self.items.push(item);
+        Some(pick_id)
     }
 
     /// Updates the occurrences of one instance node after its placement or

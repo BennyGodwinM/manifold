@@ -5,6 +5,10 @@ use glam::{DMat4, DVec2, DVec3, DVec4};
 use mf_math::Frame;
 use mf_render::Camera;
 
+/// The cosine below which the view lies in the sketch plane, so that a pointer
+/// names no point on it: round-off.
+const EDGE_ON: f64 = 1e-9;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Projector {
     camera: Camera,
@@ -58,7 +62,7 @@ impl Projector {
     pub fn sketch(&self, at: Pos2) -> Option<DVec2> {
         let (origin, direction) = self.ray(at);
         let facing = direction.dot(self.frame.z);
-        if facing.abs() < 1e-9 {
+        if facing.abs() < EDGE_ON {
             return None;
         }
         let t = (self.frame.origin - origin).dot(self.frame.z) / facing;

@@ -6,6 +6,9 @@ use mf_render::{Camera, StandardView};
 
 use crate::theme::Look;
 
+/// The cosine of an angle that round-off cannot tell from zero.
+const ALREADY_FACING: f64 = 1.0 - 1e-6;
+
 /// Length of the drawn axis relative to the label position.
 const SHAFT: f32 = 0.8;
 
@@ -41,7 +44,7 @@ pub fn snap(axis: usize, camera: &Camera) -> StandardView {
         _ => (glam::DVec3::Z, StandardView::Top, StandardView::Bottom),
     };
     // Looking from +axis means the forward direction is -axis.
-    if camera.forward().dot(-direction) > 1.0 - 1e-6 {
+    if camera.forward().dot(-direction) > ALREADY_FACING {
         negative
     } else {
         positive

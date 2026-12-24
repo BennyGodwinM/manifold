@@ -1,5 +1,7 @@
 //! Commands: every user action is registered here and run by id.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use std::cell::{RefCell, RefMut};
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,16 +18,32 @@ type Enabled<C> = Box<dyn Fn(&C) -> bool>;
 /// Why a command could not be registered or run.
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum CommandError {
-    #[error("unknown command '{0}'")]
+    #[error("{}", self.msg())]
     Unknown(String),
-    #[error("command '{0}' is already registered")]
+    #[error("{}", self.msg())]
     Duplicate(String),
-    #[error("command '{0}' is not available now")]
+    #[error("{}", self.msg())]
     Disabled(String),
-    #[error("bad argument '{name}': {reason}")]
-    BadArgument { name: String, reason: String },
+    #[error("{}", self.msg())]
+    BadArgument { name: String, reason: Msg },
+    /// Words already rendered by the handler.
     #[error("{0}")]
     Failed(String),
+}
+
+impl CommandError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Unknown(id) => msg!("cmd.error.unknown", id = id),
+            Self::Duplicate(id) => msg!("cmd.error.duplicate", id = id),
+            Self::Disabled(id) => msg!("cmd.error.disabled", id = id),
+            Self::BadArgument { name, reason } => {
+                msg!("cmd.error.argument", name = name, cause = reason.clone())
+            }
+            Self::Failed(text) => Msg::verbatim(text),
+        }
+    }
 }
 
 /// Description of a command.

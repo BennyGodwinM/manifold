@@ -1612,6 +1612,7 @@ name = "mf-cmd"
 version = "0.2.0-dev"
 dependencies = [
  "log",
+ "mf-diag",
  "serde",
  "serde_json",
  "thiserror 2.0.22",
@@ -1634,6 +1635,7 @@ dependencies = [
  "crc32fast",
  "log",
  "lz4_flex",
+ "mf-diag",
  "mf-expr",
  "proptest",
  "serde",
@@ -1647,6 +1649,7 @@ dependencies = [
 name = "mf-expr"
 version = "0.2.0-dev"
 dependencies = [
+ "mf-diag",
  "proptest",
  "serde",
  "serde_json",
@@ -1706,6 +1709,7 @@ dependencies = [
  "mf-tess",
  "mf-topo",
  "proptest",
+ "rayon",
  "serde_json",
  "thiserror 2.0.22",
 ]
@@ -1718,6 +1722,7 @@ dependencies = [
  "glam",
  "image",
  "log",
+ "mf-diag",
  "pollster 0.4.0",
  "rayon",
  "thiserror 2.0.22",
@@ -1751,6 +1756,7 @@ dependencies = [
 name = "mf-sketch"
 version = "0.2.0-dev"
 dependencies = [
+ "mf-diag",
  "mf-geom",
  "mf-math",
  "proptest",
@@ -1763,6 +1769,7 @@ dependencies = [
 name = "mf-tess"
 version = "0.2.0-dev"
 dependencies = [
+ "mf-diag",
  "mf-geom",
  "mf-math",
  "mf-ops",

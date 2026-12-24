@@ -12,6 +12,8 @@ use crate::dimension::Dimension;
 use crate::error::EvalError;
 use crate::eval::{Evaluator, Found, need_boolean, need_number, same_dimension};
 use crate::value::{Kind, Value};
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 
 type Shape = Result<Option<Value>, EvalError>;
 
@@ -43,7 +45,11 @@ pub(crate) fn branches(a: &Value, b: &Value) -> Result<(), EvalError> {
     }
     Err(EvalError::Type {
         op: "if".to_owned(),
-        detail: format!("the branches give {} and {}", a.describe(), b.describe()),
+        detail: msg!(
+            "expr.eval.branches",
+            first = a.describe(),
+            second = b.describe()
+        ),
     })
 }
 
@@ -129,10 +135,7 @@ impl Evaluator<'_> {
                 if let Some(b) = b.filter(|b| !b.dimension.is_none()) {
                     return Err(EvalError::Dimension {
                         op: name.to_owned(),
-                        detail: format!(
-                            "the exponent must be a number, not {}",
-                            b.dimension.describe()
-                        ),
+                        detail: msg!("expr.eval.exponent", found = b.dimension.describe()),
                     });
                 }
                 match a {
@@ -151,10 +154,10 @@ impl Evaluator<'_> {
                     } else if a.kind != b.kind {
                         return Err(EvalError::Type {
                             op: name.to_owned(),
-                            detail: format!(
-                                "cannot compare {} with {}",
-                                a.describe(),
-                                b.describe()
+                            detail: msg!(
+                                "expr.eval.compare",
+                                first = a.describe(),
+                                second = b.describe()
                             ),
                         });
                     }
@@ -197,7 +200,7 @@ impl Evaluator<'_> {
         let name = f.name();
         let mut rest = shapes.into_iter();
         let first = rest.next().flatten();
-        let dimension_error = |detail: String| EvalError::Dimension {
+        let dimension_error = |detail: Msg| EvalError::Dimension {
             op: name.to_owned(),
             detail,
         };
@@ -208,15 +211,15 @@ impl Evaluator<'_> {
             if x.dimension == wanted {
                 return Ok(());
             }
-            let hint = if wanted == Dimension::ANGLE && x.dimension.is_none() {
-                "; write a unit, as in 30deg or 0.5rad"
+            let key = if wanted == Dimension::ANGLE && x.dimension.is_none() {
+                "expr.eval.needs_unit"
             } else {
-                ""
+                "expr.eval.needs"
             };
-            Err(dimension_error(format!(
-                "needs {}, not {}{hint}",
-                wanted.describe(),
-                x.dimension.describe()
+            Err(dimension_error(msg!(
+                key,
+                wanted = wanted.describe(),
+                found = x.dimension.describe()
             )))
         };
         Ok(match f {
@@ -235,7 +238,7 @@ impl Evaluator<'_> {
                 let Some(x) = first else { return Ok(None) };
                 need_number(name, &x)?;
                 let root = x.dimension.power(0.5, 0.0).ok_or_else(|| {
-                    dimension_error(format!("{} has no square root", x.dimension.describe()))
+                    dimension_error(msg!("expr.eval.no_root", found = x.dimension.describe()))
                 })?;
                 number(root)
             }
@@ -265,9 +268,10 @@ impl Evaluator<'_> {
                     if let Some(x) = &first {
                         need_number(name, x)?;
                         if x.dimension != Dimension::NONE && x.kind != Kind::Boolean {
-                            return Err(dimension_error(format!(
-                                "give the step to round {} to, as in {name}(x, 1mm)",
-                                x.dimension.describe()
+                            return Err(dimension_error(msg!(
+                                "expr.eval.step",
+                                found = x.dimension.describe(),
+                                function = name
                             )));
                         }
                     }

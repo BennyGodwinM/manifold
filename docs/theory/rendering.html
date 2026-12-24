@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -103,7 +103,7 @@
 <p>Faces are lit by an ambient term and two directional lights fixed to the camera, two-sided. Edges are line lists pulled slightly towards the viewer so they lie on top of their faces. Selected instances are tinted orange and the hovered one blue. Anti-aliasing is 4× by default.</p>
 
 <h2>ID-buffer picking</h2>
-<p>To find what is under the cursor, the faces are drawn again into a 32-bit integer target in which each pixel holds the instance's pick id, with the scissor limited to that one pixel. The pixel is read back; 0 means empty space. This is as accurate as the picture, whatever the geometry. It picks instances through their faces, and reference planes, which are drawn as outlined squares;  faces, edges and vertices of a body cannot yet be picked individually.</p>
+<p>To find what is under the cursor, the faces are drawn again into a 32-bit integer target in which each pixel holds the instance's pick id, with the scissor limited to that one pixel. The pixel is read back; 0 means empty space. This is as accurate as the picture, whatever the geometry. It picks instances through their faces, and reference planes, which are drawn as outlined squares;  faces, edges and vertices are not picked by this pass. The released 0.1.0 cannot pick them; the development version finds them in the application, by casting a ray against the display mesh (<code>crates/mf-app/src/pick</code>).</p>
 <p>The application renders only when the camera, the scene, the highlight, the size or a setting has changed.</p>
 
 <div class="tested"><h3>How it is tested</h3>

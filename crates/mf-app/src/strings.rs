@@ -308,4 +308,23 @@ const ENGLISH: &[(&str, &str)] = &[
     ("ui.files.no_name", "Enter a file name"),
     ("ui.files.unreadable", "Cannot read the folder: {error}"),
     ("cli.help", crate::cli::HELP),
+    ("cli.error.unknown", "unknown option '{option}'"),
+    ("cli.error.missing", "option '{option}' needs a value"),
+    ("cli.error.bad", "bad value '{value}' for {option}"),
+    ("app.error.setup", "start-up: {reason}"),
+    ("app.error.window", "window: {reason}"),
+    ("app.error.shot", "screenshot: {reason}"),
+    (
+        "app.error.closed_early",
+        "the window closed before the picture",
+    ),
+    ("app.error.no_log", "manifold: no log file: {reason}"),
+    ("app.error.no_frame", "manifold: no frame could be captured"),
+    (
+        "app.error.shot_timeout",
+        "timed out waiting for the screenshot",
+    ),
+    ("app.error.shot_size", "screenshot has an unexpected size"),
+    ("script.error.line", "line {line}: {reason}"),
+    ("sketch.formula_mark", "f(x)"),
 ];

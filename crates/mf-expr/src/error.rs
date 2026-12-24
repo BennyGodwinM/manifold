@@ -1,11 +1,13 @@
 //! Error types.
 
 use crate::units::Unit;
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use thiserror::Error;
 
 /// Why a formula could not be parsed.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("line {line}, column {column}: {message}")]
+#[error("{}", self.msg())]
 pub struct ParseError {
     /// Byte offset into the text.
     pub offset: usize,
@@ -14,18 +16,29 @@ pub struct ParseError {
     /// Column in characters, from 1.
     pub column: usize,
     /// What is wrong and what to do about it.
-    pub message: String,
+    pub message: Msg,
 }
 
 impl ParseError {
-    pub(crate) fn at(text: &str, offset: usize, message: impl Into<String>) -> Self {
+    pub(crate) fn at(text: &str, offset: usize, message: Msg) -> Self {
         let (line, column) = position(text, offset);
         Self {
             offset,
             line,
             column,
-            message: message.into(),
+            message,
         }
+    }
+
+    /// The whole message, with its place.
+    pub fn msg(&self) -> Msg {
+        let message = self.message.clone();
+        msg!(
+            "expr.parse.at",
+            line = self.line,
+            column = self.column,
+            cause = message
+        )
     }
 }
 
@@ -51,56 +64,53 @@ pub(crate) fn position(text: &str, offset: usize) -> (usize, usize) {
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum EvalError {
     /// Operands whose dimensions do not fit the operation.
-    #[error("{op}: {detail}")]
+    #[error("{}", self.msg())]
     Dimension {
         /// Operator or function.
         op: String,
         /// Explanation naming the dimensions.
-        detail: String,
+        detail: Msg,
     },
     /// A boolean or text where a number was needed, or the reverse.
-    #[error("{op}: {detail}")]
+    #[error("{}", self.msg())]
     Type {
         /// Operator or function.
         op: String,
         /// Explanation.
-        detail: String,
+        detail: Msg,
     },
     /// The result does not suit the parameter it is assigned to.
-    #[error("{name} expects {expected}, the formula gives {found}")]
+    #[error("{}", self.msg())]
     Mismatch {
         /// Parameter name.
         name: String,
         /// What the parameter holds.
-        expected: String,
+        expected: Msg,
         /// What was computed.
-        found: String,
+        found: Msg,
     },
     /// Division or remainder by zero.
-    #[error("{op}: division by zero")]
+    #[error("{}", self.msg())]
     DivisionByZero {
         /// Operator or function.
         op: String,
     },
     /// Argument outside the function's domain.
-    #[error("{op}: {detail}")]
+    #[error("{}", self.msg())]
     Domain {
         /// Operator or function.
         op: String,
         /// Explanation.
-        detail: String,
+        detail: Msg,
     },
     /// Infinity or not-a-number.
-    #[error("{op}: the result is too large or undefined")]
+    #[error("{}", self.msg())]
     NotFinite {
         /// Operator or function.
         op: String,
     },
     /// A compound unit that could also mean arithmetic with a parameter.
-    #[error(
-        "{written} is ambiguous: {name} is also a parameter; write {spaced} \
-         to use the parameter, or rename it"
-    )]
+    #[error("{}", self.msg())]
     Ambiguous {
         /// The quantity as written in canonical form.
         written: String,
@@ -110,19 +120,19 @@ pub enum EvalError {
         spaced: String,
     },
     /// A name with no value.
-    #[error("unknown parameter {0}")]
+    #[error("{}", self.msg())]
     UnknownName(String),
     /// A referenced parameter has an error of its own.
-    #[error("depends on failed parameter {0}")]
+    #[error("{}", self.msg())]
     FailedDependency(String),
     /// The parameter is part of a circular definition.
-    #[error("circular definition: {0}")]
+    #[error("{}", self.msg())]
     Cycle(crate::set::Cycle),
     /// A hand-built expression nested beyond the limit.
-    #[error("the expression is nested too deeply")]
+    #[error("{}", self.msg())]
     TooDeep,
     /// A unit symbol that is not in the table.
-    #[error("unknown unit {0}")]
+    #[error("{}", self.msg())]
     UnknownUnit(String),
 }
 
@@ -130,16 +140,16 @@ pub enum EvalError {
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum SetError {
     /// Empty, too long, or containing a backtick or control character.
-    #[error("{0:?} is not a usable parameter name")]
+    #[error("{}", self.msg())]
     InvalidName(String),
     /// The name is taken.
-    #[error("a parameter named {0} already exists")]
+    #[error("{}", self.msg())]
     Duplicate(String),
     /// No such parameter.
-    #[error("no parameter named {0}")]
+    #[error("{}", self.msg())]
     Unknown(String),
     /// The formula does not parse.
-    #[error("formula of {name}: {error}")]
+    #[error("{}", self.msg())]
     Parse {
         /// Parameter name.
         name: String,
@@ -150,11 +160,65 @@ pub enum SetError {
     #[error(transparent)]
     Value(#[from] EvalError),
     /// The formula in canonical form exceeds the length limit.
-    #[error("formula of {0} is too long")]
+    #[error("{}", self.msg())]
     TooLong(String),
 }
 
+impl SetError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::InvalidName(name) => msg!("expr.set.invalid_name", name = name),
+            Self::Duplicate(name) => msg!("expr.set.duplicate", name = name),
+            Self::Unknown(name) => msg!("expr.set.unknown", name = name),
+            Self::Parse { name, error } => {
+                msg!("expr.set.formula", name = name, cause = error.msg())
+            }
+            Self::Value(error) => error.msg(),
+            Self::TooLong(name) => msg!("expr.set.too_long", name = name),
+        }
+    }
+}
+
 impl EvalError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Dimension { op, detail }
+            | Self::Type { op, detail }
+            | Self::Domain { op, detail } => {
+                msg!("expr.eval.operation", op = op, cause = detail.clone())
+            }
+            Self::Mismatch {
+                name,
+                expected,
+                found,
+            } => msg!(
+                "expr.eval.mismatch",
+                name = name,
+                expected = expected.clone(),
+                found = found.clone()
+            ),
+            Self::DivisionByZero { op } => msg!("expr.eval.division_by_zero", op = op),
+            Self::NotFinite { op } => msg!("expr.eval.not_finite", op = op),
+            Self::Ambiguous {
+                written,
+                name,
+                spaced,
+            } => msg!(
+                "expr.eval.ambiguous",
+                written = written,
+                name = name,
+                spaced = spaced
+            ),
+            Self::UnknownName(name) => msg!("expr.eval.unknown_name", name = name),
+            Self::FailedDependency(name) => msg!("expr.eval.failed_dependency", name = name),
+            Self::Cycle(cycle) => msg!("expr.eval.cycle", cycle = cycle.to_string()),
+            Self::TooDeep => msg!("expr.eval.too_deep"),
+            Self::UnknownUnit(unit) => msg!("expr.eval.unknown_unit", unit = unit),
+        }
+    }
+
     /// `at` is the index of the unit part that clashes with `name`.
     pub(crate) fn ambiguous(value: f64, unit: &Unit, at: usize, name: String) -> Self {
         let (head, tail) = unit.parts.split_at(at.min(unit.parts.len()));

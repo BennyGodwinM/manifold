@@ -128,7 +128,7 @@
 </figure>
 
 <h2>7. Drill one counterbored hole</h2>
-<p>Press <kbd>Esc</kbd> first. Otherwise a sketch that is still selected is taken as the hole's positioning sketch.</p>
+<p>Press <kbd>Esc</kbd> first, to clear the selection. (A selected sketch is taken as the hole's positioning sketch only if it holds exactly one point of its own.)</p>
 <p><strong>Mouse:</strong> in <em>Model</em> press <strong>Hole</strong> and click the top face. Set <em>Type</em> to Counterbored, <em>Extent</em> to Through all, <em>Position U</em> <code>-30</code>, <em>Position V</em> <code>-15</code>, <em>Diameter</em> <code>6</code>, <em>Counterbore diameter</em> <code>11</code>, <em>Counterbore depth</em> <code>3</code>. <strong>OK</strong>.</p>
 <p><strong>Keyboard:</strong> run <em>Hole</em>. Press <kbd>]</kbd> until the prompt names the end face, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Tab</kbd> to each field; for a list such as <em>Type</em>, press <kbd>Space</kbd> on it, <kbd>Tab</kbd> to the choice and press <kbd>Enter</kbd>.</p>
 <figure>
@@ -138,8 +138,8 @@
 
 <h2>8. Pattern the hole</h2>
 <p><strong>Mouse:</strong> <kbd>Esc</kbd>, click <em>Hole.1</em>, open <em>Transform</em> and press <strong>Rectangular Pattern</strong>. Click the button beside <em>First direction</em>, then <em>yz plane</em> in the tree (its normal is X). Set 2 instances, spacing <code>60</code>. For <em>Second direction</em> use <em>zx plane</em> (normal Y), 2 instances, spacing <code>30</code>. <strong>OK</strong>.</p>
-<p><strong>Keyboard:</strong> the arrow keys do not move through the tree while a panel is open, so give the directions as edges. Run <em>Rectangular Pattern</em> with <em>Hole.1</em> selected. <kbd>Tab</kbd> to the <em>First direction</em> button, <kbd>Enter</kbd>, press <kbd>]</kbd> until the prompt names <em>edge of end face, side face 4</em>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. For the second direction use <em>side face 5</em>.</p>
-<p>While the values are incomplete, red messages may appear over the panel (for example "spacing_1 must not be zero"). They go away by themselves, or close them.</p>
+<p><strong>Keyboard:</strong> the directions can be planes, chosen with the arrow keys while a direction button has the keyboard, or edges, as here. Run <em>Rectangular Pattern</em> with <em>Hole.1</em> selected. <kbd>Tab</kbd> to the <em>First direction</em> button, <kbd>Enter</kbd>, press <kbd>]</kbd> until the prompt names <em>edge of end face, side face 4</em>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. For the second direction use <em>side face 5</em>.</p>
+<p>While the values are incomplete, the panel says in red what is wrong, for example that a spacing must not be zero.</p>
 <figure>
 <img src="../assets/guide/tutorial-10-pattern-panel.png" width="1600" height="900" alt="The Rectangular Pattern Definition panel with two directions, 2 instances each, spacing 60 and 30." />
 <figcaption>The pattern panel.</figcaption>

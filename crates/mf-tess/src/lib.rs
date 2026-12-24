@@ -25,7 +25,7 @@ pub mod stats;
 
 pub use error::TessError;
 pub use mesh::{FORMAT_VERSION, Mesh};
-pub use options::{LodSet, TessOptions};
+pub use options::{DEFAULT_REFERENCE_SIZE, LodSet, TessOptions};
 pub use stats::{MeshStats, mesh_stats};
 
 use mf_math::{Aabb3, DVec3};
@@ -35,6 +35,8 @@ use rayon::prelude::*;
 /// Meshes a body.
 pub fn tessellate(body: &Body, options: &TessOptions) -> Result<Mesh, TessError> {
     options.validate()?;
+    let diagonal = body.bounding_box().diagonal().length();
+    let options = &options.scaled_to(diagonal);
     let plans = body
         .face_ids()
         .map(|f| face::plan(body, f, options))

@@ -34,15 +34,15 @@ mod viewport;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    strings::register_all();
     let options = match cli::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(err) => {
-            eprintln!("manifold: {err}\n\n{}", cli::HELP);
+            eprintln!("manifold: {err}\n\n{}", strings::tr("cli.help"));
             return ExitCode::from(2);
         }
     };
     if options.help {
-        strings::register_all();
         println!("{}", strings::tr("cli.help"));
         return ExitCode::SUCCESS;
     }

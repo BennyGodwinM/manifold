@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// How near, as a share of the snap reach, a distance counts as the radius.
+const ON_RADIUS: f64 = 1e-6;
+/// Parameter step of a numerical tangent, as a share of the curve's range.
+const TANGENT_STEP: f64 = 1e-6;
+/// Parts in a thousand below which a tangent or an offset counts as zero when
+/// a guide line is tried: finer than a pointer can aim.
+const AIMED: f64 = 1e-3;
+
 impl Snapper<'_> {
     /// Directions a segment from `from` may snap to, the most telling first.
     pub(super) fn rays(&self, from: DVec2, cursor: DVec2) -> Vec<Ray> {
@@ -19,7 +27,7 @@ impl Snapper<'_> {
                 };
                 let to = centre - from;
                 let d = to.length();
-                if (d - r).abs() <= self.reach * 1e-6 {
+                if (d - r).abs() <= self.reach * ON_RADIUS {
                     // Starting on the curve: along its tangent.
                     let unit = to.perp() / d;
                     let unit = if unit.dot(towards) < 0.0 { -unit } else { unit };
@@ -118,12 +126,12 @@ impl Snapper<'_> {
             let mut pos = near;
             // The curve's tangent, to slide on to the ray.
             let (t, _) = curve.closest(near);
-            let h = (curve.range.hi - curve.range.lo) * 1e-6;
+            let h = (curve.range.hi - curve.range.lo) * TANGENT_STEP;
             let tangent = curve.eval(t + h) - curve.eval(t - h);
-            if tangent[axis].abs() > tangent.length() * 1e-3 {
+            if tangent[axis].abs() > tangent.length() * AIMED {
                 pos += tangent * ((from[axis] - near[axis]) / tangent[axis]);
                 let (_, on) = curve.closest(pos);
-                if (on[axis] - from[axis]).abs() <= self.reach * 1e-3 {
+                if (on[axis] - from[axis]).abs() <= self.reach * AIMED {
                     let mut pos = on;
                     pos[axis] = from[axis];
                     snap.pos = pos;

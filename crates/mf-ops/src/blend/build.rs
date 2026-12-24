@@ -8,8 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 use mf_geom::{Curve3, ParamCurve, Surface};
-use mf_math::{DVec2, Interval};
-use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, TopoError, VertexId};
+use mf_math::{DVec2, DVec3, Interval};
+use mf_topo::{
+    Body, BodyBuilder, BodyKind, Carried, CoedgeSpec, EdgeId, FaceId, FaceName, Splice, TopoError,
+    VertexId,
+};
 
 use super::Cx;
 use super::pcurve::{Pcurve, pcurve, reversed, shifted};
@@ -29,12 +32,61 @@ pub(super) struct New {
     pub(super) ends: [VertexId; 2],
 }
 
+/// Where the new body is put together: from nothing, or from the old one by
+/// replacing what the blend touches. Both number what they are given alike.
+pub(super) enum Sink<'a> {
+    Whole(BodyBuilder),
+    Local(Box<Splice<'a>>),
+}
+
+impl Sink<'_> {
+    fn vertex(&mut self, point: DVec3) -> VertexId {
+        match self {
+            Sink::Whole(b) => b.vertex(point),
+            Sink::Local(s) => s.vertex(point),
+        }
+    }
+
+    fn edge(&mut self, curve: Curve3, range: Interval, ends: [VertexId; 2]) -> EdgeId {
+        match self {
+            Sink::Whole(b) => b.edge(curve, range, ends[0], ends[1]),
+            Sink::Local(s) => s.edge(curve, range, ends[0], ends[1]),
+        }
+    }
+
+    pub(super) fn face(
+        &mut self,
+        surface: Surface,
+        reversed: bool,
+        name: Option<FaceName>,
+    ) -> FaceId {
+        match self {
+            Sink::Whole(b) => b.face(surface, reversed, name),
+            Sink::Local(s) => s.face(surface, reversed, name),
+        }
+    }
+
+    pub(super) fn add_loop(&mut self, face: FaceId, coedges: Vec<CoedgeSpec>) {
+        match self {
+            Sink::Whole(b) => {
+                b.add_loop(face, coedges);
+            }
+            Sink::Local(s) => {
+                s.add_loop(face, coedges);
+            }
+        }
+    }
+}
+
 pub(super) struct Build<'a> {
     pub(super) cx: &'a Cx<'a>,
     pub(super) body: &'a Body,
     pub(super) strips: &'a [Strip],
     pub(super) plan: &'a Plan,
-    pub(super) b: BodyBuilder,
+    pub(super) b: Sink<'a>,
+    /// Old vertices that the blend removes.
+    pub(super) removed: BTreeSet<VertexId>,
+    /// Old vertices here, when built from nothing.
     pub(super) vertices: BTreeMap<VertexId, VertexId>,
     pub(super) points: Vec<VertexId>,
     pub(super) kept: BTreeMap<EdgeId, New>,
@@ -46,11 +98,13 @@ pub(super) struct Build<'a> {
     /// Whether faces may be used up: chamfers, not fillets.
     pub(super) collapse: bool,
     pub(super) curves: Vec<New>,
+    /// Faces of the old body and where they went, changed or not.
+    pub(super) carried: Vec<Carried>,
 }
 
 impl Build<'_> {
     fn add(&mut self, curve: Curve3, range: Interval, ends: [VertexId; 2]) -> New {
-        let id = self.b.edge(curve.clone(), range, ends[0], ends[1]);
+        let id = self.b.edge(curve.clone(), range, ends);
         New {
             id,
             curve,
@@ -59,8 +113,13 @@ impl Build<'_> {
         }
     }
 
-    pub(super) fn vertex(&self, v: VertexId) -> Result<VertexId, OpsError> {
-        self.vertices.get(&v).copied().ok_or_else(|| {
+    pub(super) fn vertex(&mut self, v: VertexId) -> Result<VertexId, OpsError> {
+        let found = match &mut self.b {
+            Sink::Whole(_) => self.vertices.get(&v).copied(),
+            Sink::Local(s) => (!self.removed.contains(&v) && self.body.vertex(v).is_some())
+                .then(|| s.keep_vertex(v)),
+        };
+        found.ok_or_else(|| {
             self.cx
                 .unsupported(format!("vertex {v} is used by something the blend removes"))
         })
@@ -85,6 +144,13 @@ impl Build<'_> {
         let chosen: BTreeSet<EdgeId> = self.strips.iter().map(|s| s.edge).collect();
         for id in self.body.edge_ids() {
             if chosen.contains(&id) {
+                continue;
+            }
+            let moves = (0..2).any(|k| self.plan.moved.contains_key(&(id, k)));
+            if let Sink::Local(s) = &mut self.b
+                && !moves
+            {
+                s.keep_edge(id);
                 continue;
             }
             let e = self
@@ -232,13 +298,27 @@ pub(crate) fn build(
     plan: &Plan,
     [blend_names, corner_names]: [&[mf_topo::FaceName]; 2],
     collapse: bool,
+    full_check: bool,
 ) -> Result<Body, OpsError> {
+    // A checked body whose parts keep their distance is replaced only where
+    // the blend touches it.
+    let local = !full_check && body.is_checked(cx.tol) && body.is_separated(cx.tol);
+    crate::route::note((!local).then_some("the body cannot be spliced"));
     let mut x = Build {
         cx,
         body,
         strips,
         plan,
-        b: BodyBuilder::new(BodyKind::Solid),
+        b: if local {
+            Sink::Local(Box::new(Splice::new(body)))
+        } else {
+            Sink::Whole(BodyBuilder::new(BodyKind::Solid))
+        },
+        removed: strips
+            .iter()
+            .filter_map(|s| body.edge(s.edge))
+            .flat_map(|e| [e.start, e.end])
+            .collect(),
         vertices: BTreeMap::new(),
         points: Vec::new(),
         kept: BTreeMap::new(),
@@ -246,18 +326,22 @@ pub(crate) fn build(
         gone: BTreeMap::new(),
         collapse,
         curves: Vec::new(),
+        carried: Vec::new(),
     };
-    let removed: BTreeSet<VertexId> = strips
-        .iter()
-        .filter_map(|s| body.edge(s.edge))
-        .flat_map(|e| [e.start, e.end])
-        .collect();
     for v in body.vertex_ids() {
-        if !removed.contains(&v)
-            && let Some(p) = body.vertex(v)
-        {
-            let new = x.b.vertex(p.point);
-            x.vertices.insert(v, new);
+        if x.removed.contains(&v) {
+            continue;
+        }
+        match &mut x.b {
+            Sink::Local(s) => {
+                s.keep_vertex(v);
+            }
+            Sink::Whole(b) => {
+                if let Some(p) = body.vertex(v) {
+                    let new = b.vertex(p.point);
+                    x.vertices.insert(v, new);
+                }
+            }
         }
     }
     // Trim lines from two old corners may end at one point of a used-up face.
@@ -278,7 +362,12 @@ pub(crate) fn build(
     x.old_faces()?;
     x.blend_faces(blend_names)?;
     x.corner_faces(corner_names)?;
-    x.b.build(cx.tol).map_err(|source| match source {
+    let built = match x.b {
+        Sink::Whole(b) if full_check => b.build(cx.tol),
+        Sink::Whole(b) => b.build_carrying(cx.tol, &[body], &x.carried),
+        Sink::Local(s) => s.build(cx.tol, &[body], &x.carried),
+    };
+    built.map_err(|source| match source {
         TopoError::Invalid(defects) => invalid_result(cx, &defects),
         source => OpsError::Topology {
             operation: cx.op,

@@ -14,7 +14,7 @@
 <header class="top">
 <img src="assets/logo.png" alt="" />
 <a class="name" href="index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -73,34 +73,50 @@
 <h1>Quality</h1>
 <p class="lead">The <a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">architecture</a> sets a bar that applies to every crate at every stage. This page says how each row is met today, including what is not yet covered.</p>
 
-<h2>What works today</h2>
-<p>Stage 1: parts built from primitive solids (block, cylinder, cone, sphere, torus, prism) and reference planes; a specification tree with rename, hide, suppress, delete and undo; mass properties; products that place saved parts by instance; <code>.mfd</code> files with autosave and recovery; scripts, batch mode and macro recording.</p>
-<h2>What does not work yet</h2>
-<p>There is no sketcher, no pad or pocket, no booleans, fillets or chamfers, no assembly constraints, no drawings, and no import or export of STEP, IGES, STL or other formats. Solids in one body are not merged.</p>
+<h2>Released and in development</h2>
+<p><strong>Released, version 0.1.0 (stage 1):</strong> parts built from primitive solids (block, cylinder, cone, sphere, torus, prism) and reference planes; a specification tree with rename, hide, suppress, delete and undo; mass properties; products that place saved parts by instance; <code>.mfd</code> files with autosave and recovery; scripts, batch mode and macro recording. It has no sketcher and no booleans, and solids in one body are not merged.</p>
+<p><strong>In development, version 0.2.0 (stage 2), not released:</strong> the Sketcher; Pad, Pocket, Shaft, Groove, Hole, Edge Fillet, Chamfer, Draft Angle, Shell, Thickness, Rectangular and Circular Pattern, Mirror and offset planes; boolean operations; references to faces and edges that survive edits; parameters and formulas.</p>
+<p><strong>Not started:</strong> stages 3 to 8 of the <a href="roadmap.html">roadmap</a>. There are no assembly constraints, no drawings, and no import or export of STEP, IGES, STL or other formats.</p>
+
+<h2>Known limits of the development version</h2>
+<ul>
+<li>Cost per feature grows with the whole solid: large parts rebuild and undo slowly (figures below).</li>
+<li>Very large sizes make rebuild and file open effectively hang.</li>
+<li>Booleans decline some contacts: surfaces that cross where they are tangent, and results that would have a wall of zero thickness.</li>
+<li>Fillets and chamfers cover straight and circular edges between planes, cylinders, cones and spheres; free-form blends are refused.</li>
+<li>Shell, Thickness and Draft: faces that meet smoothly must be moved together; a cylinder can be drafted only along its axis; cones cannot be drafted.</li>
+<li>Pad and Pocket "up to" limits cannot be combined with draft, mirrored extent or a second length.</li>
+<li>Subtracting one of two equal crossing cylinders from the other, and uniting or intersecting two equal crossed holes in a block, are declined.</li>
+<li>A formula cannot drive one component of a direction or position; use an offset plane.</li>
+<li>Patterns and Mirror take sketch-based features and holes as their object, not dress-up features or other patterns.</li>
+<li>Draft on extrusions only for profiles of lines and arcs.</li>
+</ul>
 
 <h2>Building</h2>
 <p>Rust 1.95 or newer. On the <code>windows-gnullvm</code> toolchain, run <code>rustup component add llvm-tools</code> and then <code>tools\make-import-libs.ps1</code> once; see <a href="guide/getting-started.html">Getting started</a>.</p>
 
 <h2>The bar</h2>
+<p>The development version was audited against the bar on 2026-12-23 (<a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/audits/stage2-audit.md">stage 2 audit</a>). Three rows were not met: <strong>Hostile input</strong>, <strong>Performance</strong> and <strong>Honest status</strong>. The ground rule that nothing is hard-wired, audited with them, was not met either. 0.2.0 is not released until the three rows are met.</p>
 <div class="scroll"><table>
-<thead><tr><th>Area</th><th>Requirement</th><th>Today</th></tr></thead>
+<thead><tr><th>Area</th><th>Requirement</th><th>How it is checked</th><th>Stage 2 audit</th></tr></thead>
 <tbody>
-<tr><td>Never lose work</td><td>Atomic saves, autosave journal, crash report that leaves the journal, transactional operations</td><td>Saves are atomic, edits are transactions, the window autosaves and offers recovery, and a crash writes a report and a journal. Tested with failed writes, failing evaluators and recovery, including headless tests of the window</td></tr>
-<tr><td>Files outlive versions</td><td>A golden file per schema version, loaded forever; newer files refused</td><td>Golden files for schema versions 1 and 2 and migration tests</td></tr>
-<tr><td>Hostile input</td><td>No parser panics, hangs or allocates without bound</td><td>Mutation and truncation tests on the container, display cache, mesh format and serialised bodies</td></tr>
-<tr><td>Valid geometry</td><td>Every returned body passes <code>Body::check</code>; closed-form comparisons</td><td>Checked by every builder; primitives compared with exact volume, area, centroid and inertia</td></tr>
-<tr><td>Determinism</td><td>Same input, same bits, any thread count</td><td>One thread against eight for meshes; determinism tests for sessions and mass properties</td></tr>
-<tr><td>Performance</td><td>Budgets measured; a regression fails the stage</td><td>Measured, see below; no automatic regression check yet</td></tr>
-<tr><td>Supply chain</td><td>Permissive licences, no known advisories, locked, few dependencies</td><td><code>cargo deny</code> in CI. Two named exceptions in <code>deny.toml</code>: <code>option-ext</code> (MPL-2.0, through the <code>dirs</code> crate) and the fonts in <code>epaint_default_fonts</code> (OFL-1.1, Ubuntu font licence)</td></tr>
-<tr><td>Diagnostics</td><td>Rotating log, errors with context, nothing silent</td><td>Log and crash reports; errors name the node or line</td></tr>
-<tr><td>Automation parity</td><td>Every UI action is a command with arguments</td><td>A test requires every action-bar button and session command to be registered</td></tr>
-<tr><td>Reach</td><td>One string table, accessible names, keyboard reachable</td><td>String table with a test that no visible text is missing from it; accessible names used by the UI tests. Full keyboard reachability has not been audited</td></tr>
-<tr><td>Untrusted files</td><td>Opening never runs code or leaves the document's folder unasked</td><td>Reference paths are validated textually, with traversal tests; symbolic links are not inspected</td></tr>
-<tr><td>Honest status</td><td>State what works and what does not</td><td>This guide; nothing has been released</td></tr>
+<tr><td>Never lose work</td><td>Atomic saves, autosave journal, crash report that leaves the journal, transactional operations</td><td>Tests with failed writes, failing evaluators, simulated crashes of every acceptance part, and undo and redo of long command sequences</td><td class="ok">Met</td></tr>
+<tr><td>Files outlive versions</td><td>A golden file per schema version, loaded forever; newer files refused</td><td>Golden files and migration tests; a schema 4 file is refused with a message</td><td class="ok">Met, with limits: unknown tree fields in a schema 3 file are dropped silently on save</td></tr>
+<tr><td>Hostile input</td><td>No parser panics, hangs or allocates without bound</td><td>Random and malformed commands and formulas, truncated, bit-flipped and damaged files</td><td class="planned">Not met. No panic was found, but large legal sizes hang: the flange test part rebuilds in 0.5 s at a height of 1 000 mm, 54 s at 100 000 mm and over 400 s at 1 000 000 mm. Sketch scaling can pass the coordinate limit. Being fixed</td></tr>
+<tr><td>Valid geometry</td><td>Every returned body passes <code>Body::check</code>; closed-form comparisons</td><td><code>Body::check</code> on every solid of every test step; volumes compared with hand calculation</td><td class="ok">Met, with limits: the declined cases above, and huge sizes are slow</td></tr>
+<tr><td>Determinism</td><td>Same input, same bits, any thread count</td><td>Acceptance parts built with 1 and 8 threads</td><td class="ok">Met</td></tr>
+<tr><td>Performance</td><td>Budgets measured; a regression fails the stage</td><td>Timed tests and stress examples; no automatic regression check</td><td class="planned">Not met. A 200-feature part takes 0.78 s per feature near the end, 35 s to change the first feature and 22 s to undo; a 30 &#215; 30 hole pattern takes 5.1 s; 9 520 instances inserted one by one take 240 s. No stage 2 budgets are recorded yet. Being fixed</td></tr>
+<tr><td>Supply chain</td><td>Permissive licences, no known advisories, locked, few dependencies</td><td><code>cargo deny</code> in CI. Two named exceptions in <code>deny.toml</code>: <code>option-ext</code> (MPL-2.0, through the <code>dirs</code> crate) and the fonts in <code>epaint_default_fonts</code> (OFL-1.1, Ubuntu font licence)</td><td class="ok">Met</td></tr>
+<tr><td>Diagnostics</td><td>Rotating log, errors with context, nothing silent</td><td>Log and crash reports; errors name the node or line</td><td class="ok">Met</td></tr>
+<tr><td>Automation parity</td><td>Every UI action is a command with arguments</td><td>A test requires every action-bar button and session command to be registered; a test replays recorded macros for every feature panel</td><td class="ok">Met, with limits. The audit found that a macro did not replay after a formula was replaced by a value; fixed since, not re-audited</td></tr>
+<tr><td>Reach</td><td>One string table, accessible names, keyboard reachable</td><td>A test walks the window, every feature panel, the Sketcher and the dialogs for names and keyboard reach</td><td class="ok">Met, with limits: rectangle selection, picking constraints, dragging and operation picks have no keyboard route, the sketch drawing is not in the accessibility tree, and no screen reader has been tried. The walk was extended to the stage 2 surfaces after the audit</td></tr>
+<tr><td>Untrusted files</td><td>Opening never runs code or leaves the document's folder unasked</td><td>Reference paths are validated textually, with traversal tests; symbolic links are not inspected</td><td class="ok">Met, with limits: a crafted or very large file can freeze the program, since rebuild on open has no time limit</td></tr>
+<tr><td>Honest status</td><td>State what works and what does not</td><td>Review of the README and this site at each release</td><td class="planned">Not met: they still described stage 1. Rewritten since; to be checked again</td></tr>
+<tr><td>Nothing hard-wired (ground rule)</td><td>Tolerances, limits and defaults are settings or arguments; text is in the string table</td><td>Source scan</td><td class="planned">Not met: many error messages are English literals outside the string table, and some tolerances and limits are literals in the code</td></tr>
 </tbody></table></div>
 
 <h2>Tests</h2>
-<p>Tests passing on 2026-12-23 on Windows, counted by running <code>cargo test -p</code> for each crate.</p>
+<p>Counts for the released version 0.1.0, on Windows, from <code>cargo test -p</code> for each crate. The development version has more: at the stage 2 audit, 503 tests passed in <code>mf-doc</code>, <code>mf-session</code>, <code>mf-sketch</code>, <code>mf-expr</code> and <code>mf-feat</code> together, and <code>mf-app</code> now has 179.</p>
 <div class="scroll"><table>
 <thead><tr><th>Crate</th><th>Tests</th></tr></thead>
 <tbody>
@@ -136,7 +152,6 @@
 
 <h2>Known gaps</h2>
 <ul>
-<li>Members of a part body are tracked through a hidden list, to be redesigned in stage 2.</li>
 <li>Identical primitives at different positions do not share a mesh.</li>
 <li>Holes nested inside holes are not detected by the body check.</li>
 <li>Closest point on a NURBS is not proven to be the global minimum.</li>

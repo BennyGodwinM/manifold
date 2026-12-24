@@ -42,6 +42,9 @@
 
 mod body;
 mod builder;
+pub mod bvh;
+mod cache;
+mod carry;
 mod check;
 mod check_loops;
 mod compose;
@@ -50,14 +53,21 @@ mod error;
 mod ids;
 pub mod integrate;
 pub mod name;
+mod separated;
+mod splice;
+#[doc(hidden)]
+pub mod timing;
 mod transform;
 
 pub use body::{Body, BodyData};
 pub use builder::{BodyBuilder, CoedgeSpec};
+pub use cache::FaceGeometry;
+pub use carry::Carried;
 pub use check::{Defect, DefectKind};
 pub use entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 pub use error::TopoError;
 pub use ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+pub use splice::{Rewrite, Splice};
 pub use transform::reflection;
 
 pub use name::{

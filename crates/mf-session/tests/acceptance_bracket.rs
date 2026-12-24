@@ -174,6 +174,8 @@ fn outline_chamfer(p: P, c: f64) -> f64 {
 /// Chamfers every edge round both faces of the L, after the end chamfers.
 fn every_outer_edge(p: P, size: &str, edges: usize) {
     let mut part = built();
+    // Its own files: the tests of one run share a folder by name.
+    part.name = format!("bracket-outline-{edges}");
     if p.c != P0.c {
         part.set("Cham", json!(size));
     }

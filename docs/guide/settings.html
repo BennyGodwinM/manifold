@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -80,6 +80,7 @@
 <tr><td><code>ui.font_path</code></td><td>(empty)</td><td>TTF or OTF file; empty uses the system interface font</td></tr>
 <tr><td><code>ui.preview_debounce_ms</code></td><td>250</td><td>Delay before a panel preview, ms (0 to 5000)</td></tr>
 <tr><td><code>ui.notification_seconds</code></td><td>8</td><td>How long notifications stay, seconds (1 to 600)</td></tr>
+<tr><td><code>edit.delete_default</code></td><td>refuse</td><td>In the development version: which answer the delete-dependents question starts on (refuse is Cancel; or delete, keep)</td></tr>
 <tr><td><code>ui.show_planned_commands</code></td><td>false</td><td>Show planned commands, disabled</td></tr>
 <tr><td><code>tree.visible</code></td><td>true</td><td>Show the specification tree</td></tr>
 <tr><td><code>action_bar.visible</code></td><td>true</td><td>Show the action bar</td></tr>
@@ -107,6 +108,8 @@
 <div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
 <tr><td><code>edit.undo_depth</code></td><td>100</td><td>Undo steps (0 to 10000)</td></tr>
 <tr><td><code>product.max_instances</code></td><td>1000000</td><td>Most instances a product may expand to (0 to 10000000)</td></tr>
+<tr><td><code>product.max_link_depth</code></td><td>16</td><td>Deepest chain of referenced files (0 to 1000)</td></tr>
+<tr><td><code>model.mass_accuracy</code></td><td>1e-9</td><td>Relative accuracy of mass properties (1e-12 to 1e-2)</td></tr>
 </tbody></table></div>
 <h2>Display</h2>
 <div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>
@@ -121,6 +124,7 @@
 <tr><td><code>tess.lod2.segments</code></td><td>8</td><td>Detail level 2: segments per circle (3 to 4096)</td></tr>
 <tr><td><code>display.shape_color</code></td><td>0.62 0.66 0.72 (RGB of 1)</td><td>Colour of shapes</td></tr>
 <tr><td><code>display.spare_shapes</code></td><td>256</td><td>Unused meshes kept for quick undo (0 to 100000)</td></tr>
+<tr><td><code>display.delta_history</code></td><td>64</td><td>View changes remembered before the view is rebuilt whole (0 to 100000)</td></tr>
 </tbody></table></div>
 <h2>3-D view</h2>
 <div class="scroll"><table><thead><tr><th>Id</th><th>Default</th><th>Meaning (range)</th></tr></thead><tbody>

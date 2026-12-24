@@ -227,7 +227,7 @@ fn failed_transaction_leaves_document_unchanged() {
         tx.set_suppressed(b, true)?;
         tx.remove(c)?;
         tx.set_document_name("other")?;
-        Err(DocError::Aborted("no".into()))
+        Err(DocError::Aborted(mf_diag::msg::Msg::verbatim("no")))
     });
     assert!(matches!(r, Err(DocError::Aborted(_))));
     assert_eq!(d, before);

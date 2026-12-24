@@ -1,5 +1,9 @@
 use glam::DVec3;
 
+/// Pulls edges toward the eye in depth so that they are not hidden by the
+/// faces they bound; a property of the depth buffer, not of a model.
+const EDGE_DEPTH_BIAS: f32 = 3e-4;
+
 /// What is behind the model. Colours are sRGB.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Background {
@@ -124,7 +128,7 @@ impl Default for RenderSettings {
             ],
             show_edges: true,
             edge_color: [0.05, 0.06, 0.08],
-            edge_depth_bias: 3e-4,
+            edge_depth_bias: EDGE_DEPTH_BIAS,
             selection_color: [1.0, 0.55, 0.05],
             selection_tint: 0.65,
             highlight_color: [0.25, 0.65, 1.0],

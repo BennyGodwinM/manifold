@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Keeps the division finite as the pointer reaches the far end.
+const SMALLEST_SHARE: f64 = 1e-3;
+
 impl Operation {
     pub(super) fn corner(
         &self,
@@ -30,7 +33,7 @@ impl Operation {
             let cursor = found.map_or(0.0, |(_, angle)| {
                 // The radius whose arc passes under the pointer.
                 let half = (angle / 2.0).sin();
-                away * half / (1.0 - half).max(1e-3)
+                away * half / (1.0 - half).max(SMALLEST_SHARE)
             });
             let radius = locks.get(Field::Radius).unwrap_or(cursor);
             let trim = match c.corner_trim.as_str() {

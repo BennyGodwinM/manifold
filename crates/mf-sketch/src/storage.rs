@@ -46,7 +46,7 @@ fn build(d: Data) -> Result<Sketch, SketchError> {
     for (id, c) in d.constraints {
         s.check_constraint(&c.kind)?;
         if !c.driving && c.kind.value().is_none() {
-            return Err(SketchError::Invalid("only dimensions can be non-driving"));
+            return Err(SketchError::Invalid("sketch.only_dimensions"));
         }
         if id.0 >= d.next_constraint || s.constraints.insert(id, c).is_some() {
             return Err(SketchError::DuplicateId(id.0));

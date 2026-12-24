@@ -1,10 +1,15 @@
 //! Accessibility and keyboard operation: every control has a role and a name,
 //! and everything can be done without a pointer.
 
+use std::collections::HashSet;
+
 use accesskit::{Action, Node, NodeId, Role};
 
 use super::*;
 use crate::strings;
+
+mod reach;
+mod stage2;
 
 impl Harness {
     fn update(&self) -> &accesskit::TreeUpdate {
@@ -101,7 +106,20 @@ fn raw_key(name: &str) -> bool {
     name.split('.').count() > 1 && name.split('.').all(word)
 }
 
-/// Checks every interactive node of the tree; returns how many there are.
+/// Checks every interactive node of the tree and that the keyboard gets to
+/// each; returns how many there are.
+fn walk(h: &mut Harness, surface: &str) -> usize {
+    walk_over(h, surface, &Default::default())
+}
+
+/// The same for a modal dialog, over the controls `behind` it.
+fn walk_over(h: &mut Harness, surface: &str, behind: &HashSet<NodeId>) -> usize {
+    let checked = check(h, surface);
+    reach::reachable(h, surface, behind);
+    checked
+}
+
+/// Every interactive node has a role and a name; returns how many there are.
 fn check(h: &Harness, surface: &str) -> usize {
     let mut checked = 0;
     let mut bad = Vec::new();
@@ -126,38 +144,43 @@ fn check(h: &Harness, surface: &str) -> usize {
 #[test]
 fn every_interactive_node_has_a_role_and_a_name() {
     let mut h = Harness::new();
-    check(&h, "main window with a part");
+    let mut walked = 0;
+    walked += walk(&mut h, "main window with a part");
+    let behind = reach::behind(&h);
     h.key(Key::Comma, Modifiers::COMMAND);
     for page in ["Interface", "Theme: OLED", "Units", "Key bindings"] {
         h.app.prefs.open_page(page);
         h.settle();
-        check(&h, &format!("preferences, {page}"));
+        walked += walk_over(&mut h, &format!("preferences, {page}"), &behind);
     }
     h.tap(Key::Escape);
     h.run("part.block", serde_json::json!({}));
     h.wait();
-    check(&h, "feature panel");
+    walked += walk(&mut h, "feature panel");
     h.tap(Key::Escape);
     h.key(Key::S, Modifiers::COMMAND);
     h.wait();
-    check(&h, "file browser");
+    walked += walk_over(&mut h, "file browser", &behind);
     h.tap(Key::Escape);
     h.run("doc.close", serde_json::json!({}));
     assert!(h.app.state.confirm.is_some());
-    check(&h, "unsaved-changes dialog");
+    walked += walk_over(&mut h, "unsaved-changes dialog", &behind);
     h.tap(Key::Escape);
     h.key(Key::F1, Modifiers::NONE);
-    check(&h, "help");
+    walked += walk_over(&mut h, "help", &behind);
     h.tap(Key::Escape);
     h.key(Key::F12, Modifiers::NONE);
-    check(&h, "log viewer");
+    walked += walk_over(&mut h, "log viewer", &behind);
     h.tap(Key::Escape);
     h.run(
         "measure.mass_properties",
         serde_json::json!({ "node": h.id_of("Cone.1") }),
     );
-    check(&h, "properties");
+    walked += walk_over(&mut h, "properties", &behind);
     h.tap(Key::Escape);
+    println!("a11y walk: stage 1 surfaces: {walked} nodes");
+    walked += stage2::surfaces();
+    println!("a11y walk: all surfaces: {walked} nodes");
     let missing = strings::missing();
     assert!(missing.is_empty(), "{missing:?}");
 }

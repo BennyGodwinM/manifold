@@ -1,5 +1,6 @@
 //! The JSON form of the `mf-sketch` calls a `sketch.edit` command applies.
 
+use mf_diag::{msg, msg::Msg};
 use mf_math::{DVec2, Tol};
 use mf_sketch::{
     ConstraintId, ConstraintKind, CornerJoin, CornerTrim, EditOptions, End, EntityId, Side, Sketch,
@@ -210,15 +211,30 @@ impl SketchOp {
         }
     }
 
+    /// Whether the operation moves and copies nothing.
+    pub(crate) fn only_adds(&self) -> bool {
+        matches!(
+            self,
+            Self::AddPoint { .. }
+                | Self::AddLine { .. }
+                | Self::AddCircle { .. }
+                | Self::AddEllipse { .. }
+                | Self::SetDriving { .. }
+                | Self::SetConstruction { .. }
+                | Self::Remove { .. }
+        )
+    }
+
     /// Applies the operation, within `max` entities.
-    pub(crate) fn apply(self, s: &mut Sketch, tol: &Tol, max: usize) -> Result<(), String> {
+    pub(crate) fn apply(self, s: &mut Sketch, tol: &Tol, max: usize) -> Result<(), Msg> {
+        let full = || msg!("session.sketch.too_many_entities", limit = max);
         let count = s.entities().count();
         if count.saturating_add(self.copies()) > max {
-            return Err(format!("a sketch may hold {max} entities"));
+            return Err(full());
         }
-        self.run(s, tol).map_err(|e| e.to_string())?;
+        self.run(s, tol).map_err(|e| e.msg())?;
         if s.entities().count() > max || s.constraints().count() > max.saturating_mul(4) {
-            return Err(format!("a sketch may hold {max} entities"));
+            return Err(full());
         }
         Ok(())
     }
@@ -259,7 +275,7 @@ impl SketchOp {
             Self::Remove { entity, constraint } => match (entity, constraint) {
                 (Some(e), None) => s.remove_entity(e).map(drop),
                 (None, Some(c)) => s.remove_constraint(c),
-                _ => Err(SketchError::Invalid("give an entity or a constraint")),
+                _ => Err(SketchError::Invalid("sketch.give_target")),
             },
             Self::Trim { entity, pick } => s.trim(entity, pick, tol, &o).map(drop),
             Self::Extend { entity, end } => {
@@ -354,7 +370,7 @@ impl SketchOp {
                 if report.status == Status::Solved {
                     Ok(())
                 } else {
-                    Err(SketchError::Operation("the drag could not be solved"))
+                    Err(SketchError::Operation("sketch.drag_unsolved"))
                 }
             }
         }

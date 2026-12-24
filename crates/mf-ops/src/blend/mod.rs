@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mf_geom::SolveOptions;
 use mf_math::Tol;
-use mf_topo::{Body, BodyKind, EdgeId, FaceId, FaceName, NameIndex, Role, VertexId};
+use mf_topo::{Body, BodyKind, EdgeId, FaceId, FaceName, Role, VertexId};
 
 use crate::error::OpsError;
 use names::{edge_element, vertex_element};
@@ -54,6 +54,9 @@ pub struct BlendOptions {
     pub max_edges: usize,
     /// Effort of the intersection searches.
     pub solve: SolveOptions,
+    /// Check every face of the result, not only those the blend made or
+    /// changed. Off by default; the result is the same either way.
+    pub full_check: bool,
 }
 
 impl Default for BlendOptions {
@@ -63,6 +66,7 @@ impl Default for BlendOptions {
             propagate: true,
             max_edges: 2_000,
             solve: SolveOptions::default(),
+            full_check: false,
         }
     }
 }
@@ -286,7 +290,6 @@ fn run(
     guard::overlaps(&cx, body, &strips, fillet)?;
     let plan = ends::plan(&cx, body, &strips)?;
 
-    let names = NameIndex::new(body, tol);
     let role = match shape {
         Shape::Fillet(_) => Role::FILLET,
         Shape::Chamfer(_) => Role::CHAMFER,
@@ -297,14 +300,17 @@ fn run(
             FaceName::new(
                 opts.feature,
                 role,
-                edge_element(&names, s.edge, s.faces, body),
+                edge_element(body.edge_name(s.edge, tol), s.edge, s.faces, body),
             )
         })
         .collect();
     let corner_names: Vec<FaceName> = plan
         .corners
         .iter()
-        .map(|c| FaceName::new(opts.feature, role, vertex_element(&names, c.vertex)))
+        .map(|c| {
+            let name = body.vertex_name(c.vertex, tol);
+            FaceName::new(opts.feature, role, vertex_element(name, c.vertex))
+        })
         .collect();
 
     let built = build::build(
@@ -314,6 +320,7 @@ fn run(
         &plan,
         [&blend_names, &corner_names],
         !fillet,
+        opts.full_check,
     );
     // A collision explains a failure better than the checker does.
     guard::check(&cx, body, &strips)?;

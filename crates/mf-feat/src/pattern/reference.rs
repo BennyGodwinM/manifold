@@ -1,5 +1,6 @@
 //! The directions, axes and planes that place the copies.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{Inputs, SubRef, Value};
 use mf_geom::{Curve3, ParamCurve, Surface};
 use mf_math::{DVec3, Tol};
@@ -22,18 +23,18 @@ pub(super) struct Plane {
     pub(super) normal: DVec3,
 }
 
-fn unit(v: DVec3, tol: &Tol) -> Result<DVec3, String> {
+fn unit(v: DVec3, tol: &Tol) -> Result<DVec3, Msg> {
     if v.length() > tol.linear {
         Ok(v.normalize())
     } else {
-        Err("the direction has no length".to_owned())
+        Err(msg!("feat.direction.no_length"))
     }
 }
 
-fn solid<'a>(inputs: &'a Inputs, r: &SubRef) -> Result<&'a Body, String> {
+fn solid<'a>(inputs: &'a Inputs, r: &SubRef) -> Result<&'a Body, Msg> {
     match inputs.get_as::<FeatureOutput>(r.node) {
         Some(FeatureOutput::Solid(body)) => Ok(body),
-        _ => Err(format!("the referenced feature {} has no solid", r.node)),
+        _ => Err(msg!("feat.direction.no_solid", id = r.node.to_string())),
     }
 }
 
@@ -56,12 +57,12 @@ pub(super) fn target(
     inputs: &Inputs,
     margin: f64,
     tol: &Tol,
-) -> Result<Target, String> {
+) -> Result<Target, Msg> {
     match value {
         Value::Vector(v) => unit(DVec3::from_array(*v), tol).map(Target::Direction),
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(f)) => Ok(Target::Direction(f.z)),
-            _ => Err(format!("{id} is not a plane or axis system")),
+            _ => Err(msg!("feat.direction.not_plane", id = id.to_string())),
         },
         Value::SubShape(r) => {
             let body = solid(inputs, r)?;
@@ -74,47 +75,42 @@ pub(super) fn target(
                         Some(Surface::Cylinder(s)) => s.frame(),
                         Some(Surface::Cone(s)) => s.frame(),
                         Some(Surface::Torus(s)) => s.frame(),
-                        _ => return Err("the face has neither a normal nor an axis".to_owned()),
+                        _ => return Err(msg!("feat.direction.neither")),
                     };
                     Ok(Target::Line(frame.origin, frame.z))
                 }
                 SubShapeId::Edge(id) => {
                     let Some(curve @ Curve3::Line(_)) = body.edge(id).map(|e| &e.curve) else {
-                        return Err("the edge is not straight".to_owned());
+                        return Err(msg!("feat.direction.edge_curved"));
                     };
                     let (a, b) = (curve.eval(0.0), curve.eval(1.0));
                     Ok(Target::Line(a, unit(b - a, tol)?))
                 }
-                SubShapeId::Vertex(_) => Err("a vertex gives no direction".to_owned()),
+                SubShapeId::Vertex(_) => Err(msg!("feat.direction.vertex")),
             }
         }
-        _ => Err("give a plane, a face, a straight edge or a vector".to_owned()),
+        _ => Err(msg!("feat.direction.missing")),
     }
 }
 
 /// A plane out of a `Support` parameter.
-pub(super) fn plane(
-    value: &Value,
-    inputs: &Inputs,
-    margin: f64,
-    tol: &Tol,
-) -> Result<Plane, String> {
-    let wrong = "a plane or a planar face is required";
+pub(super) fn plane(value: &Value, inputs: &Inputs, margin: f64, tol: &Tol) -> Result<Plane, Msg> {
+    let wrong = || msg!("feat.required.support_plane");
     match value {
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(f)) => Ok(Plane {
                 point: f.origin,
                 normal: f.z,
             }),
-            _ => Err(wrong.to_owned()),
+            _ => Err(wrong()),
         },
         Value::SubShape(r) => {
             let body = solid(inputs, r)?;
             let SubShapeId::Face(id) = refs::resolve(body, r, margin, tol)?.id else {
-                return Err(wrong.to_owned());
+                return Err(wrong());
             };
-            planar(body, id).ok_or_else(|| wrong.to_owned())
+            planar(body, id).ok_or_else(wrong)
         }
-        _ => Err(wrong.to_owned()),
+        _ => Err(wrong()),
     }
 }

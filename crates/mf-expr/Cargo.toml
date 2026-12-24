@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+mf-diag = { path = "../mf-diag" }
 serde.workspace = true
 thiserror.workspace = true
 

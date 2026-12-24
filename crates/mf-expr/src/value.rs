@@ -4,6 +4,8 @@ use crate::dimension::Dimension;
 use crate::error::EvalError;
 use crate::options::Options;
 use crate::units::{Unit, UnitTable};
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use serde::{Deserialize, Serialize};
 
 /// Largest magnitude at which every whole number is representable.
@@ -93,10 +95,10 @@ impl Value {
     }
 
     /// Noun phrase for messages.
-    pub fn describe(&self) -> String {
+    pub fn describe(&self) -> Msg {
         match self.kind {
-            Kind::Boolean => "a true/false value".to_owned(),
-            Kind::String => "text".to_owned(),
+            Kind::Boolean => msg!("expr.kind.boolean"),
+            Kind::String => msg!("expr.kind.text"),
             Kind::Real | Kind::Integer => self.dimension.describe(),
         }
     }
@@ -211,12 +213,12 @@ impl ParamType {
     /// and returns it in that type's kind.
     pub fn accept(self, name: &str, value: Value, options: &Options) -> Result<Value, EvalError> {
         let expected = match self {
-            Self::Integer => "a whole number".to_owned(),
-            Self::Boolean => "a true/false value".to_owned(),
-            Self::String => "text".to_owned(),
+            Self::Integer => msg!("expr.kind.whole"),
+            Self::Boolean => msg!("expr.kind.boolean"),
+            Self::String => msg!("expr.kind.text"),
             _ => self.dimension().describe(),
         };
-        let mismatch = |found: String| EvalError::Mismatch {
+        let mismatch = |found: Msg| EvalError::Mismatch {
             name: name.to_owned(),
             expected: expected.clone(),
             found,
@@ -234,12 +236,9 @@ impl ParamType {
             Self::Integer => {
                 let whole = value.number.round();
                 if (value.number - whole).abs() > options.integer_slack {
-                    Err(mismatch(format!(
-                        "{}; round it with round(), floor() or ceil()",
-                        value.number
-                    )))
+                    Err(mismatch(msg!("expr.kind.fraction", value = value.number)))
                 } else if whole.abs() > INTEGER_LIMIT {
-                    Err(mismatch("a number too large to be exact".to_owned()))
+                    Err(mismatch(msg!("expr.kind.inexact")))
                 } else {
                     Ok(Value::of(Kind::Integer, whole + 0.0, Dimension::NONE))
                 }

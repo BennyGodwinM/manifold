@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_math::{Aabb3, Tol};
 use mf_ops::BooleanOptions;
 use mf_topo::Body;
@@ -14,6 +16,7 @@ use mf_topo::name::instance_marker;
 
 use super::layout::Instance;
 use crate::combine::{CombineMode, combine};
+use crate::kernel;
 
 /// Boxes nearer than this many linear tolerances count as touching.
 const CLEARANCE: f64 = 10.0;
@@ -55,7 +58,7 @@ pub(super) fn apply(
     feature: u64,
     tol: &Tol,
     options: &BooleanOptions,
-) -> Result<Arc<Body>, String> {
+) -> Result<Arc<Body>, Msg> {
     // The pattern is a feature of its own: it fuses, whatever its object did.
     let mode = match mode {
         CombineMode::Assemble => CombineMode::Add,
@@ -66,7 +69,7 @@ pub(super) fn apply(
         let body = tool
             .with_instance(instance_marker(feature, at.0, at.1))
             .transformed(transform, tol)
-            .map_err(|e| format!("instance ({}, {}): {e}", at.0, at.1))?;
+            .map_err(|e| at_instance(*at, kernel::topo(&e)))?;
         let bounds = body.bounding_box();
         copies.push(Copy {
             at: *at,
@@ -84,7 +87,7 @@ pub(super) fn apply(
     for batch in batches(copies, gap) {
         let bodies: Vec<Body> = batch.iter().map(|c| c.body.clone()).collect();
         let together = Body::merge(&bodies, tol)
-            .map_err(|e| e.to_string())
+            .map_err(|e| kernel::topo(&e))
             .and_then(|b| combine(Some(&solid), Arc::new(b), mode, tol, options));
         solid = match together {
             Ok(result) => result,
@@ -101,7 +104,7 @@ fn one_by_one(
     mode: CombineMode,
     tol: &Tol,
     options: &BooleanOptions,
-) -> Result<Arc<Body>, String> {
+) -> Result<Arc<Body>, Msg> {
     let mut failed = Vec::new();
     let mut count = 0_usize;
     for Copy { at, body, .. } in batch {
@@ -110,16 +113,29 @@ fn one_by_one(
             Err(e) => {
                 count += 1;
                 if failed.len() < MAX_REPORTED {
-                    failed.push(format!("instance ({}, {}): {e}", at.0, at.1));
+                    failed.push(at_instance(at, e));
                 }
             }
         }
     }
-    if count == 0 {
+    let more = count - failed.len();
+    let Some(joined) = failed
+        .into_iter()
+        .rev()
+        .reduce(|rest, first| msg!("feat.instances_pair", first = first, rest = rest))
+    else {
         return Ok(solid);
-    }
-    if count > failed.len() {
-        failed.push(format!("and {} more instances", count - failed.len()));
-    }
-    Err(failed.join("; "))
+    };
+    Err(match more {
+        0 => joined,
+        _ => msg!(
+            "feat.instances_more",
+            failures = Arg::Msg(Box::new(joined)),
+            count = more
+        ),
+    })
+}
+
+fn at_instance(at: (u32, u32), cause: Msg) -> Msg {
+    msg!("feat.at_instance", i = at.0, j = at.1, cause = cause)
 }

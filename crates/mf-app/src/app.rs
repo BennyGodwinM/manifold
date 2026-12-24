@@ -28,13 +28,16 @@ use crate::{a11y, input, panel, prefs};
 
 pub use setup::{load_config, run};
 
+/// The unit of the frame timings.
+const MS_PER_S: f64 = 1e3;
+
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("start-up: {0}")]
+    #[error("{}", tr_args("app.error.setup", &[("reason", .0)]))]
     Setup(String),
-    #[error("window: {0}")]
+    #[error("{}", tr_args("app.error.window", &[("reason", &.0.to_string())]))]
     Window(#[from] eframe::Error),
-    #[error("screenshot: {0}")]
+    #[error("{}", tr_args("app.error.shot", &[("reason", .0)]))]
     Shot(String),
 }
 
@@ -174,7 +177,7 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.state.frame_times.full_ms = frame.info().cpu_usage.map(|s| f64::from(s) * 1e3);
+        self.state.frame_times.full_ms = frame.info().cpu_usage.map(|s| f64::from(s) * MS_PER_S);
         self.draw(ui, Some(frame));
     }
 }

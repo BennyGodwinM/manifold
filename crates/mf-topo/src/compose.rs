@@ -38,7 +38,9 @@ impl Body {
                 data.faces[i].name = Some(FaceName { origin, piece });
             }
         }
-        Body { data }
+        // Only names change, so what is known of the geometry holds.
+        let cache = self.cache.renamed();
+        Body { data, cache }
     }
 
     /// The body as the copy `marker` (see [`crate::name::instance_marker`]):
@@ -50,7 +52,8 @@ impl Body {
         for name in data.faces.iter_mut().filter_map(|f| f.name.as_mut()) {
             name.origin.instance = nested(name.origin.instance, marker);
         }
-        Body { data }
+        let cache = self.cache.renamed();
+        Body { data, cache }
     }
 
     /// The body with the pieces of all face names reassigned by the rules of

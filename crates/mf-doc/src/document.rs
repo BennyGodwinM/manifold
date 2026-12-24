@@ -3,13 +3,18 @@
 pub(crate) use apply::{CacheEntry, Change, NewEdges};
 mod apply;
 mod order;
+mod records;
 
 use crate::error::{DocError, Result};
 use crate::formula::Touch;
 use crate::graph::Graph;
 use crate::history::History;
+use crate::index::Records;
+use crate::memo::EvalCache;
 use crate::node::{Node, NodeId, NodeState, ParamMap};
 use crate::rebuild::Output;
+use crate::rebuild::{Evaluation, KeyParts};
+use crate::said::Said;
 use crate::sequence::{IN_WORK, Rules, Sequences, cycle_error};
 use crate::units::Units;
 use serde::{Deserialize, Serialize};
@@ -51,12 +56,16 @@ pub struct Tolerance {
     pub angular: f64,
 }
 
+/// The tolerance of a new document, the same as `mf_math::Tol::default()`. It
+/// is stored with each document, which is where another value belongs.
+const NEW_DOCUMENT: Tolerance = Tolerance {
+    linear: 1e-5,
+    angular: 1e-11,
+};
+
 impl Default for Tolerance {
     fn default() -> Self {
-        Self {
-            linear: 1e-5,
-            angular: 1e-11,
-        }
+        NEW_DOCUMENT
     }
 }
 
@@ -66,9 +75,7 @@ impl Tolerance {
         if ok(self.linear) && ok(self.angular) {
             Ok(())
         } else {
-            Err(DocError::InvalidValue(
-                "tolerances must be finite and positive".into(),
-            ))
+            Err(DocError::InvalidValue(mf_diag::msg!("doc.value.tolerance")))
         }
     }
 }
@@ -101,6 +108,12 @@ pub struct Document {
     pub(crate) formulas: crate::formula::Formulas,
     /// Present while a transaction runs.
     pub(crate) cache_log: Option<Vec<CacheEntry>>,
+    pub(crate) records: Records,
+    pub(crate) memo: EvalCache,
+    /// What each current result was computed from.
+    pub(crate) keys: HashMap<NodeId, KeyParts>,
+    pub(crate) evaluations: Vec<Evaluation>,
+    pub(crate) said: Said,
 }
 
 impl fmt::Debug for Document {
@@ -170,11 +183,13 @@ impl Document {
         sequences: Sequences,
     ) -> Self {
         let mut dirty = BTreeSet::new();
+        let mut records = Records::default();
         for node in nodes.values_mut() {
             if !node.is_suppressed() {
                 node.state = NodeState::Dirty;
                 dirty.insert(node.id);
             }
+            records.add(node);
         }
         let graph = Graph::build(Rules {
             nodes: &nodes,
@@ -199,6 +214,11 @@ impl Document {
             revision: 0,
             formulas: Default::default(),
             cache_log: None,
+            records,
+            memo: EvalCache::default(),
+            keys: HashMap::new(),
+            evaluations: Vec::new(),
+            said: Said::default(),
         }
     }
 
@@ -307,12 +327,19 @@ impl Document {
     /// [`DocError::UnknownNode`].
     pub fn invalidate(&mut self, id: NodeId) -> Result<()> {
         self.get(id)?;
+        self.memo.clear();
         self.mark_dirty(id);
         Ok(())
     }
 
     /// Forces every node to be evaluated again, e.g. after loading a plug-in.
     pub fn invalidate_all(&mut self) {
+        self.memo.clear();
+        self.dirty_all();
+    }
+
+    /// Marks every node dirty; cached results may still answer.
+    pub(crate) fn dirty_all(&mut self) {
         let ids: Vec<NodeId> = self.nodes.keys().copied().collect();
         for id in ids {
             if !self.nodes[&id].is_suppressed() {

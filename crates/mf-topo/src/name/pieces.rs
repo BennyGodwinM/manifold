@@ -1,5 +1,6 @@
 //! Canonical piece numbers; the rules are listed in the parent module.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use mf_geom::{ParamCurve, ParamSurface};
@@ -62,20 +63,21 @@ fn columns(p: DVec3, tol: f64) -> [Column; 3] {
 /// Orders `items` by their keys, column by column, classing values that are
 /// within tolerance of their neighbour as equal. A total order whatever the
 /// values, unlike a pairwise comparison with a tolerance.
-fn order(items: &mut [(usize, Vec<Column>)], column: usize) {
+fn order<K: AsRef<[Column]>>(items: &mut [(usize, K)], column: usize) {
     if items.len() < 2 {
         return;
     }
-    if items.iter().any(|i| column >= i.1.len()) {
+    if items.iter().any(|i| column >= i.1.as_ref().len()) {
         items.sort_by_key(|i| i.0);
         return;
     }
-    items.sort_by(|a, b| a.1[column].0.total_cmp(&b.1[column].0).then(a.0.cmp(&b.0)));
+    let at = |i: &(usize, K)| i.1.as_ref()[column];
+    items.sort_by(|a, b| at(a).0.total_cmp(&at(b).0).then(a.0.cmp(&b.0)));
     let mut from = 0;
     for i in 1..=items.len() {
         let split = i == items.len() || {
-            let (value, tol) = items[i].1[column];
-            value - items[i - 1].1[column].0 > tol
+            let (value, tol) = at(&items[i]);
+            value - at(&items[i - 1]).0 > tol
         };
         if split {
             order(&mut items[from..i], column + 1);
@@ -86,22 +88,24 @@ fn order(items: &mut [(usize, Vec<Column>)], column: usize) {
 
 /// Numbers the members of a group: by signature first, then geometrically.
 /// Returns `(member, piece)`: piece 0 for an only member, otherwise from 1.
-pub(super) fn number<S: Ord>(
+pub(super) fn number<S: Ord, K: AsRef<[Column]>>(
     group: &[usize],
     signature: impl Fn(usize) -> S,
-    key: impl Fn(usize) -> Vec<Column>,
+    key: impl Fn(usize) -> K,
 ) -> Vec<(usize, u32)> {
     if let [only] = group {
         return vec![(*only, 0)];
     }
-    let mut classes: BTreeMap<S, Vec<(usize, Vec<Column>)>> = BTreeMap::new();
-    for &i in group {
-        classes.entry(signature(i)).or_default().push((i, key(i)));
-    }
+    let mut classes: Vec<(S, usize)> = group.iter().map(|&i| (signature(i), i)).collect();
+    // Stable, so members of one class stay in the order of the group.
+    classes.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = Vec::with_capacity(group.len());
-    for mut class in classes.into_values() {
+    let mut class = Vec::new();
+    for run in classes.chunk_by(|a, b| a.0 == b.0) {
+        class.clear();
+        class.extend(run.iter().map(|&(_, i)| (i, key(i))));
         order(&mut class, 0);
-        for (i, _) in class {
+        for &(i, _) in &class {
             out.push((i, u32::try_from(out.len() + 1).unwrap_or(u32::MAX)));
         }
     }
@@ -287,6 +291,82 @@ fn surface_key(body: &Body, face: usize, tol: &Tol) -> Vec<Column> {
     ]
 }
 
+/// [`surface_key`] for faces on one surface, else [`face_key`], kept with the
+/// body since each reads only its own face.
+fn kept_key<'a>(body: &'a Body, face: usize, shared: bool, tol: &Tol) -> Cow<'a, [Column]> {
+    let make = || {
+        if shared {
+            surface_key(body, face, tol)
+        } else {
+            face_key(body, face, tol)
+        }
+    };
+    let Some(kept) = body.face_geometry(FaceId::from_index(face)) else {
+        return make().into();
+    };
+    let (at, key) = kept.keys[usize::from(!shared)].get_or_init(|| (*tol, make()));
+    if at == tol {
+        key.as_slice().into()
+    } else {
+        make().into()
+    }
+}
+
+/// The faces across each edge of the wanted faces, in one list.
+struct Neighbours {
+    faces: Vec<FaceId>,
+    /// Where each face's neighbours end.
+    ends: Vec<usize>,
+}
+
+impl Neighbours {
+    fn of(&self, face: usize) -> &[FaceId] {
+        let from = face.checked_sub(1).map_or(0, |f| self.ends[f]);
+        &self.faces[from..self.ends[face]]
+    }
+}
+
+/// Found through the mates, or through all the coedges where an edge of a
+/// wanted face has no mate (a sheet, or a body that is not yet known to be
+/// valid).
+fn neighbours(body: &Body, wanted: &[bool]) -> Neighbours {
+    let d = &body.data;
+    let mut out = Neighbours {
+        faces: Vec::new(),
+        ends: Vec::with_capacity(d.faces.len()),
+    };
+    let mut uses: Option<Vec<Vec<FaceId>>> = None;
+    for (i, face) in d.faces.iter().enumerate() {
+        for &l in face.loops.iter().filter(|_| wanted[i]) {
+            for c in body.coedges_of_loop(l) {
+                let c = &d.coedges[c.index()];
+                let Some(e) = c.edge else {
+                    continue;
+                };
+                let across = |f: FaceId| f.index() != i;
+                if let Some(m) = c.mate {
+                    let other = d.loops[d.coedges[m.index()].loop_.index()].face;
+                    out.faces.extend(Some(other).filter(|&f| across(f)));
+                    continue;
+                }
+                let uses = uses.get_or_insert_with(|| {
+                    let mut all = vec![Vec::new(); d.edges.len()];
+                    for c in &d.coedges {
+                        if let Some(e) = c.edge {
+                            all[e.index()].push(d.loops[c.loop_.index()].face);
+                        }
+                    }
+                    all
+                });
+                let found = uses[e.index()].iter().copied();
+                out.faces.extend(found.filter(|&f| across(f)));
+            }
+        }
+        out.ends.push(out.faces.len());
+    }
+    out
+}
+
 /// Assigns canonical pieces to the faces of every origin, or only of those in
 /// `only`.
 pub(crate) fn assign(body: &mut Body, tol: &Tol, only: Option<&BTreeSet<Origin>>) {
@@ -299,14 +379,29 @@ pub(crate) fn assign(body: &mut Body, tol: &Tol, only: Option<&BTreeSet<Origin>>
             groups.entry(n.origin).or_default().push(i);
         }
     }
-    let mut neighbours = vec![BTreeSet::new(); body.data.faces.len()];
-    for uses in Adjacency::new(&body.data).edge_faces {
-        for &a in &uses {
-            for &b in &uses {
-                if a != b {
-                    neighbours[a.index()].insert(b);
-                }
-            }
+    // Neighbours tell faces of one origin apart; a face alone with its origin
+    // needs none, so they are gathered for the others only.
+    let mut wanted = vec![false; body.data.faces.len()];
+    for group in groups.values().filter(|g| g.len() > 1) {
+        for &f in group {
+            wanted[f] = true;
+        }
+    }
+    // The signature of each wanted face, all in one list.
+    let mut signatures: Vec<Option<Origin>> = Vec::new();
+    let mut spans = vec![(0, 0); body.data.faces.len()];
+    if wanted.contains(&true) {
+        let neighbours = neighbours(body, &wanted);
+        let mut list = Vec::new();
+        for (f, _) in wanted.iter().enumerate().filter(|w| *w.1) {
+            list.clear();
+            list.extend_from_slice(neighbours.of(f));
+            list.sort_unstable();
+            list.dedup();
+            let from = signatures.len();
+            signatures.extend(list.iter().map(|&n| origin(&body.data, n)));
+            signatures[from..].sort_unstable();
+            spans[f] = (from, signatures.len());
         }
     }
     let mut pieces = Vec::new();
@@ -314,21 +409,8 @@ pub(crate) fn assign(body: &mut Body, tol: &Tol, only: Option<&BTreeSet<Origin>>
         let shared = group.len() > 1 && same_surface(body, &group, tol);
         let numbered = number(
             &group,
-            |f| {
-                let mut s: Vec<Option<Origin>> = neighbours[f]
-                    .iter()
-                    .map(|&n| origin(&body.data, n))
-                    .collect();
-                s.sort_unstable();
-                s
-            },
-            |f| {
-                if shared {
-                    surface_key(body, f, tol)
-                } else {
-                    face_key(body, f, tol)
-                }
-            },
+            |f| &signatures[spans[f].0..spans[f].1],
+            |f| kept_key(body, f, shared, tol),
         );
         pieces.extend(numbered.into_iter().map(|(f, p)| (f, origin_of_group, p)));
     }

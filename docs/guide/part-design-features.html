@@ -77,11 +77,16 @@
 <ul>
 <li>Elements selected before you press the button go into the panel's lists. Picking one that is already listed removes it. A list shows how many are picked, with a <em>Remove</em> button for each.</li>
 <li>An empty field reads <em>Pick in view or tree</em>. Press it, then pick. A profile field also has <em>New sketch</em>; the panel returns when you leave the Sketcher.</li>
-<li>The preview follows your values; <em>Preview</em> updates it at once. <strong>OK</strong> or <kbd>Enter</kbd> is one undo step; <strong>Cancel</strong> or <kbd>Esc</kbd> leaves no trace.</li>
+<li>The preview follows your values; <em>Preview</em> updates it at once. <em>OK</em> is one undo step; <em>Cancel</em> or <kbd>Esc</kbd> leaves no trace.</li>
+<li><kbd>Enter</kbd> is <em>OK</em> from any control of the panel and from the view. It does nothing while a text field holds a value that cannot be read or while the panel shows an error, and in an open list it chooses the entry. <kbd>Space</kbd> presses the focused button, list or reference field.</li>
+<li>From the keyboard, a focused reference field takes the arrow keys: they choose a row of the tree, such as a plane, and <kbd>Enter</kbd> puts it into the field. Faces and edges are picked with <kbd>]</kbd> and <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (see <a href="selection.html">Selecting faces and edges</a>).</li>
 <li>Every number takes a unit or a <a href="parameters-and-formulas.html">formula</a>.</li>
 <li>A feature that cannot be built says why in the panel. You may still press <strong>OK</strong>; the feature then stays in the tree marked as failed (see <a href="history.html">History and repair</a>).</li>
 <li>Double-click a feature in the tree to open its panel again.</li>
 </ul>
+
+<h2>Offset planes</h2>
+<p><strong>Plane</strong> in the <em>Model</em> section makes a reference plane to sketch on or to use as a limit, neutral element or mirror. Fill <em>Offset from plane or face</em> with a reference plane or a flat face and give an <em>Offset</em>; the plane lies that far along the normal of what it is measured from. <em>Reverse direction</em> puts it on the other side. The offset can be driven by a formula, and the plane follows the face when the model changes. Without a reference, the plane is placed by <em>Origin</em> and <em>Normal</em>.</p>
 
 <h2>Pad and Pocket</h2>
 <p><em>Pad</em> sweeps a closed <a href="sketch-profiles.html">profile</a> along the sketch normal and adds the solid. <em>Pocket</em> sweeps it into the material and removes it. The <a href="part-design-first-part.html">tutorial</a> shows both.</p>
@@ -137,7 +142,7 @@
 
 <h2>Edge Fillet</h2>
 <p>Rounds edges with a constant <em>Radius</em> (default 2). <em>Propagate along tangent edges</em> (on) also rounds the edges that run smoothly on from the picked ones.</p>
-<p><strong>Refused:</strong> no edge; a radius too large for the neighbouring faces; edges other than straight and circular ones between planes, cylinders, cones and spheres; free-form blends. The message names the edge by its number in your list.</p>
+<p><strong>Refused:</strong> no edge; a radius too large for the neighbouring faces; two fillets that between them use up a face completely (a full-round fillet) or overlap on it; edges other than straight and circular ones between planes, cylinders, cones and spheres; free-form blends. The message names the edge by its number in your list.</p>
 <figure>
 <img src="../assets/guide/feature-fillet.png" width="1600" height="900" alt="A block with three upright edges rounded, and the Edge Fillet panel listing the three edges." />
 <figcaption>Edge Fillet.</figcaption>
@@ -145,7 +150,7 @@
 
 <h2>Chamfer</h2>
 <p>Bevels edges. <em>Mode</em> is Distance (equal setback), Two distances, or Distance angle. It offers <em>Second distance</em> or <em>Angle</em> accordingly, and the same propagation switch.</p>
-<p><strong>Refused:</strong> the same kinds of edges as the fillet, and a chamfer that reaches past the faces or never meets the second one.</p>
+<p><strong>Refused:</strong> the same kinds of edges as the fillet, and a chamfer that reaches past the faces or never meets the second one. Two chamfers may use up the face between them exactly, leaving a ridge or a point; if they overlap, the message says by how much.</p>
 <figure>
 <img src="../assets/guide/feature-chamfer.png" width="1600" height="900" alt="Two top edges bevelled at distance 5 and angle 30, with the Chamfer panel." />
 <figcaption>Chamfer in Distance angle mode.</figcaption>
@@ -203,7 +208,7 @@
 <li>The second direction must not be parallel to the first, spacings must not be zero, and a vertex gives no direction.</li>
 <li>A circular pattern of several circles needs an object away from the axis.</li>
 </ul>
-<p>Faces that end up in one plane across a mirror plane or between instances keep a visible edge between them.</p>
+<p>Faces of the copies that end up on one surface, across a mirror plane or where instances meet, are joined into one face, with no edge left between them.</p>
 
 <h2>Where booleans stop</h2>
 <p>A feature that adds or removes material is declined when surfaces cross where they are tangent, or when the result would have a wall of zero thickness. Move or resize slightly. See <a href="booleans.html">Boolean operations</a>.</p>

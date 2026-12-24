@@ -211,12 +211,10 @@ impl Sketch {
         if matches!(e.geometry, Geometry::Point { .. }) {
             Err(SketchError::WrongKind {
                 id,
-                expected: "a curve",
+                expected: "sketch.kind.curve",
             })
         } else if e.reference {
-            Err(SketchError::Operation(
-                "reference geometry cannot be edited",
-            ))
+            Err(SketchError::Operation("sketch.reference_edit"))
         } else {
             Ok(e.geometry.clone())
         }

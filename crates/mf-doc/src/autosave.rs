@@ -234,7 +234,7 @@ pub fn keep_recovery(document_path: &Path, retain: usize) -> Result<Option<PathB
         .unwrap_or(0);
     let number = highest
         .checked_add(1)
-        .ok_or_else(|| io::Error::other("kept journal numbers are exhausted"))?;
+        .ok_or_else(|| io::Error::other(mf_diag::msg!("doc.file.journal_numbers")))?;
     let mut name = journal.clone().into_os_string();
     name.push(format!("{KEPT_SUFFIX}{number}"));
     let kept = PathBuf::from(name);

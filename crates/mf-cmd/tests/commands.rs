@@ -17,7 +17,7 @@ fn registry() -> CommandRegistry<Ctx> {
         let n = args.get("n").and_then(|v| v.as_i64());
         c.total += n.ok_or_else(|| CommandError::BadArgument {
             name: "n".into(),
-            reason: "integer required".into(),
+            reason: mf_diag::msg::Msg::verbatim("integer required"),
         })?;
         Ok(())
     })

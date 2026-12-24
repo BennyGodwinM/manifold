@@ -25,14 +25,22 @@ pub struct Options {
     pub units: UnitTable,
 }
 
+/// Comparisons of the formula language: the round-off of double precision
+/// arithmetic on lengths and counts, not an accuracy a user chooses.
+const EQUALITY_REL: f64 = 1e-9;
+/// The same for values near zero.
+const EQUALITY_ABS: f64 = 1e-12;
+/// How far round-off may put a whole number from itself.
+const INTEGER_SLACK: f64 = 1e-9;
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             max_len: 64 * 1024,
             max_depth: 200,
-            equality_rel: 1e-9,
-            equality_abs: 1e-12,
-            integer_slack: 1e-9,
+            equality_rel: EQUALITY_REL,
+            equality_abs: EQUALITY_ABS,
+            integer_slack: INTEGER_SLACK,
             units: UnitTable::default(),
         }
     }

@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use super::model::Model;
 use super::plane::Projector;
 
+/// The unit of the step timing.
+const MS_PER_S: f64 = 1e3;
+
 /// Distance from `p` to the segment `a b`.
 fn distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let along = b - a;
@@ -193,7 +196,7 @@ impl Drag {
             self.preview = next;
             self.delta = delta;
         }
-        self.step_ms = start.elapsed().as_secs_f64() * 1e3;
+        self.step_ms = start.elapsed().as_secs_f64() * MS_PER_S;
     }
 
     /// The operations that repeat the drag in the document; none if nothing

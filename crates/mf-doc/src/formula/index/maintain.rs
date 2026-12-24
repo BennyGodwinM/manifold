@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use mf_diag::msg;
 use mf_expr::{Options, parse};
 
 use super::{Batch, Formula, Index, Item, Rebound, Shape, leaves_of};
@@ -196,7 +197,7 @@ impl Index {
         }
         let options = Options::default();
         let parsed = text.map(|t| {
-            let parsed = parse(t, &options).map_err(|e| e.to_string());
+            let parsed = parse(t, &options).map_err(|e| e.msg());
             (t.to_owned(), Arc::new(parsed))
         });
         self.unbind(at);
@@ -297,10 +298,12 @@ impl Index {
                         }
                         Err(why) => {
                             broken.get_or_insert_with(|| match why {
-                                Missing::Unknown => format!("unknown parameter {name}"),
-                                Missing::Ambiguous => format!(
-                                    "{name} names more than one parameter; write more of its path"
-                                ),
+                                Missing::Unknown => {
+                                    msg!("doc.formula.unknown_parameter", name = &name)
+                                }
+                                Missing::Ambiguous => {
+                                    msg!("doc.formula.ambiguous_name", name = &name)
+                                }
                             });
                         }
                     }

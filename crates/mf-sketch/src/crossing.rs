@@ -142,12 +142,16 @@ fn pair(a: &Subject, b: &Subject, tol: &Tol, out: &mut Vec<Crossing>) -> Result<
     Ok(())
 }
 
+/// Chord deviation of the samples that find where a spline turns, as a share of
+/// its size: finer than any turn worth a cut.
+const PIECE_CHORD: f64 = 1e-3;
+
 /// Cuts a spline where its tangent has turned by [`PIECE_TURN`].
 fn pieces(s: &Shape) -> Vec<Interval> {
     let size = bounds(&s.curve, s.range).map_or(1.0, |b| b.0.distance(b.1));
     let t = s
         .curve
-        .sample(s.range, size * 1e-3, SAMPLE_TURN, MAX_SAMPLES);
+        .sample(s.range, size * PIECE_CHORD, SAMPLE_TURN, MAX_SAMPLES);
     let mut out = Vec::new();
     let (mut from, mut turned) = (s.range.lo, 0.0);
     for w in t.windows(2) {

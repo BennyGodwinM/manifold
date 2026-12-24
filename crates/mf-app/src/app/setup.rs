@@ -13,7 +13,7 @@ use crate::doc::recent;
 use crate::layout::dialogs::Recoverable;
 use crate::shot::{Outcome, Shot};
 use crate::state::AppState;
-use crate::strings::tr_args;
+use crate::strings::{tr, tr_args};
 use crate::viewport::View3d;
 use crate::viewport::gpu::Gpu;
 use crate::viewport::view::Request;
@@ -200,8 +200,7 @@ pub fn run(options: Options) -> Result<(), AppError> {
     log::logger().flush();
     if shooting {
         let result = outcome.lock().ok().and_then(|mut o| o.take());
-        let result =
-            result.unwrap_or_else(|| Err("the window closed before the picture".to_owned()));
+        let result = result.unwrap_or_else(|| Err(tr("app.error.closed_early")));
         result.map_err(AppError::Shot)?;
     }
     // A picture of a run that failed is still saved, but the run failed.

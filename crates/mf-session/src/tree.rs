@@ -78,14 +78,17 @@ pub(crate) fn build(
     let node = open.document.node(id)?;
     let error = open
         .node_error(id)
-        .or_else(|| open.scene.errors.get(&id).map(String::as_str));
+        .map(str::to_owned)
+        .or_else(|| open.scene_error(id));
     let warning = open.node_warning(id).filter(|_| !node.is_suppressed());
-    let message = error.or(warning).map(str::to_owned);
+    let is_error = error.is_some();
+    let is_warning = warning.is_some();
+    let message = error.or(warning);
     let state = if node.is_suppressed() {
         TreeState::Suppressed
-    } else if error.is_some() {
+    } else if is_error {
         TreeState::Error
-    } else if warning.is_some() {
+    } else if is_warning {
         TreeState::Warning
     } else if node.state == NodeState::Dirty && open.mode == Mode::Design {
         TreeState::NotBuilt

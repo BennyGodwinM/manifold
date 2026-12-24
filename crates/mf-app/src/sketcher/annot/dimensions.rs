@@ -9,6 +9,10 @@ use mf_sketch::{Constraint, ConstraintId, ConstraintKind, EntityId, Geometry};
 use super::Draw;
 use crate::sketcher::measure::{anchor, sector, shown, vertex};
 
+/// Two dimension ends this close to one screen line, relative to their
+/// distance, are drawn as aligned: below a pixel on any screen.
+const DRAWN_ALIGNED: f64 = 1e-3;
+
 /// One dimension being drawn.
 #[derive(Clone, Copy)]
 struct Item<'c> {
@@ -45,7 +49,7 @@ impl Draw<'_> {
             let along = [(s[0] - p).dot(u), (s[1] - p).dot(u)];
             let shared =
                 along[0].max(along[1]).min(p.distance(q)) - along[0].min(along[1]).max(0.0);
-            (s[1] - s[0]).perp_dot(u).abs() <= 1e-3 * s[0].distance(s[1])
+            (s[1] - s[0]).perp_dot(u).abs() <= DRAWN_ALIGNED * s[0].distance(s[1])
                 && (s[0] - p).perp_dot(u).abs() < gap * 0.9
                 && shared > gap * 0.1
         };

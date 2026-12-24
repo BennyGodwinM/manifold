@@ -5,11 +5,13 @@ use crate::error::{ParseError, position};
 use crate::lexer::{self, Token, TokenKind};
 use crate::options::Options;
 use crate::units::Unit;
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 
 /// Parses a formula.
 pub fn parse(text: &str, options: &Options) -> Result<Expr, ParseError> {
     if text.len() > options.max_len {
-        let message = format!("the formula is longer than {} bytes", options.max_len);
+        let message = msg!("expr.parse.too_long", limit = options.max_len);
         return Err(ParseError::at(text, 0, message));
     }
     let tokens = lexer::tokens(text)?;
@@ -23,11 +25,9 @@ pub fn parse(text: &str, options: &Options) -> Result<Expr, ParseError> {
     let (expr, _) = parser.binary(1)?;
     match parser.peek().kind {
         TokenKind::End => Ok(expr),
-        TokenKind::Symbol(")") => Err(parser.error("unmatched ')'")),
-        TokenKind::Symbol(",") => {
-            Err(parser.error("unexpected ','; write decimals with '.', as in 1.5"))
-        }
-        _ => Err(parser.error("expected an operator or the end of the formula")),
+        TokenKind::Symbol(")") => Err(parser.error(msg!("expr.parse.unmatched"))),
+        TokenKind::Symbol(",") => Err(parser.error(msg!("expr.parse.comma"))),
+        _ => Err(parser.error(msg!("expr.parse.expected_operator"))),
     }
 }
 
@@ -69,13 +69,13 @@ impl Parser<'_> {
         found
     }
 
-    fn error(&self, message: impl Into<String>) -> ParseError {
+    fn error(&self, message: Msg) -> ParseError {
         ParseError::at(self.text, self.peek().start, message)
     }
 
     fn too_deep(&self) -> ParseError {
         let limit = self.options.depth();
-        self.error(format!("the formula is nested too deeply (limit {limit})"))
+        self.error(msg!("expr.parse.too_deep", limit = limit))
     }
 
     fn enter(&mut self) -> Result<(), ParseError> {
@@ -123,7 +123,7 @@ impl Parser<'_> {
     fn operators(&mut self, min: u8) -> Result<Node, ParseError> {
         let mut left = if self.keyword("not") {
             if min > 3 {
-                return Err(self.error("put 'not ...' in parentheses here"));
+                return Err(self.error(msg!("expr.parse.wrap_not")));
             }
             self.advance();
             let (inner, height) = self.binary(3)?;
@@ -139,7 +139,7 @@ impl Parser<'_> {
             }
             if precedence == 4 {
                 if compared {
-                    return Err(self.error("comparisons cannot be chained; join them with 'and'"));
+                    return Err(self.error(msg!("expr.parse.chained")));
                 }
                 compared = true;
             }
@@ -198,26 +198,27 @@ impl Parser<'_> {
             TokenKind::Symbol("(") => {
                 self.advance();
                 let inner = self.binary(1)?;
-                self.close(at, "")?;
+                self.close(at, false)?;
                 Ok(inner)
             }
-            TokenKind::End => Err(self.error("the formula ends where a value is expected")),
-            TokenKind::Symbol("+") => Err(self.error("a value cannot start with '+'")),
-            TokenKind::Symbol(s) => Err(self.error(format!("expected a value before '{s}'"))),
+            TokenKind::End => Err(self.error(msg!("expr.parse.ends_early"))),
+            TokenKind::Symbol("+") => Err(self.error(msg!("expr.parse.plus"))),
+            TokenKind::Symbol(s) => Err(self.error(msg!("expr.parse.value_before", token = s))),
         }
     }
 
-    fn close(&mut self, open: usize, or: &str) -> Result<(), ParseError> {
+    fn close(&mut self, open: usize, list: bool) -> Result<(), ParseError> {
         if self.eat(")") {
             return Ok(());
         }
         let (line, column) = position(self.text, open);
-        let place = if line == 1 {
-            format!("column {column}")
-        } else {
-            format!("line {line}, column {column}")
+        let key = match (list, line) {
+            (false, 1) => "expr.parse.close",
+            (false, _) => "expr.parse.close_line",
+            (true, 1) => "expr.parse.close_list",
+            (true, _) => "expr.parse.close_list_line",
         };
-        Err(self.error(format!("expected {or}')' to close '(' at {place}")))
+        Err(self.error(msg!(key, line = line, column = column)))
     }
 
     fn named(&mut self, name: String, quoted: bool, at: usize) -> Result<Node, ParseError> {
@@ -228,7 +229,7 @@ impl Parser<'_> {
                 "pi" => return Ok((Expr::Constant(Constant::Pi), 1)),
                 "e" => return Ok((Expr::Constant(Constant::E), 1)),
                 "and" | "or" | "not" => {
-                    let message = format!("expected a value before '{name}'");
+                    let message = msg!("expr.parse.value_before", token = &name);
                     return Err(ParseError::at(self.text, at, message));
                 }
                 _ => {}
@@ -236,12 +237,16 @@ impl Parser<'_> {
             let open = self.peek().start;
             if self.eat("(") {
                 let function = Function::from_name(&name).ok_or_else(|| {
-                    ParseError::at(self.text, at, format!("unknown function '{name}'"))
+                    ParseError::at(
+                        self.text,
+                        at,
+                        msg!("expr.parse.unknown_function", name = &name),
+                    )
                 })?;
                 return self.call(function, at, open);
             }
             if name == "if" {
-                return Err(self.error("expected '(' after 'if'"));
+                return Err(self.error(msg!("expr.parse.if_paren")));
             }
         }
         Ok((Expr::Name(name), 1))
@@ -259,20 +264,22 @@ impl Parser<'_> {
                     break;
                 }
             }
-            self.close(open, "',' or ")?;
+            self.close(open, true)?;
         }
         let (least, most) = function.arity();
         if args.len() < least || args.len() > most {
-            let wanted = match (least, most) {
-                (a, b) if a == b => format!("{a}"),
-                (a, usize::MAX) => format!("at least {a}"),
-                (a, b) => format!("{a} or {b}"),
+            let key = match (least, most) {
+                (1, 1) => "expr.parse.args_one",
+                (a, b) if a == b => "expr.parse.args",
+                (_, usize::MAX) => "expr.parse.args_least",
+                _ => "expr.parse.args_either",
             };
-            let plural = if wanted == "1" { "" } else { "s" };
-            let message = format!(
-                "{} takes {wanted} argument{plural}, not {}",
-                function.name(),
-                args.len()
+            let message = msg!(
+                key,
+                function = function.name(),
+                count = least,
+                other = most,
+                given = args.len()
             );
             return Err(ParseError::at(self.text, at, message));
         }
@@ -289,8 +296,7 @@ impl Parser<'_> {
             } = &self.peek().kind
                 && !matches!(text.as_str(), "and" | "or")
             {
-                let message =
-                    format!("'{text}' is not a unit; write '*' to multiply by a parameter");
+                let message = msg!("expr.parse.not_a_unit", name = text);
                 return Err(self.error(message));
             }
             return Ok(Expr::Number(value));
@@ -314,11 +320,11 @@ impl Parser<'_> {
             parts.push((symbol, if divide { -power } else { power }));
             self.next = next;
         }
-        let bad = |message: &str| ParseError::at(self.text, start, message);
+        let bad = |key: &'static str| ParseError::at(self.text, start, Msg::new(key));
         let unit = Unit::resolve(parts, &self.options.units)
-            .ok_or_else(|| bad("this unit is out of range"))?;
+            .ok_or_else(|| bad("expr.parse.unit_range"))?;
         if !(value * unit.factor).is_finite() {
-            let message = "this quantity is too large";
+            let message = msg!("expr.parse.quantity_large");
             return Err(ParseError::at(self.text, number.start, message));
         }
         Ok(Expr::Quantity(value, Box::new(unit)))
@@ -346,7 +352,7 @@ impl Parser<'_> {
         }
         let digits = text.get(symbol.len()..).unwrap_or_default();
         let range = || {
-            let message = "a unit power must be from -9 to 9 and not 0";
+            let message = msg!("expr.parse.unit_power");
             ParseError::at(self.text, token.start, message)
         };
         let checked = |power: f64| {

@@ -11,6 +11,7 @@ use crate::strings::{tr, tr_args};
 use crate::theme::Look;
 use mf_cmd::value::{format_color, parse_color};
 
+/// Id of the page of key bindings, a category like those of the settings.
 const KEY_PAGE: &str = "Key bindings";
 
 #[derive(Default)]

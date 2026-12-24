@@ -11,6 +11,13 @@ use mf_topo::name::SubShapeName;
 
 use super::{Filter, Pickable, Placed, SubElement};
 
+/// A ray and a triangle whose determinant is this small are parallel: the
+/// round-off of the products.
+const PARALLEL_RAY: f64 = 1e-12;
+/// Slack in barycentric coordinates so that a ray through a shared edge hits
+/// one of the two triangles despite round-off.
+const EDGE_SLACK: f64 = 1e-9;
+
 /// How far behind a face, as a share of the viewing distance, a point on it
 /// may seem to be before it counts as hidden.
 const DEPTH_SLACK: f64 = 2e-3;
@@ -83,7 +90,7 @@ fn hit(ray: &Ray, [a, b, c]: [DVec3; 3]) -> Option<f64> {
     let (e1, e2) = (b - a, c - a);
     let p = ray.direction.cross(e2);
     let det = e1.dot(p);
-    if det.abs() < 1e-12 {
+    if det.abs() < PARALLEL_RAY {
         return None;
     }
     let s = ray.origin - a;
@@ -91,7 +98,7 @@ fn hit(ray: &Ray, [a, b, c]: [DVec3; 3]) -> Option<f64> {
     let q = s.cross(e1);
     let v = ray.direction.dot(q) / det;
     let t = e2.dot(q) / det;
-    (u >= -1e-9 && v >= -1e-9 && u + v <= 1.0 + 1e-9).then_some(t)
+    (u >= -EDGE_SLACK && v >= -EDGE_SLACK && u + v <= 1.0 + EDGE_SLACK).then_some(t)
 }
 
 fn point(p: [f32; 3], to: DMat4) -> DVec3 {

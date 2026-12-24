@@ -8,6 +8,7 @@ use std::sync::{PoisonError, RwLock};
 use mf_ops::BooleanOptions;
 
 use crate::pattern::DEFAULT_MAX_PATTERN_INSTANCES;
+use crate::range::DEFAULT_MODELLING_RANGE;
 use crate::refs::DEFAULT_REFERENCE_MARGIN;
 use crate::tools::Tools;
 
@@ -18,6 +19,8 @@ pub(crate) struct Context {
     boolean: RwLock<BooleanOptions>,
     /// Most instances one pattern may have.
     max_instances: AtomicUsize,
+    /// Bits of the half extent of the modelling range.
+    range: AtomicU64,
     /// The solids of features, for patterns and mirrors.
     pub(crate) tools: Tools,
 }
@@ -31,6 +34,7 @@ impl Default for Context {
                 ..BooleanOptions::default()
             }),
             max_instances: AtomicUsize::new(DEFAULT_MAX_PATTERN_INSTANCES),
+            range: AtomicU64::new(DEFAULT_MODELLING_RANGE.to_bits()),
             tools: Tools::default(),
         }
     }
@@ -53,6 +57,16 @@ impl Context {
 
     pub(crate) fn set_max_instances(&self, max: usize) {
         self.max_instances.store(max, Ordering::Relaxed);
+    }
+
+    pub(crate) fn range(&self) -> f64 {
+        f64::from_bits(self.range.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set_range(&self, range: f64) {
+        if range > 0.0 {
+            self.range.store(range.to_bits(), Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn boolean(&self) -> BooleanOptions {

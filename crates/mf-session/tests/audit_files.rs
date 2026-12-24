@@ -446,7 +446,6 @@ fn leaves(v: &Value, path: String, out: &mut Vec<String>) {
 
 /// Well-formed JSON with absurd values, checksums correct: open and rebuild.
 #[test]
-#[ignore = "AUDIT 2: slow (7 min in debug); one value takes 33 s to rebuild"]
 fn absurd_values_in_a_stage_2_tree_never_panic_or_hang() {
     let dir = tempfile::tempdir().unwrap();
     let mut problems = std::collections::BTreeMap::new();
@@ -547,11 +546,15 @@ fn unknown_fields_and_newer_schema() {
         .unwrap()
     };
     let tree = section(b"TREE");
-    let cases: [(&str, Damage); 4] = [
+    let cases: [(&str, Damage); 5] = [
         ("tree", Box::new(|t| t["future_tree"] = json!(1))),
         (
             "node",
             Box::new(|t| t["nodes"][5]["future_node"] = json!(1)),
+        ),
+        (
+            "param object",
+            Box::new(|t| t["nodes"][6]["params"][0][1]["future_field"] = json!(1)),
         ),
         (
             "param",
@@ -584,8 +587,15 @@ fn unknown_fields_and_newer_schema() {
         edit(&mut t);
         let bytes = with_tree(&file, &serde_json::to_vec(&t).unwrap());
         match open(dir.path(), &bytes) {
-            Err(e) => println!("unknown {what} field: refused: {e}"),
+            Err(e) => {
+                println!("unknown {what} field: refused: {e}");
+                assert!(e.contains("future_") && e.contains("newer"), "{what}: {e}");
+            }
             Ok(mut s) => {
+                assert!(
+                    !["tree", "node", "param object"].contains(&what),
+                    "{what}: opened"
+                );
                 let report = s.execute_json("doc.design_mode", &json!({}));
                 let errors = report.map(|r| r.errors).unwrap_or_default();
                 s.execute_json("doc.save", &json!({})).unwrap();

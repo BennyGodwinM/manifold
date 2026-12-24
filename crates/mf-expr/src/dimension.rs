@@ -3,6 +3,9 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
+
 /// Exponents of the four base dimensions, in the order length, angle, mass, time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Dimension(pub [i8; 4]);
@@ -61,19 +64,18 @@ impl Dimension {
     }
 
     /// Noun phrase for messages: "a length", "an area", "a number".
-    pub fn describe(self) -> String {
-        let named = match self.0 {
-            [0, 0, 0, 0] => "a number",
-            [1, 0, 0, 0] => "a length",
-            [2, 0, 0, 0] => "an area",
-            [3, 0, 0, 0] => "a volume",
-            [0, 1, 0, 0] => "an angle",
-            [0, 0, 1, 0] => "a mass",
-            [0, 0, 0, 1] => "a time",
-            [-3, 0, 1, 0] => "a density",
-            _ => return format!("a quantity of {self}"),
-        };
-        named.to_owned()
+    pub fn describe(self) -> Msg {
+        Msg::new(match self.0 {
+            [0, 0, 0, 0] => "expr.kind.number",
+            [1, 0, 0, 0] => "expr.kind.length",
+            [2, 0, 0, 0] => "expr.kind.area",
+            [3, 0, 0, 0] => "expr.kind.volume",
+            [0, 1, 0, 0] => "expr.kind.angle",
+            [0, 0, 1, 0] => "expr.kind.mass",
+            [0, 0, 0, 1] => "expr.kind.time",
+            [-3, 0, 1, 0] => "expr.kind.density",
+            _ => return msg!("expr.kind.other", dimension = self.to_string()),
+        })
     }
 }
 

@@ -124,7 +124,7 @@ proptest! {
             for o in &doomed {
                 let _ = run(tx, o);
             }
-            Err(DocError::Aborted("x".into()))
+            Err(DocError::Aborted(mf_diag::msg::Msg::verbatim("x")))
         });
         prop_assert!(r.is_err());
         prop_assert_eq!(&doc, &before);
@@ -139,7 +139,7 @@ proptest! {
 struct Nothing;
 
 impl Evaluator for Nothing {
-    fn evaluate(&self, _: &Node, _: &Inputs) -> std::result::Result<Output, String> {
+    fn evaluate(&self, _: &Node, _: &Inputs) -> std::result::Result<Output, mf_diag::msg::Msg> {
         Ok(std::sync::Arc::new(()))
     }
 }

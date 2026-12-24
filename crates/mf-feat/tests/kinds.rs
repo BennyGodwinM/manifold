@@ -276,8 +276,8 @@ fn features_in(body: &mf_topo::Body) -> std::collections::BTreeSet<u64> {
 #[test]
 fn features_build_on_each_other_and_name_their_faces() {
     let (registry, doc, body, [a, b]) = two_features();
-    // three planes, two features, one body
-    assert_eq!(registry.evaluation_count(), 6);
+    // three planes and two features; the body passes on the last solid
+    assert_eq!(registry.evaluation_count(), 5);
     assert_eq!(doc.inputs_of(b), [a]);
     assert_eq!(doc.inputs_of(body), [b]);
     assert_eq!(features_in(&solid(&doc, a)), [a.0].into());

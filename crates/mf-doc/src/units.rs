@@ -1,5 +1,6 @@
 //! Display units. Internally lengths are millimetres and angles radians.
 
+use mf_diag::msg::NumberFormat;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -28,13 +29,15 @@ impl LengthUnit {
 
     /// Millimetres in one of this unit.
     pub fn millimetres(self) -> f64 {
+        // A micrometre, by definition.
+        const MICROMETRE: f64 = 0.001;
         match self {
             Self::Mm => 1.0,
             Self::Cm => 10.0,
             Self::M => 1000.0,
             Self::In => 25.4,
             Self::Ft => 304.8,
-            Self::Um => 0.001,
+            Self::Um => MICROMETRE,
         }
     }
 
@@ -163,6 +166,18 @@ impl Default for Units {
 }
 
 impl Units {
+    /// How messages write numbers for a document with these units.
+    pub fn number_format(&self) -> NumberFormat {
+        NumberFormat {
+            length_millimetres: self.length.millimetres(),
+            length_symbol: self.length.symbol(),
+            length_decimals: self.length_decimals,
+            angle_radians: self.angle.radians(),
+            angle_symbol: self.angle.symbol(),
+            angle_decimals: self.angle_decimals,
+        }
+    }
+
     /// Formats a millimetre length with these settings.
     pub fn format_length(&self, mm: f64) -> String {
         self.length.format(mm, usize::from(self.length_decimals))

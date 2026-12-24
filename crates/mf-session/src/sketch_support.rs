@@ -1,6 +1,7 @@
 //! What a user interface needs about the support of a sketch: the sketch
 //! plane, and the planar face a ray hits.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{NodeId, Value};
 use mf_feat::{FeatureOutput, SKETCH, refs};
 use mf_math::{DVec3, Frame, Tol};
@@ -57,9 +58,12 @@ impl Session {
         let doc = &self.open_ref()?.document;
         let target = doc.get(node)?;
         if target.kind != SKETCH {
-            return Err(failed(format!("'{}' is not a sketch", target.name)));
+            return Err(failed(msg!(
+                "session.sketch.not_sketch",
+                name = &target.name
+            )));
         }
-        let missing = || failed(format!("the support of '{}' is missing", target.name));
+        let missing = || failed(msg!("session.sketch.support_missing", name = &target.name));
         let frame = match target.params.value("support") {
             Some(Value::Ref(id)) => match doc.output_as::<FeatureOutput>(*id) {
                 Some(FeatureOutput::Frame(frame)) => *frame,
@@ -116,9 +120,10 @@ impl Session {
             .find(has_solid)
             .unwrap_or(node);
         let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(feature) else {
-            return Err(failed(format!("'{}' has no solid", target.name)));
+            return Err(failed(msg!("session.no_solid", name = &target.name)));
         };
-        let mesh = tessellate(body, &TessOptions::default()).map_err(|e| failed(e.to_string()))?;
+        let mesh =
+            tessellate(body, &TessOptions::default()).map_err(|e| failed(Msg::verbatim(e)))?;
         let at = |i: u32| {
             mesh.positions
                 .get(i as usize)
@@ -141,12 +146,12 @@ impl Session {
                 }
             }
         }
-        let (_, face) = nearest.ok_or_else(|| failed("no face there"))?;
+        let (_, face) = nearest.ok_or_else(|| failed(msg!("session.no_face")))?;
         let frame = refs::face_frame(body, face, &tol).map_err(failed)?;
         let name = NameIndex::new(body, &tol)
             .name_of_face(face)
             .copied()
-            .ok_or_else(|| failed("that face cannot be referred to"))?;
+            .ok_or_else(|| failed(msg!("session.face_unnamed")))?;
         // The reference records the feature that made the face.
         let name = SubShapeName::Face(name);
         let feature = refs::maker(doc, &name).unwrap_or(feature);

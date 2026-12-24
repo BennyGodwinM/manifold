@@ -1,5 +1,7 @@
 //! Shortcut strings and the user-editable command <-> shortcut map.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
@@ -9,12 +11,23 @@ use serde_json::{Map, Value};
 /// A shortcut string could not be parsed.
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum KeyError {
-    #[error("empty shortcut")]
+    #[error("{}", self.msg())]
     Empty,
-    #[error("shortcut '{0}' has no key")]
+    #[error("{}", self.msg())]
     NoKey(String),
-    #[error("shortcut '{0}' has more than one key")]
+    #[error("{}", self.msg())]
     TwoKeys(String),
+}
+
+impl KeyError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Empty => msg!("cmd.shortcut.empty"),
+            Self::NoKey(text) => msg!("cmd.shortcut.no_key", shortcut = text),
+            Self::TwoKeys(text) => msg!("cmd.shortcut.two_keys", shortcut = text),
+        }
+    }
 }
 
 /// A key with modifiers, e.g. `Ctrl+Shift+S`.
@@ -228,7 +241,7 @@ impl KeyBindings {
                     self.overrides.insert(id.clone(), shortcut);
                 }
                 None => {
-                    warnings.push(format!("key binding for '{id}' is not a shortcut"));
+                    warnings.push(msg!("cmd.shortcut.ignored", id = id).to_string());
                     self.preserved.insert(id.clone(), json.clone());
                 }
             }

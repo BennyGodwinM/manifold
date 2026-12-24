@@ -1,6 +1,7 @@
 //! The knowledge commands.
 
 use mf_cmd::{Args, CommandMeta};
+use mf_diag::msg;
 use mf_doc::{MEMBER_NAME_PREFIX, NodeId, Param, Value};
 use mf_feat::{ValueType, dimension_key, dimension_value};
 use serde_json::{Value as Json, json};
@@ -24,9 +25,9 @@ fn param_create(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
         .iter()
         .find(|t| t.0 == wanted)
         .map(|t| t.1)
-        .ok_or_else(|| a.bad("type", "is not a parameter type"))?;
+        .ok_or_else(|| a.bad("type", msg!("session.arg.type")))?;
     if s.user_parameter(name).is_ok() {
-        return Err(failed(format!("a parameter named '{name}' already exists")));
+        return Err(failed(msg!("session.param.exists", name = name)));
     }
     let mut param = Param::new(blank(ty));
     annotate(&mut param, args, name)?;
@@ -52,7 +53,9 @@ fn param_create(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
                 }
             };
         }
-        (Some(_), Some(_)) => return Err(a.bad("formula", "cannot be given with a value")),
+        (Some(_), Some(_)) => {
+            return Err(a.bad("formula", msg!("session.arg.formula_value")));
+        }
     }
     s.store_parameter("create parameter", name, param)
 }
@@ -88,16 +91,19 @@ fn param_set(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     match (args.get("value"), a.text("formula")?) {
         (Some(value), None) => {
             if let Some(formula) = &param.expr {
-                return Err(failed(format!(
-                    "'{name}' is driven by the formula '{formula}'; clear the formula first \
-                     (param.clear_formula) or change it"
+                return Err(failed(msg!(
+                    "session.param.clear_first",
+                    name = name,
+                    formula = formula
                 )));
             }
             param.value = literal(name, &param.value, value)?;
         }
         (None, Some(text)) => param.expr = Some(formula(text)?.to_owned()),
         (None, None) => {}
-        (Some(_), Some(_)) => return Err(a.bad("formula", "cannot be given with a value")),
+        (Some(_), Some(_)) => {
+            return Err(a.bad("formula", msg!("session.arg.formula_value")));
+        }
     }
     annotate(&mut param, args, name)?;
     s.store_parameter("set parameter", name, param)
@@ -108,7 +114,7 @@ fn param_clear_formula(s: &mut Session, args: &Args) -> Result<Report, SessionEr
     let name = a.need_text("name")?;
     let (_, mut param) = s.user_parameter(name)?;
     if param.expr.take().is_none() {
-        return Err(failed(format!("'{name}' has no formula")));
+        return Err(failed(msg!("session.param.no_formula", name = name)));
     }
     s.store_parameter("clear formula", name, param)
 }
@@ -154,7 +160,13 @@ fn drivable(s: &Session, node: NodeId, name: &str) -> Result<(Param, Param), Ses
         .features()
         .schema(&target.kind)
         .and_then(|k| k.param(name))
-        .ok_or_else(|| failed(format!("{} has no parameter '{name}'", target.kind)))?;
+        .ok_or_else(|| {
+            failed(msg!(
+                "session.no_parameter",
+                kind = &target.kind,
+                name = name
+            ))
+        })?;
     let scalar = matches!(
         spec.ty,
         ValueType::Length
@@ -165,15 +177,12 @@ fn drivable(s: &Session, node: NodeId, name: &str) -> Result<(Param, Param), Ses
             | ValueType::Text
     );
     if !scalar {
-        let instead = if target.kind == mf_feat::kinds::PLANE {
-            "; a formula gives one number, not a position or direction: make the plane an \
-             offset plane (set 'reference' to a plane or planar face) and drive 'offset'"
+        let key = if target.kind == mf_feat::kinds::PLANE {
+            "session.formula.plane"
         } else {
-            ""
+            "session.formula.not_scalar"
         };
-        return Err(failed(format!(
-            "'{name}' cannot be driven by a formula{instead}"
-        )));
+        return Err(failed(msg!(key, name = name)));
     }
     let now = target
         .params
@@ -190,10 +199,10 @@ fn drivable(s: &Session, node: NodeId, name: &str) -> Result<(Param, Param), Ses
 fn named<'a>(a: &Reader<'a>) -> Result<&'a str, SessionError> {
     match (a.text("name")?, a.text("param")?) {
         (Some(name), Some(param)) if name != param => {
-            Err(a.bad("param", "is another word for 'name'; give one of them"))
+            Err(a.bad("param", msg!("session.arg.param_name")))
         }
         (Some(name), _) | (None, Some(name)) => Ok(name),
-        (None, None) => Err(a.bad("name", "is required")),
+        (None, None) => Err(a.bad("name", msg!("session.arg.required"))),
     }
 }
 
@@ -211,7 +220,7 @@ fn clear_formula(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     let (node, name) = (a.need_node("node")?, named(&a)?);
     let (mut param, _) = drivable(s, node, name)?;
     if param.expr.take().is_none() {
-        return Err(failed(format!("'{name}' has no formula")));
+        return Err(failed(msg!("session.param.no_formula", name = name)));
     }
     (param.min, param.max) = (None, None);
     s.knowledge_edit("clear formula", node, |tx| tx.set_param(node, name, param))
@@ -229,16 +238,19 @@ fn sketch_set_formula(s: &mut Session, args: &Args) -> Result<Report, SessionErr
     let Some(text) = a.text("formula")? else {
         let doc = &s.open_ref()?.document;
         if doc.get(node)?.params.get(&key).is_none() {
-            return Err(failed(format!("dimension {} has no formula", id.0)));
+            return Err(failed(msg!(
+                "session.sketch.dimension_no_formula",
+                id = id.0
+            )));
         }
         return s.knowledge_edit("clear formula", node, |tx| tx.remove_param(node, &key));
     };
-    let constraint = sketch.constraint(id).map_err(|e| failed(e.to_string()))?;
+    let constraint = sketch.constraint(id).map_err(|e| failed(e.msg()))?;
     if !constraint.driving {
-        return Err(failed("a reference dimension cannot be driven"));
+        return Err(failed(msg!("session.sketch.reference_driven")));
     }
     let value = dimension_value(&constraint.kind)
-        .ok_or_else(|| failed("that constraint is not a dimension"))?;
+        .ok_or_else(|| failed(msg!("session.sketch.not_a_dimension")))?;
     let param = Param::new(value).with_expr(formula(text)?);
     s.knowledge_edit("set formula", node, |tx| tx.set_param(node, &key, param))
 }
@@ -258,14 +270,14 @@ fn name_dimension(s: &mut Session, args: &Args) -> Result<Report, SessionError> 
         Some(name) => {
             check_name(name)?;
             if name.parse::<u64>().is_ok() {
-                return Err(failed("a dimension name cannot be a number"));
+                return Err(failed(msg!("session.sketch.name_number")));
             }
             let value = Value::Text(name.to_owned());
             if params
                 .iter()
                 .any(|(k, p)| k != key && k.starts_with(MEMBER_NAME_PREFIX) && p.value == value)
             {
-                return Err(failed(format!("another dimension is named '{name}'")));
+                return Err(failed(msg!("session.sketch.name_taken", name = name)));
             }
             s.knowledge_edit("name dimension", node, |tx| tx.set_param(node, &key, value))
         }

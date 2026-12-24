@@ -24,11 +24,12 @@ pub fn row_id(node: NodeId) -> Id {
 }
 
 /// The keys belong to the tree unless a text field, a dialog, a menu or some
-/// other control with the keyboard wants them.
+/// other control with the keyboard wants them. With a definition panel open they
+/// move the focus from a row that has it, and select nothing: a selection would
+/// be taken by the panel.
 fn free(ctx: &Context, cx: &Ctx) -> bool {
     let state = &*cx.state;
     let busy = state.confirm.is_some()
-        || state.panel.is_some()
         || state.prefs_open
         || state.help_open
         || state.log_open
@@ -38,7 +39,8 @@ fn free(ctx: &Context, cx: &Ctx) -> bool {
         || egui::Popup::is_any_open(ctx);
     let focused = ctx.memory(|m| m.focused());
     let on_row = focused.is_none_or(|f| state.focus.in_region(Region::Tree, f));
-    !busy && on_row && !ctx.text_edit_focused()
+    let panel = state.panel.is_some() && focused.is_none();
+    !busy && !panel && on_row && !ctx.text_edit_focused()
 }
 
 /// Handles this frame's presses, selecting the node arrived at.
@@ -70,6 +72,9 @@ pub fn pressed(ctx: &Context, cx: &mut Ctx) {
         cx.state.focus.want(row_id(node));
     }
     cx.state.tree.reveal = Some(node);
+    if cx.state.panel.is_some() {
+        return;
+    }
     // Parameters and relations are chosen, not selected in the document.
     if crate::knowledge::synthetic(node) {
         cx.state.tree.chosen = Some(node);

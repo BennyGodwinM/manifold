@@ -1,14 +1,17 @@
 //! Where each face piece lies with respect to the other body.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
-use mf_geom::{Curve3, HitKind, Line3, ParamSurface, curve_surface};
-use mf_math::{DVec2, DVec3, Interval};
+use mf_geom::{Curve3, HitKind, Line3, ParamCurve, ParamSurface, curve_surface};
+use mf_math::{Aabb3, DVec2, DVec3, Interval};
+use mf_topo::{Body, FaceId};
 
 use super::Cx;
 use super::arrange::{Half, SubFace};
 use super::input::Model;
-use super::region::{Place, curve_distance, inside};
+use super::region::{Place, curve_distance, holds, inside, loop_box, param_step};
 use super::split::Graph;
 use crate::error::OpsError;
 
@@ -49,20 +52,51 @@ const RAYS: [[f64; 3]; 12] = [
 /// where the bodies touch.
 fn interior(cx: &Cx, m: &Model, g: &Graph, s: &SubFace) -> Vec<DVec3> {
     let face = &m.faces[s.face];
-    let lines: Vec<Vec<DVec2>> = s
+    // The heights each loop spans, so that only the loops a line can meet are
+    // flattened into polylines, and only when first asked.
+    let eps = param_step(&face.surface, face.window, cx.tol.linear);
+    let boxes: Vec<Option<mf_math::Aabb2>> = s
         .loops
         .iter()
-        .map(|l| l.iter().flat_map(Half::polyline).collect())
+        .map(|l| loop_box(l.iter().map(|h| (&h.pcurve, h.range, h.shift)), eps))
+        .collect();
+    let mut lines: Vec<Option<Vec<DVec2>>> = vec![None; s.loops.len()];
+    let flattened = |l: &[Half]| -> Vec<DVec2> { l.iter().flat_map(Half::polyline).collect() };
+    // Edges used twice by the piece are seams, inside the face.
+    let mut uses: BTreeMap<usize, usize> = BTreeMap::new();
+    for e in s.loops.iter().flatten().filter_map(|h| h.edge) {
+        *uses.entry(e).or_default() += 1;
+    }
+    // Boxes of the edges that bound the piece: a seam is inside the face. An
+    // edge farther off than the nearest found so far is not measured.
+    let bounding: Vec<(usize, Option<mf_math::Aabb3>)> = s
+        .loops
+        .iter()
+        .flatten()
+        .filter_map(|h| h.edge)
+        .filter(|e| uses[e] < 2)
+        .map(|e| {
+            let edge = &g.edges[e];
+            (e, edge.curve.bounding_box(edge.range).ok())
+        })
         .collect();
     let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-    for p in lines.first().into_iter().flatten() {
-        (lo, hi) = (lo.min(p.y), hi.max(p.y));
+    if let Some(outer) = s.loops.first() {
+        let line = flattened(outer);
+        for p in &line {
+            (lo, hi) = (lo.min(p.y), hi.max(p.y));
+        }
+        lines[0] = Some(line);
     }
     let mut found: Vec<(f64, DVec3)> = Vec::new();
     for k in [0.5, 0.37, 0.63, 0.23, 0.79, 0.11, 0.91, 0.03, 0.97] {
         let v = lo + (hi - lo) * k;
         let mut cuts = Vec::new();
-        for l in &lines {
+        for (n, (l, b)) in s.loops.iter().zip(&boxes).enumerate() {
+            if b.is_some_and(|b| v < b.min.y || v > b.max.y) {
+                continue;
+            }
+            let l = lines[n].get_or_insert_with(|| flattened(l));
             for i in 0..l.len() {
                 let (a, b) = (l[i], l[(i + 1) % l.len()]);
                 if (a.y > v) != (b.y > v) {
@@ -84,33 +118,29 @@ fn interior(cx: &Cx, m: &Model, g: &Graph, s: &SubFace) -> Vec<DVec3> {
                 let loops = s
                     .loops
                     .iter()
-                    .map(|l| l.iter().map(|h| (&h.pcurve, h.range, h.shift)));
+                    .zip(&boxes)
+                    .filter(|(_, b)| b.is_none_or(|b| holds(&b, q)))
+                    .map(|(l, _)| l.iter().map(|h| (&h.pcurve, h.range, h.shift)));
                 if !inside(loops, q) {
                     continue;
                 }
                 let p = face.surface.eval(q.x, q.y);
-                let clear =
-                    s.loops
-                        .iter()
-                        .flatten()
-                        .filter_map(|h| h.edge)
-                        .map(|e| &g.edges[e])
-                        // A seam is inside the face.
-                        .filter(|e| {
-                            let uses =
-                                s.loops.iter().flatten().filter(|h| {
-                                    h.edge.is_some_and(|x| std::ptr::eq(&g.edges[x], *e))
-                                });
-                            uses.count() < 2
-                        })
-                        .map(|e| curve_distance(&e.curve, e.range, p, cx.tol).0)
-                        .chain(
-                            g.contacts
-                                .iter()
-                                .map(|c| curve_distance(&c.0, c.1, p, cx.tol).0),
-                        )
-                        .chain(g.touch.iter().map(|t| t.distance(p)))
-                        .fold(f64::INFINITY, f64::min);
+                let mut clear = g
+                    .contacts
+                    .iter()
+                    .map(|c| curve_distance(&c.0, c.1, p, cx.tol).0)
+                    .chain(g.touch.iter().map(|t| t.distance(p)))
+                    .fold(f64::INFINITY, f64::min);
+                for &(e, b) in &bounding {
+                    let farther = b.is_some_and(|b| {
+                        let off = (b.min - p).max(p - b.max).max(DVec3::ZERO);
+                        off.length() > clear * (1.0 + 1e-9) + cx.tol.linear
+                    });
+                    if !farther {
+                        let e = &g.edges[e];
+                        clear = clear.min(curve_distance(&e.curve, e.range, p, cx.tol).0);
+                    }
+                }
                 if clear > 8.0 * cx.tol.linear {
                     found.push((clear, p));
                 }
@@ -124,7 +154,7 @@ fn interior(cx: &Cx, m: &Model, g: &Graph, s: &SubFace) -> Vec<DVec3> {
     found.into_iter().map(|c| c.1).collect()
 }
 
-fn ray_meets_box(p: DVec3, d: DVec3, b: &mf_math::Aabb3) -> bool {
+fn ray_meets_box(p: DVec3, d: DVec3, b: &Aabb3) -> bool {
     let (mut near, mut far) = (0.0f64, f64::INFINITY);
     for i in 0..3 {
         if d[i] == 0.0 {
@@ -141,12 +171,62 @@ fn ray_meets_box(p: DVec3, d: DVec3, b: &mf_math::Aabb3) -> bool {
     near <= far
 }
 
+/// Where the first body is only partly modelled, what rays need of the rest.
+pub(crate) struct Carriers<'a> {
+    pub base: &'a Body,
+    /// Per face of the first body, its place in the model or `u32::MAX`.
+    pub modelled: &'a [u32],
+    /// The box of all its faces.
+    pub bounds: Aabb3,
+    /// Per graph edge, whether a face that is not modelled lies beyond it.
+    pub frozen: &'a [bool],
+    /// Faces not in the model that a ray has asked for.
+    pub met: RefCell<BTreeMap<usize, Rc<Model>>>,
+}
+
+impl Carriers<'_> {
+    fn face(&self, cx: &Cx, i: usize) -> Result<Rc<Model>, OpsError> {
+        if let Some(m) = self.met.borrow().get(&i) {
+            return Ok(Rc::clone(m));
+        }
+        let m = Rc::new(Model::lone(cx, self.base, FaceId::from_index(i))?);
+        self.met.borrow_mut().insert(i, Rc::clone(&m));
+        Ok(m)
+    }
+}
+
 /// One ray: whether `p` is inside the body, or `None` if the ray grazes
 /// something.
-fn cast(cx: &Cx, m: &Model, body: usize, p: DVec3, d: DVec3) -> Result<Option<bool>, OpsError> {
-    let faces = || m.faces.iter().filter(|f| f.body == body);
-    let reach = faces()
-        .flat_map(|f| f.bounds.corners())
+fn cast(
+    cx: &Cx,
+    m: &Model,
+    carriers: Option<&Carriers>,
+    body: usize,
+    p: DVec3,
+    d: DVec3,
+) -> Result<Option<bool>, OpsError> {
+    let partial = carriers.filter(|_| body == 0);
+    // The tree holds boxes before they are widened by a few tolerances.
+    let margin = 16.0 * cx.tol.linear;
+    let meets = |b: &Aabb3| ray_meets_box(p, d, &b.inflate(margin));
+    // The faces the ray may meet, in the order of the body's ids.
+    let mut near = Vec::new();
+    let bounds = if let Some(c) = partial {
+        for f in c.base.face_ids() {
+            if c.base.face_geometry(f).is_some_and(|g| meets(&g.bounds())) {
+                near.push(f.index());
+            }
+        }
+        c.bounds
+    } else {
+        let tree = m.face_tree(body);
+        tree.visit(meets, &mut near);
+        tree.bounds()
+    };
+    let reach = bounds
+        .inflate(margin)
+        .corners()
+        .iter()
         .map(|c| c.distance(p))
         .fold(0.0, f64::max)
         + 1.0;
@@ -155,7 +235,16 @@ fn cast(cx: &Cx, m: &Model, body: usize, p: DVec3, d: DVec3) -> Result<Option<bo
     };
     let line = Curve3::Line(line);
     let mut crossings = 0usize;
-    for face in faces() {
+    for i in near {
+        let lone;
+        let (m, face) = match partial {
+            None => (m, &m.faces[m.first[body] + i]),
+            Some(c) if c.modelled[i] != u32::MAX => (m, &m.faces[c.modelled[i] as usize]),
+            Some(c) => {
+                lone = c.face(cx, i)?;
+                (&*lone, &lone.faces[0])
+            }
+        };
         if !ray_meets_box(p, d, &face.bounds) {
             continue;
         }
@@ -198,7 +287,14 @@ fn cast(cx: &Cx, m: &Model, body: usize, p: DVec3, d: DVec3) -> Result<Option<bo
 }
 
 /// Where a point of one body's face lies with respect to the other body.
-fn point_class(cx: &Cx, m: &Model, g: &Graph, f: usize, p: DVec3) -> Result<Class, OpsError> {
+fn point_class(
+    cx: &Cx,
+    m: &Model,
+    g: &Graph,
+    carriers: Option<&Carriers>,
+    f: usize,
+    p: DVec3,
+) -> Result<Class, OpsError> {
     let face = &m.faces[f];
     for pair in &g.coincident {
         let other = if pair[0] == f {
@@ -223,7 +319,8 @@ fn point_class(cx: &Cx, m: &Model, g: &Graph, f: usize, p: DVec3) -> Result<Clas
         });
     }
     for d in RAYS {
-        if let Some(odd) = cast(cx, m, 1 - face.body, p, DVec3::from_array(d).normalize())? {
+        let d = DVec3::from_array(d).normalize();
+        if let Some(odd) = cast(cx, m, carriers, 1 - face.body, p, d)? {
             return Ok(if odd { Class::Inside } else { Class::Outside });
         }
     }
@@ -241,32 +338,51 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
     i
 }
 
+/// The class of one piece.
+fn piece_class(
+    cx: &Cx,
+    m: &Model,
+    g: &Graph,
+    carriers: Option<&Carriers>,
+    s: &SubFace,
+) -> Result<Class, OpsError> {
+    let face = &m.faces[s.face];
+    // A point that cannot be decided, as one next to a contact may not, gives
+    // way to the next one.
+    let mut class = Err(cx.unsupported(format!("{}: a piece is too thin", face.describe())));
+    for p in interior(cx, m, g, s).into_iter().take(8) {
+        class = point_class(cx, m, g, carriers, s.face, p);
+        if class.is_ok() {
+            break;
+        }
+    }
+    class
+}
+
 /// Classifies every piece, and requires pieces that join across an edge of
 /// their own body only to agree.
+///
+/// A face whose box meets no face box of the other body cannot meet that
+/// body's boundary anywhere, so it lies on the same side as every piece it
+/// joins across its edges. One such face is classified for all those of a
+/// joined set, and must agree with the set's other pieces.
+///
+/// A set that reaches a frozen edge joins a carried face, and lies outside.
 pub(crate) fn classify(
     cx: &Cx,
     m: &Model,
     g: &Graph,
     pieces: Vec<SubFace>,
+    carriers: Option<&Carriers>,
 ) -> Result<Vec<Classified>, OpsError> {
-    let mut classes = Vec::with_capacity(pieces.len());
     let mut users: BTreeMap<usize, [Vec<usize>; 2]> = BTreeMap::new();
     for (i, s) in pieces.iter().enumerate() {
-        let face = &m.faces[s.face];
-        // A point that cannot be decided, as one next to a contact may not,
-        // gives way to the next one.
-        let mut class = Err(cx.unsupported(format!("{}: a piece is too thin", face.describe())));
-        for p in interior(cx, m, g, s).into_iter().take(8) {
-            class = point_class(cx, m, g, s.face, p);
-            if class.is_ok() {
-                break;
-            }
-        }
-        classes.push(class?);
+        let body = m.faces[s.face].body;
         for e in s.loops.iter().flatten().filter_map(|h| h.edge) {
-            users.entry(e).or_default()[face.body].push(i);
+            users.entry(e).or_default()[body].push(i);
         }
     }
+    let far = |i: usize| !g.near[pieces[i].face];
     let mut parent: Vec<usize> = (0..pieces.len()).collect();
     for both in users.values() {
         for (body, list) in both.iter().enumerate() {
@@ -278,6 +394,57 @@ pub(crate) fn classify(
             }
         }
     }
+    // Classes found for the far faces of each joined set, or why not yet.
+    let mut groups: BTreeMap<usize, Result<Class, OpsError>> = BTreeMap::new();
+    // A piece that reaches a frozen edge, or holds a loop left out of the
+    // model, has points clear of the second body: it is outside.
+    let mut anchored = vec![false; pieces.len()];
+    if let Some(c) = carriers {
+        for (i, s) in pieces.iter().enumerate() {
+            let mut halves = s.loops.iter().flatten();
+            if !s.left_out.is_empty() || halves.any(|h| h.edge.is_some_and(|e| c.frozen[e])) {
+                let group = root(&mut parent, i);
+                groups.insert(group, Ok(Class::Outside));
+                anchored[i] = true;
+            }
+        }
+    }
+    let mut found = Vec::with_capacity(pieces.len());
+    for (i, s) in pieces.iter().enumerate() {
+        if anchored[i] {
+            found.push(Some(Class::Outside));
+            continue;
+        }
+        if !far(i) {
+            found.push(Some(piece_class(cx, m, g, carriers, s)?));
+            continue;
+        }
+        let group = root(&mut parent, i);
+        if !matches!(groups.get(&group), Some(Ok(_))) {
+            // Another face of the group may answer where one cannot.
+            let class = piece_class(cx, m, g, carriers, s);
+            if class.is_ok() || !groups.contains_key(&group) {
+                groups.insert(group, class);
+            }
+        }
+        found.push(None);
+    }
+    let mut classes = Vec::with_capacity(pieces.len());
+    for (i, class) in found.into_iter().enumerate() {
+        classes.push(match class {
+            Some(c) => c,
+            None => match groups.get(&root(&mut parent, i)) {
+                Some(Ok(c)) => *c,
+                Some(Err(_)) => {
+                    let e = groups.remove(&root(&mut parent, i));
+                    return Err(e
+                        .and_then(Result::err)
+                        .unwrap_or_else(|| cx.unsupported("inside or outside cannot be decided")));
+                }
+                None => return Err(cx.unsupported("inside or outside cannot be decided")),
+            },
+        });
+    }
     for i in 0..pieces.len() {
         let r = root(&mut parent, i);
         if classes[r] != classes[i] {
@@ -287,6 +454,9 @@ pub(crate) fn classify(
                 m.faces[pieces[i].face].describe()
             )));
         }
+    }
+    if (0..pieces.len()).any(|i| anchored[i] && classes[root(&mut parent, i)] != Class::Outside) {
+        return Err(cx.unsupported("a face beside a carried one is not outside"));
     }
     Ok(pieces
         .into_iter()

@@ -19,6 +19,10 @@ use crate::doc::units::{parse, show};
 use crate::state::AppState;
 use crate::strings::tr;
 
+/// A typed value equal to the one held, up to the round-off of unit
+/// conversion, changes nothing.
+const SAME_VALUE: f64 = 1e-12;
+
 pub fn unit_of(kind: &ConstraintKind) -> UnitKind {
     match kind {
         ConstraintKind::Angle { .. } => UnitKind::Angle,
@@ -112,7 +116,10 @@ fn change(s: &mut AppState, id: ConstraintId, text: &str) -> Result<(), String> 
         return Err(tr("sketch.error.bad_value"));
     };
     let value = stored_value(&k.model.sketch, &c.kind, place, number);
-    let same = c.kind.value().is_some_and(|v| (v - value).abs() < 1e-12);
+    let same = c
+        .kind
+        .value()
+        .is_some_and(|v| (v - value).abs() < SAME_VALUE);
     if same && !driven {
         return Ok(());
     }

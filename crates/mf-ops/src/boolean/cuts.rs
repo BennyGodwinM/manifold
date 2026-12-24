@@ -28,25 +28,30 @@ pub(crate) struct Cuts {
     pub coincident: Vec<[usize; 2]>,
     /// Points where an edge or a surface of one body meets a face of the other.
     pub touch: Vec<DVec3>,
+    /// Per face, whether its box meets that of any face of the other body.
+    pub near: Vec<bool>,
 }
 
-/// Face pairs (first body, second body) whose boxes meet, by a sweep along x.
+/// Face pairs (first body, second body) whose boxes meet: each face of the
+/// body with fewer faces against the tree of the other's.
 fn broad_phase(cx: &Cx, m: &Model) -> Result<Vec<[usize; 2]>, OpsError> {
-    let mut order: Vec<usize> = (0..m.faces.len()).collect();
-    order.sort_by(|&a, &b| {
-        let x = |i: usize| m.faces[i].bounds.min.x;
-        x(a).total_cmp(&x(b)).then(a.cmp(&b))
-    });
+    // Of the faces in the model, which need not be all a body has.
+    let count = [m.first[1] - m.first[0], m.faces.len() - m.first[1]];
+    let few = usize::from(count[1] <= count[0]);
+    let many = 1 - few;
+    let tree = m.face_tree(many);
+    // The tree holds boxes before they are widened by a few tolerances.
+    let margin = 16.0 * cx.tol.linear;
     let mut out = Vec::new();
-    for (k, &i) in order.iter().enumerate() {
+    let mut found = Vec::new();
+    for i in m.first[few]..m.first[few] + count[few] {
         let a = &m.faces[i];
-        for &j in &order[k + 1..] {
-            let b = &m.faces[j];
-            if b.bounds.min.x > a.bounds.max.x {
-                break;
-            }
-            if a.body != b.body && a.bounds.intersects(&b.bounds) {
-                out.push(if a.body == 0 { [i, j] } else { [j, i] });
+        found.clear();
+        tree.visit(|b| b.inflate(margin).intersects(&a.bounds), &mut found);
+        for &k in &found {
+            let j = m.first[many] + k;
+            if a.bounds.intersects(&m.faces[j].bounds) {
+                out.push(if few == 0 { [i, j] } else { [j, i] });
                 if out.len() > cx.opts.max_face_pairs {
                     return Err(cx.unsupported("too many face pairs for the pair limit"));
                 }
@@ -198,7 +203,11 @@ pub(crate) fn find(cx: &Cx, m: &mut Model) -> Result<Cuts, OpsError> {
         curves: Vec::new(),
         coincident: Vec::new(),
         touch: Vec::new(),
+        near: vec![false; m.faces.len()],
     };
+    for &f in pairs.iter().flatten() {
+        out.near[f] = true;
+    }
     let mut edge_face_done = BTreeSet::new();
     let mut edge_edge_done = BTreeSet::new();
     let mut contacts = Vec::new();
@@ -209,8 +218,8 @@ pub(crate) fn find(cx: &Cx, m: &mut Model) -> Result<Cuts, OpsError> {
         let [a, b] = pair;
         let (fa, fb) = (&m.faces[a], &m.faces[b]);
         let found = intersect_surfaces(cx, fa, fb).map_err(|e| failed(cx, m, pair, &e))?;
-        let edges_a: Vec<usize> = fa.edges().into_keys().collect();
-        let edges_b: Vec<usize> = fb.edges().into_keys().collect();
+        let edges_a: Vec<usize> = fa.edges.iter().map(|e| e.0).collect();
+        let edges_b: Vec<usize> = fb.edges.iter().map(|e| e.0).collect();
         let mut overlapping = found.coincidence.is_some();
         for (edges, face) in [(&edges_a, b), (&edges_b, a)] {
             for &e in edges {

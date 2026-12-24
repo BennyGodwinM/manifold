@@ -24,6 +24,7 @@ mod contact;
 mod cuts;
 mod heal;
 mod input;
+mod local;
 mod merge;
 mod pcurve;
 mod refit;
@@ -33,6 +34,7 @@ mod trace;
 
 use mf_geom::SolveOptions;
 use mf_math::Tol;
+use mf_topo::timing::scope;
 use mf_topo::{Body, BodyKind};
 
 use crate::error::OpsError;
@@ -42,7 +44,9 @@ use crate::error::OpsError;
 pub struct BooleanOptions {
     /// Effort of the intersection searches.
     pub solve: SolveOptions,
-    /// Most faces the two bodies may have together.
+    /// Most faces the operation may work on: those of the second body and
+    /// those of the first within reach of it, or all of both where the whole
+    /// of the first body has to be worked over.
     pub max_faces: usize,
     /// Most face pairs with overlapping boxes.
     pub max_face_pairs: usize,
@@ -68,6 +72,11 @@ pub struct BooleanOptions {
     /// takes part).
     /// Off by default.
     pub merge_instances: bool,
+    /// Check every face of the result and integrate every face for the volume
+    /// guard. Off by default: faces carried over unchanged from a checked
+    /// operand are then only compared with their originals, and their volume
+    /// integrals are reused. The result is the same either way.
+    pub full_check: bool,
 }
 
 impl Default for BooleanOptions {
@@ -81,6 +90,7 @@ impl Default for BooleanOptions {
             split_touching_lumps: false,
             merge_faces: false,
             merge_instances: false,
+            full_check: false,
         }
     }
 }
@@ -149,17 +159,34 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
     if a.kind() != BodyKind::Solid || b.kind() != BodyKind::Solid {
         return Err(invalid("both bodies must be solids"));
     }
+    match local::applies(a, &cx).and_then(|()| local::run(op, &cx, a, b)) {
+        Ok(body) => {
+            crate::route::note(None);
+            return Ok(body);
+        }
+        Err(why) => crate::route::note(Some(why)),
+    }
     let faces = a.face_ids().len() + b.face_ids().len();
     if faces > opts.max_faces {
         return Err(invalid("too many faces for the face limit"));
     }
+    let t = scope("bool 1 model");
     let mut model = input::Model::new(&cx, a, b)?;
+    drop(t);
+    let t = scope("bool 2 cuts");
     let cuts = cuts::find(&cx, &mut model)?;
+    drop(t);
+    let t = scope("bool 3 split");
     let mut graph = split::split(&cx, &mut model, cuts)?;
+    drop(t);
+    let t = scope("bool 4 arrange");
     let pieces = arrange::faces(&cx, &model, &graph)?;
+    drop(t);
     let counts = contact::piece_counts(model.faces.len(), &pieces);
-    let pieces = classify::classify(&cx, &model, &graph, pieces)?;
-    if let Some(body) = contact::whole(op, &cx, &graph, &pieces, &model, [a, b])? {
+    let t = scope("bool 5 classify");
+    let pieces = classify::classify(&cx, &model, &graph, pieces, None)?;
+    drop(t);
+    if let Some(body) = contact::whole(op, &cx, &graph, &pieces, &model, [a, b], false)? {
         return Ok(body);
     }
     let mut kept = assemble::select(op, &model, pieces);
@@ -170,15 +197,22 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
         });
     }
     let sheets: Vec<_> = kept.iter().map(|k| (k.face, k.loops.as_slice())).collect();
+    let t = scope("bool 6 self touch");
     contact::self_touch(&cx, &model, &graph, &sheets, &counts)?;
+    drop(t);
+    let t = scope("bool 7 merge");
     if opts.merge_faces || opts.merge_instances {
         let (merged, mut freed) = merge::merge(&cx, &model, &graph, kept)?;
         kept = merged;
         freed.extend(heal::added(&model, &kept));
         heal::heal(&cx, &model, &mut graph, &mut kept, &freed);
     }
-    let body = assemble::build(&cx, &model, &graph, &kept)?;
+    drop(t);
+    let t = scope("bool 8 build");
+    let body = assemble::build(&cx, &model, &graph, &kept, [a, b])?;
+    drop(t);
     if opts.check_volume {
+        let _t = scope("bool 9 volume check");
         assemble::guard(op, &cx, a, b, &body)?;
     }
     Ok(body)

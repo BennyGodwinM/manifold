@@ -10,6 +10,9 @@ use mf_sketch::EntityId;
 
 use super::model::{Curve, Model};
 
+/// A turn this close to a whole quarter turn is one: round-off.
+const QUARTER_ROUND_OFF: f64 = 1e-9;
+
 /// What the point snapped to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum At {
@@ -252,5 +255,5 @@ impl Snapper<'_> {
 pub fn quarter(angle: f64) -> Option<u8> {
     let turns = angle / FRAC_PI_2;
     let whole = turns.round();
-    ((turns - whole).abs() < 1e-9).then(|| whole.rem_euclid(4.0) as u8)
+    ((turns - whole).abs() < QUARTER_ROUND_OFF).then(|| whole.rem_euclid(4.0) as u8)
 }

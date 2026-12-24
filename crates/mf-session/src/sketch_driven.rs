@@ -1,5 +1,6 @@
 //! How `sketch.edit` treats dimensions that formulas drive or use.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{Document, MEMBER_NAME_PREFIX, MEMBER_PREFIX, Node, NodeId};
 use mf_feat::dimension_key;
 use mf_sketch::{ConstraintId, Sketch};
@@ -9,7 +10,7 @@ use crate::sketch_annotate::PLACE_PREFIX;
 use crate::sketch_ops::SketchOp;
 
 /// Refuses an operation that would type over a driven dimension.
-pub(crate) fn check(sketch: &Node, op: &SketchOp) -> Result<(), String> {
+pub(crate) fn check(sketch: &Node, op: &SketchOp) -> Result<(), Msg> {
     let id = match *op {
         SketchOp::SetValue { constraint, .. }
         | SketchOp::SetDriving {
@@ -23,10 +24,7 @@ pub(crate) fn check(sketch: &Node, op: &SketchOp) -> Result<(), String> {
         .get(&dimension_key(id))
         .and_then(|p| p.expr.as_ref())
     {
-        Some(text) => Err(format!(
-            "dimension {} is driven by the formula '{text}'; clear it first",
-            id.0
-        )),
+        Some(text) => Err(msg!("session.sketch.driven", id = id.0, formula = text)),
         None => Ok(()),
     }
 }
@@ -57,11 +55,11 @@ pub(crate) fn gone(
         if c.kind.value().is_some() && !held(id.0) {
             let users = doc.formula_users(node, &dimension_key(id));
             if !users.is_empty() {
-                return Err(failed(format!(
-                    "dimension {} of '{}' is used by the formula of {}",
-                    id.0,
-                    target.name,
-                    users.join(", ")
+                return Err(failed(msg!(
+                    "session.sketch.used",
+                    id = id.0,
+                    name = &target.name,
+                    users = users.join(", ")
                 )));
             }
         }

@@ -125,6 +125,8 @@ impl Document {
                 _ => continue,
             }
             node.params.insert(name.clone(), new);
+            self.records.touched.insert(*id);
+            self.rekey_result(*id);
             inverses.push(Change::SetParam {
                 id: *id,
                 name: name.clone(),

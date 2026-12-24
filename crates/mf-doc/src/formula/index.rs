@@ -6,6 +6,7 @@ mod maintain;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use mf_diag::msg::Msg;
 use mf_expr::Expr;
 
 use super::names::Form;
@@ -26,11 +27,11 @@ pub(crate) enum Touch {
 #[derive(Clone)]
 pub(super) struct Formula {
     text: String,
-    pub parsed: Arc<Result<Expr, String>>,
+    pub parsed: Arc<Result<Expr, Msg>>,
     /// Written names to what they stand for.
     pub refs: HashMap<String, Form>,
     /// Why it cannot be evaluated at all.
-    pub broken: Option<String>,
+    pub broken: Option<Msg>,
 }
 
 /// One thing a formula can name.

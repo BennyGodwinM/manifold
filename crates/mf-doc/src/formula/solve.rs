@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_expr::{Kind, Options, components, cycle_path, evaluate_with};
 
 use super::index::{Index, Item};
@@ -21,7 +23,7 @@ pub(crate) struct Solved {
 }
 
 /// A formula result as a stored value of the same sort as `old`.
-fn stored(old: &Value, value: mf_expr::Value) -> Result<Value, String> {
+fn stored(old: &Value, value: mf_expr::Value) -> Result<Value, Msg> {
     let number = value.number;
     Ok(match old {
         Value::Length(_) => Value::Length(number),
@@ -34,7 +36,7 @@ fn stored(old: &Value, value: mf_expr::Value) -> Result<Value, String> {
             number,
             dimension: *dimension,
         },
-        _ => return Err("this parameter cannot take a formula".to_owned()),
+        _ => return Err(msg!("doc.formula.not_drivable")),
     })
 }
 
@@ -63,35 +65,51 @@ impl Solver<'_> {
         self.param(item).map(|p| &p.value).or(item.held.as_ref())
     }
 
-    fn evaluate(&self, item: &Item, param: &Param) -> Result<Value, String> {
-        let formula = item.formula.as_ref().ok_or("there is no formula")?;
+    fn evaluate(&self, item: &Item, param: &Param) -> Result<Value, Msg> {
+        let formula = item
+            .formula
+            .as_ref()
+            .ok_or_else(|| msg!("doc.formula.none"))?;
         let expr = formula.parsed.as_ref().as_ref().map_err(Clone::clone)?;
         let lookup = |name: &str| {
             let form = formula.refs.get(name)?;
             expr_value(self.value(form.item)?)
         };
-        let result = evaluate_with(expr, &lookup, &self.options).map_err(|e| e.to_string())?;
-        let ty = param_type(&param.value).ok_or("this parameter cannot take a formula")?;
+        let result = evaluate_with(expr, &lookup, &self.options).map_err(|e| e.msg())?;
+        let ty = param_type(&param.value).ok_or_else(|| msg!("doc.formula.not_drivable"))?;
         let leaf = item
             .leaves
             .first()
             .map_or(item.key.as_str(), String::as_str);
         let result = ty
             .accept(leaf, result, &self.options)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.msg())?;
         let value = stored(&param.value, result)?;
         if let Some(v) = value.as_number() {
+            let typed = |v: f64| match value {
+                Value::Length(_) => Arg::Length(v),
+                Value::Angle(_) => Arg::Angle(v),
+                _ => Arg::Number(v),
+            };
             if let Some(min) = param.min.filter(|&m| v < m) {
-                return Err(format!("the result {v} is below the minimum {min}"));
+                return Err(msg!(
+                    "doc.formula.below",
+                    value = typed(v),
+                    limit = typed(min)
+                ));
             }
             if let Some(max) = param.max.filter(|&m| v > m) {
-                return Err(format!("the result {v} is above the maximum {max}"));
+                return Err(msg!(
+                    "doc.formula.above",
+                    value = typed(v),
+                    limit = typed(max)
+                ));
             }
         }
         if let Value::Text(t) = &value
             && t.len() > MAX_RESULT_TEXT
         {
-            return Err("the resulting text is too long".to_owned());
+            return Err(msg!("doc.formula.text_long"));
         }
         if item.member
             && let (Some(host), Some(node)) = (self.host, self.doc.node(item.node))
@@ -164,6 +182,7 @@ impl Document {
             })
             .collect();
         let mut evaluations = 0;
+        let mut failures = Vec::new();
         let mut solver = Solver {
             doc: self,
             index: &index,
@@ -185,7 +204,7 @@ impl Document {
                     names.push("...".to_owned());
                 }
                 names.extend(path.first().map(|&f| index.label(order[f])));
-                format!("circular definition: {}", names.join(" -> "))
+                msg!("doc.formula.cycle", cycle = names.join(" -> "))
             });
             for &f in &component {
                 let at = order[f];
@@ -207,10 +226,10 @@ impl Document {
                                 .then_some((used.node, params.index_of(&used.key), r.item))
                         })
                         .min()
-                        .map(|(.., d)| format!("depends on failed parameter {}", index.label(d)))
+                        .map(|(.., d)| msg!("doc.formula.failed_dependency", path = index.label(d)))
                 };
                 let result = if item.leaves.is_empty() {
-                    Err("the dimension no longer exists".to_owned())
+                    Err(msg!("doc.formula.no_dimension"))
                 } else if let Some(why) = formula.broken.as_ref().or(cycle.as_ref()) {
                     Err(why.clone())
                 } else if let Some(why) = blocked() {
@@ -233,13 +252,25 @@ impl Document {
                     }
                     Err(why) => {
                         let text = param.expr.as_deref().unwrap_or_default();
+                        let why = msg!(
+                            "doc.formula.of",
+                            path = index.label(at),
+                            formula = shown(text),
+                            cause = why
+                        );
+                        // Recorded at once for the formulas that read this one,
+                        // and remembered below.
                         errors.insert(
                             (item.node, item.key.clone()),
-                            format!("formula of {} ('{}'): {why}", index.label(at), shown(text)),
+                            why.render(&self.units.number_format()),
                         );
+                        failures.push(why);
                     }
                 }
             }
+        }
+        for why in &failures {
+            self.say(why);
         }
         self.formulas.errors = errors;
         self.formulas.evaluations += evaluations;

@@ -149,7 +149,7 @@ impl Sketch {
         let (a, b) = self.line_ends(axis)?;
         let (p, q) = (self.point(a)?, self.point(b)?);
         let Some(u) = (q - p).try_normalize() else {
-            return Err(SketchError::Operation("the axis has no length"));
+            return Err(SketchError::Operation("sketch.axis_no_length"));
         };
         let turn = 2.0 * u.y.atan2(u.x);
         let linear = DAffine2::from_cols(
@@ -200,7 +200,7 @@ impl Sketch {
     ) -> Result<EditReport, SketchError> {
         finite_point(by)?;
         if by.length() <= tol.linear {
-            return Err(SketchError::Operation("the copy would lie on the original"));
+            return Err(SketchError::Operation("sketch.copy_on_original"));
         }
         let x = Xform {
             map: DAffine2::from_translation(by),
@@ -226,10 +226,10 @@ impl Sketch {
     ) -> Result<EditReport, SketchError> {
         finite_point(center)?;
         if n == 0 || n > o.max_copies {
-            return Err(SketchError::Operation("number of copies out of range"));
+            return Err(SketchError::Operation("sketch.copies_range"));
         }
         if !(angle.is_finite() && (angle * n as f64).is_finite()) {
-            return Err(SketchError::Invalid("angle is not finite"));
+            return Err(SketchError::Invalid("sketch.angle_not_finite"));
         }
         self.transact(tol, o, |s, notes| {
             for k in 1..=n {
@@ -289,7 +289,7 @@ impl Sketch {
             chosen.insert(id);
         }
         if chosen.is_empty() {
-            return Err(SketchError::Operation("nothing is selected"));
+            return Err(SketchError::Operation("sketch.nothing_selected"));
         }
         let held = satisfied(self, tol)?;
         let mut map = BTreeMap::new();

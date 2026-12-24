@@ -7,6 +7,7 @@
 //! is reported on its node while the last good value stays.
 
 use mf_cmd::Args;
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{
     Document, MEMBER_NAME_PREFIX, MEMBER_PREFIX, NodeId, NodeSpec, PARAMETERS_KIND, Param,
     Transaction, Value, expr_value, param_type,
@@ -18,6 +19,7 @@ use serde_json::{Value as Json, json};
 
 use crate::document::OpenDocument;
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::session::{NodeError, Report, Session};
 
 mod commands;
@@ -69,24 +71,24 @@ fn blank(ty: ParamType) -> Value {
 }
 
 /// Text such as `"80mm"` as a value of type `ty`; no names are allowed.
-fn constant(name: &str, ty: ParamType, text: &str) -> Result<mf_expr::Value, String> {
+fn constant(name: &str, ty: ParamType, text: &str) -> Result<mf_expr::Value, Msg> {
     let options = Options::default();
-    let expr = parse(text, &options).map_err(|e| e.to_string())?;
-    let value = evaluate_with(&expr, &|_| None, &options).map_err(|e| e.to_string())?;
-    ty.accept(name, value, &options).map_err(|e| e.to_string())
+    let expr = parse(text, &options).map_err(|e| e.msg())?;
+    let value = evaluate_with(&expr, &|_| None, &options).map_err(|e| e.msg())?;
+    ty.accept(name, value, &options).map_err(|e| e.msg())
 }
 
 /// A typed-in value of a parameter of the type of `like`.
 fn literal(name: &str, like: &Value, json: &Json) -> Result<Value, SessionError> {
-    let bad = |why: String| failed(format!("parameter '{name}': {why}"));
-    let ty = param_type(like).ok_or_else(|| bad("cannot be typed in".to_owned()))?;
+    let bad = |why: Msg| failed(msg!("session.parameter", name = name, cause = why));
+    let ty = param_type(like).ok_or_else(|| bad(msg!("session.param.untypable")))?;
     let number = || {
         if let Some(text) = json.as_str() {
             return constant(name, ty, text).map(|v| v.number).map_err(bad);
         }
         json.as_f64()
             .filter(|v| v.is_finite())
-            .ok_or_else(|| bad("expected a number".to_owned()))
+            .ok_or_else(|| bad(msg!("session.param.number")))
     };
     Ok(match like {
         Value::Length(_) => Value::Length(number()?),
@@ -99,29 +101,30 @@ fn literal(name: &str, like: &Value, json: &Json) -> Result<Value, SessionError>
         Value::Int(_) => {
             let v = number()?;
             if v.fract() != 0.0 || v.abs() > 2f64.powi(53) {
-                return Err(bad(format!("expected a whole number, not {v}")));
+                return Err(bad(msg!("session.param.whole", value = v)));
             }
             Value::Int(v as i64)
         }
         Value::Bool(_) => Value::Bool(
             json.as_bool()
-                .ok_or_else(|| bad("expected true or false".to_owned()))?,
+                .ok_or_else(|| bad(msg!("session.param.flag")))?,
         ),
         Value::Text(_) => {
             let text = json.as_str().filter(|t| t.len() <= MAX_TEXT);
             Value::Text(
-                text.ok_or_else(|| bad("expected text".to_owned()))?
+                text.ok_or_else(|| bad(msg!("session.param.text")))?
                     .to_owned(),
             )
         }
-        _ => return Err(bad("cannot be typed in".to_owned())),
+        _ => return Err(bad(msg!("session.param.untypable"))),
     })
 }
 
 /// A formula as stored: not empty and able to be parsed.
 fn formula(text: &str) -> Result<&str, SessionError> {
     let text = text.trim();
-    parse(text, &Options::default()).map_err(|e| failed(format!("formula: {e}")))?;
+    parse(text, &Options::default())
+        .map_err(|e| failed(msg!("session.at_formula", cause = e.msg())))?;
     Ok(text)
 }
 
@@ -136,9 +139,12 @@ fn check_name(name: &str) -> Result<(), SessionError> {
         || name.starts_with(MEMBER_PREFIX)
         || name.starts_with(MEMBER_NAME_PREFIX);
     if bad {
-        return Err(failed(format!(
-            "{name:?} is not a usable name: 1 to 256 characters without backslashes, \
-             backquotes or control characters, not starting 'dim.' or 'dimname.'"
+        return Err(failed(msg!(
+            "session.param.name",
+            name = format!("{name:?}"),
+            limit = MAX_NAME,
+            member = MEMBER_PREFIX,
+            member_name = MEMBER_NAME_PREFIX
         )));
     }
     Ok(())
@@ -154,9 +160,10 @@ pub(crate) fn check_not_driven(
         .node(node)
         .and_then(|n| n.params.get(name)?.expr.as_ref())
     {
-        Some(text) => Err(failed(format!(
-            "'{}' is driven by the formula '{text}'; clear or change the formula instead",
-            doc.parameter_path(node, name)
+        Some(text) => Err(failed(msg!(
+            "session.param.driven",
+            path = doc.parameter_path(node, name),
+            formula = text
         ))),
         None => Ok(()),
     }
@@ -171,6 +178,7 @@ pub(crate) fn formula_errors(open: &OpenDocument) -> Vec<NodeError> {
             Some(NodeError {
                 node: id,
                 name: node.name.clone(),
+                code: open.error_code(id, message),
                 message: message.to_owned(),
             })
         })
@@ -236,7 +244,7 @@ fn annotate(param: &mut Param, args: &Args, name: &str) -> Result<(), SessionErr
             Json::Null => None,
             json => {
                 if matches!(param.value, Value::Bool(_) | Value::Text(_)) {
-                    return Err(failed(format!("parameter '{name}' cannot have limits")));
+                    return Err(failed(msg!("session.param.no_limits", name = name)));
                 }
                 // A limit of a whole number may be any number.
                 let like = match param.value {
@@ -257,7 +265,7 @@ fn annotate(param: &mut Param, args: &Args, name: &str) -> Result<(), SessionErr
             json => Some(
                 json.as_str()
                     .filter(|t| t.len() <= MAX_TEXT)
-                    .ok_or_else(|| failed("a comment must be text of at most 4096 bytes"))?
+                    .ok_or_else(|| failed(msg!("session.param.comment", limit = MAX_TEXT)))?
                     .to_owned(),
             ),
         };
@@ -284,7 +292,7 @@ impl Session {
         let doc = &self.open_ref()?.document;
         parameter_set(doc)
             .and_then(|set| Some((set, doc.node(set)?.params.get(name)?.clone())))
-            .ok_or_else(|| failed(format!("there is no parameter '{name}'")))
+            .ok_or_else(|| failed(msg!("session.param.missing", name = name)))
     }
 
     fn knowledge_edit(
@@ -293,7 +301,7 @@ impl Session {
         node: NodeId,
         f: impl FnOnce(&mut Transaction<'_>) -> mf_doc::Result<()>,
     ) -> Result<Report, SessionError> {
-        self.apply(label, None, true, |tx, _| f(tx))?;
+        self.apply(label, Patch::Rebuild, true, |tx, _| f(tx))?;
         Ok(Report {
             node: Some(node),
             ..self.report()
@@ -306,7 +314,7 @@ impl Session {
         name: &str,
         param: Param,
     ) -> Result<Report, SessionError> {
-        let node = self.apply(label, None, true, |tx, _| put(tx, name, param))?;
+        let node = self.apply(label, Patch::Rebuild, true, |tx, _| put(tx, name, param))?;
         Ok(Report {
             node: Some(node),
             ..self.report()
@@ -321,7 +329,10 @@ impl Session {
         let doc = &self.open_ref()?.document;
         let target = doc.get(node)?;
         if target.kind != SKETCH {
-            return Err(failed(format!("'{}' is not a sketch", target.name)));
+            return Err(failed(msg!(
+                "session.sketch.not_sketch",
+                name = &target.name
+            )));
         }
         let sketch = target
             .params
@@ -338,10 +349,16 @@ impl Session {
             Json::String(name) => named(name).or_else(|| name.parse().ok().map(ConstraintId)),
             other => other.as_u64().map(ConstraintId),
         }
-        .ok_or_else(|| failed(format!("'{}' has no dimension {constraint}", target.name)))?;
-        let found = sketch.constraint(id).map_err(|e| failed(e.to_string()))?;
+        .ok_or_else(|| {
+            failed(msg!(
+                "session.sketch.no_dimension",
+                name = &target.name,
+                constraint = constraint.to_string()
+            ))
+        })?;
+        let found = sketch.constraint(id).map_err(|e| failed(e.msg()))?;
         if found.kind.value().is_none() {
-            return Err(failed(format!("constraint {} is not a dimension", id.0)));
+            return Err(failed(msg!("session.sketch.not_dimension", id = id.0)));
         }
         Ok((sketch, id))
     }

@@ -15,7 +15,7 @@ use crate::sketch::Sketch;
 pub(super) fn shape_of(s: &Sketch, id: EntityId, tol: &Tol) -> Result<Shape, SketchError> {
     match shape::build(s, &s.entity(id)?.geometry, tol)? {
         Built::Curve(c) => Ok(c),
-        _ => Err(SketchError::Operation("the curve is degenerate")),
+        _ => Err(SketchError::Operation("sketch.degenerate_curve")),
     }
 }
 
@@ -155,11 +155,11 @@ pub(super) fn piece(
         },
         Geometry::Spline { .. } | Geometry::ControlSpline { .. } => {
             let mf_geom::Curve2::Nurbs(n) = &shape.curve else {
-                return Err(SketchError::Operation("the spline cannot be split"));
+                return Err(SketchError::Operation("sketch.spline_unsplittable"));
             };
             let part = n
                 .sub_curve(Interval { lo, hi })
-                .map_err(|_| SketchError::Operation("the spline cannot be split there"))?;
+                .map_err(|_| SketchError::Operation("sketch.spline_unsplittable_there"))?;
             let inner = part.points();
             let mut control = vec![start];
             for &p in &inner[1..inner.len().saturating_sub(1)] {
@@ -172,7 +172,7 @@ pub(super) fn piece(
                 degree: part.degree(),
             }
         }
-        Geometry::Point { .. } => return Err(SketchError::Operation("a point has no parts")),
+        Geometry::Point { .. } => return Err(SketchError::Operation("sketch.point_no_parts")),
     })
 }
 

@@ -62,6 +62,18 @@ impl ShapeMeshes {
         let bounds = lods.iter().fold(Aabb3::EMPTY, |b, m| b.union(&m.bounds));
         Self { lods, bounds }
     }
+
+    /// About how many bytes the meshes hold.
+    pub fn size_bytes(&self) -> usize {
+        self.lods
+            .iter()
+            .map(|m| {
+                (m.positions.len() + m.normals.len() + m.edge_lines.len()) * 12
+                    + m.indices.len() * 4
+                    + (m.face_ranges.len() + m.edge_ranges.len()) * 16
+            })
+            .sum()
+    }
 }
 
 /// Fingerprint of tessellation settings.
@@ -80,6 +92,9 @@ pub struct ShapeCache {
     /// Split bodies by the key of the whole body.
     splits: BTreeMap<ShapeKey, FeatureShapes>,
     tessellations: usize,
+    /// When each shape was last in use, by a clock of [`ShapeCache::retain`].
+    used: BTreeMap<ShapeKey, u64>,
+    clock: u64,
     /// Dash length of construction curves (mm); 0 draws them solid.
     sketch_dash: f64,
 }
@@ -95,6 +110,8 @@ impl ShapeCache {
             map: BTreeMap::new(),
             splits: BTreeMap::new(),
             tessellations: 0,
+            used: BTreeMap::new(),
+            clock: 0,
             sketch_dash: DEFAULT_SKETCH_DASH,
         }
     }
@@ -132,6 +149,7 @@ impl ShapeCache {
 
     /// Adds meshes made elsewhere (a display cache), keeping existing ones.
     pub fn insert(&mut self, key: ShapeKey, meshes: Arc<ShapeMeshes>) {
+        self.used.insert(key, self.clock);
         self.map.entry(key).or_insert(meshes);
     }
 
@@ -172,7 +190,7 @@ impl ShapeCache {
             self.tessellations += 1;
             match result {
                 Ok(levels) => {
-                    self.map.insert(key, Arc::new(ShapeMeshes::new(levels)));
+                    self.insert(key, Arc::new(ShapeMeshes::new(levels)));
                 }
                 Err(e) => {
                     failed.insert(key, e.to_string());
@@ -217,13 +235,31 @@ impl ShapeCache {
 
     /// Drops unused shapes beyond the `spare` kept for quick undo.
     pub fn retain(&mut self, used: &BTreeSet<ShapeKey>, spare: usize) {
-        let mut kept = 0;
-        self.map.retain(|k, _| {
-            used.contains(k) || {
-                kept += 1;
-                kept <= spare
+        self.retain_within(used, spare, usize::MAX);
+    }
+
+    /// [`ShapeCache::retain`] with the spare shapes also held to `bytes`.
+    pub fn retain_within(&mut self, used: &BTreeSet<ShapeKey>, spare: usize, bytes: usize) {
+        self.clock += 1;
+        for &key in used {
+            self.used.insert(key, self.clock);
+        }
+        // Of the unused, the most recently used stay.
+        let mut unused: Vec<(u64, ShapeKey)> = self
+            .map
+            .keys()
+            .filter(|k| !used.contains(k))
+            .map(|&k| (self.used.get(&k).copied().unwrap_or(0), k))
+            .collect();
+        unused.sort_unstable_by(|a, b| b.cmp(a));
+        let mut kept = 0_usize;
+        for (at, (_, key)) in unused.into_iter().enumerate() {
+            kept = kept.saturating_add(self.map.get(&key).map_or(0, |m| m.size_bytes()));
+            if at >= spare || kept > bytes {
+                self.map.remove(&key);
+                self.used.remove(&key);
             }
-        });
+        }
         let map = &self.map;
         self.splits
             .retain(|_, parts| parts.iter().all(|(_, key)| map.contains_key(key)));

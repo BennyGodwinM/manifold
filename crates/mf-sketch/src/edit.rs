@@ -76,7 +76,7 @@ impl Sketch {
             }
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a circle",
+                expected: "sketch.kind.circle",
             }),
         }
     }
@@ -87,7 +87,7 @@ impl Sketch {
         self.check_geometry(&geometry)?;
         let was_point = matches!(self.entity(id)?.geometry, Geometry::Point { .. });
         if was_point != matches!(geometry, Geometry::Point { .. }) {
-            return Err(SketchError::Invalid("cannot turn a point into a curve"));
+            return Err(SketchError::Invalid("sketch.point_to_curve"));
         }
         let mut next = self.clone();
         if let Some(e) = next.entities.get_mut(&id) {
@@ -127,7 +127,7 @@ impl Sketch {
         let mut kind = self.constraint(id)?.kind.clone();
         *kind
             .value_mut()
-            .ok_or(SketchError::Invalid("constraint is not a dimension"))? = value;
+            .ok_or(SketchError::Invalid("sketch.not_dimension"))? = value;
         self.check_constraint(&kind)?;
         if let Some(c) = self.constraints.get_mut(&id) {
             c.kind = kind;
@@ -138,7 +138,7 @@ impl Sketch {
     /// Switches a dimension between driving and reference.
     pub fn set_driving(&mut self, id: ConstraintId, driving: bool) -> Result<(), SketchError> {
         if self.constraint(id)?.kind.value().is_none() && !driving {
-            return Err(SketchError::Invalid("only dimensions can be non-driving"));
+            return Err(SketchError::Invalid("sketch.only_dimensions"));
         }
         if let Some(c) = self.constraints.get_mut(&id) {
             c.driving = driving;

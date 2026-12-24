@@ -8,6 +8,7 @@
 
 use mf_geom::{ParamCurve, ParamSurface, surface_surface};
 use mf_math::{Aabb3, DVec2, DVec3, Interval};
+use mf_topo::bvh::Bvh;
 use mf_topo::{Body, EdgeId, FaceId};
 
 use super::Cx;
@@ -26,6 +27,11 @@ struct Trimmed {
     boxed: Aabb3,
     /// How close to the boundary a point is taken to be on it.
     margin: f64,
+    /// The edges that bound the face (seams do not), each with its box widened
+    /// by more than the margin.
+    bounding: Vec<(EdgeId, Aabb3)>,
+    /// Box of each ring.
+    ringed: Vec<(DVec2, DVec2)>,
 }
 
 fn trimmed(cx: &Cx, body: &Body, id: FaceId) -> Option<Trimmed> {
@@ -50,19 +56,43 @@ fn trimmed(cx: &Cx, body: &Body, id: FaceId) -> Option<Trimmed> {
         boxed = boxed.union(&e.curve.bounding_box(e.range).ok()?);
     }
     let size = boxed.diagonal().length();
+    let margin = (100.0 * cx.tol.linear).max(1e-4 * size);
+    let mut bounding = Vec::with_capacity(edges.len());
+    for &e in &edges {
+        if !matches!(body.faces_of_edge(e)[..], [a, b] if a == b) {
+            let wide = body.edge_bounds(e)?.inflate(margin + cx.tol.linear);
+            bounding.push((e, wide));
+        }
+    }
+    let ringed = loops
+        .iter()
+        .map(|r: &Vec<DVec2>| {
+            r.iter()
+                .fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), &p| {
+                    (lo.min(p), hi.max(p))
+                })
+        })
+        .collect();
     Some(Trimmed {
         id,
         bounds,
         loops,
         edges,
         boxed: boxed.inflate(cx.tol.linear),
-        margin: (100.0 * cx.tol.linear).max(1e-4 * size),
+        margin,
+        bounding,
+        ringed,
     })
 }
 
-fn inside_rings(rings: &[Vec<DVec2>], p: DVec2) -> bool {
+fn inside_rings(rings: &[Vec<DVec2>], boxes: &[(DVec2, DVec2)], p: DVec2) -> bool {
     let mut inside = false;
-    for ring in rings {
+    for (ring, (lo, hi)) in rings.iter().zip(boxes) {
+        // A ray from a point outside the box of a ring crosses it an even
+        // number of times.
+        if p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y {
+            continue;
+        }
         for (i, &a) in ring.iter().enumerate() {
             let b = ring[(i + 1) % ring.len()];
             if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) {
@@ -105,15 +135,14 @@ fn well_inside(cx: &Cx, body: &Body, f: &Trimmed, p: DVec3) -> bool {
     let within = shifts(face.surface.period_u()).iter().any(|&du| {
         shifts(face.surface.period_v()).iter().any(|&dv| {
             let uv = DVec2::new(r.u + du, r.v + dv);
-            inside_rings(&f.loops, uv)
+            inside_rings(&f.loops, &f.ringed, uv)
         })
     });
     // Seams bound the parameter outline but not the face.
     within
-        && f.edges.iter().all(|&e| {
-            let used = body.faces_of_edge(e);
-            matches!(used[..], [a, b] if a == b) || edge_distance(cx, body, e, p) > f.margin
-        })
+        && f.bounding
+            .iter()
+            .all(|(e, wide)| !wide.contains(p) || edge_distance(cx, body, *e, p) > f.margin)
 }
 
 fn pair(cx: &Cx, body: &Body, a: &Trimmed, b: &Trimmed) -> Result<bool, OpsError> {
@@ -163,9 +192,13 @@ pub(super) fn check(cx: &Cx, body: &Body) -> Result<(), OpsError> {
         .face_ids()
         .filter_map(|f| trimmed(cx, body, f))
         .collect();
+    let tree = Bvh::new(faces.iter().map(|f| f.boxed).collect());
+    let mut near = Vec::new();
     for (i, a) in faces.iter().enumerate() {
-        for b in &faces[i + 1..] {
-            if a.boxed.intersects(&b.boxed) && pair(cx, body, a, b)? {
+        near.clear();
+        tree.visit(|b| b.intersects(&a.boxed), &mut near);
+        for b in near.iter().filter(|&&j| j > i).map(|&j| &faces[j]) {
+            if pair(cx, body, a, b)? {
                 return Err(cx.invalid(format!(
                     "the result would intersect itself (faces {} and {}): the change is larger \
                      than the part allows",

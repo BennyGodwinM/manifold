@@ -3,13 +3,13 @@
 
 use std::f64::consts::TAU;
 
-use mf_geom::ParamCurve;
-use mf_math::DVec2;
+use mf_geom::{Curve2, ParamCurve};
+use mf_math::{Aabb2, DVec2};
 
 use super::Cx;
 use super::arrange::Half;
 use super::input::FaceIn;
-use super::region::{inside, param_step};
+use super::region::{holds, inside, loop_box, param_step};
 use crate::error::OpsError;
 
 /// Nodes of the arrangement: a vertex at one place of the parameter plane.
@@ -61,6 +61,10 @@ fn choose(
     clockwise: bool,
     unit: DVec2,
 ) -> Option<usize> {
+    // A way with no choice needs no measuring.
+    if let &[only] = out {
+        return Some(only);
+    }
     const SAME: f64 = 1e-7;
     let measure = |i: usize| {
         for step in [0.0, 0.02, 0.2, 0.6] {
@@ -111,6 +115,20 @@ pub(crate) fn area(cycle: &[Half]) -> f64 {
         }
     }
     sum
+}
+
+/// For a loop that is one whole circle, 1 if it runs counter-clockwise and -1
+/// if clockwise.
+fn circle_turn(cycle: &[Half]) -> Option<f64> {
+    match cycle {
+        [h] => match &h.pcurve {
+            Curve2::Circle(c) if h.range.length() >= TAU - 1e-6 && c.radius() > 1e-6 => {
+                Some(if c.clockwise() { -1.0 } else { 1.0 })
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The loops of a set of half-edges, outer loops with their holes.
@@ -191,7 +209,12 @@ pub(crate) fn trace(
     let mut holes = Vec::new();
     for c in cycles {
         let loop_: Vec<Half> = c.iter().map(|&i| halves[i].clone()).collect();
-        let a = area(&loop_) * sense;
+        // Of a whole circle that winds the wrong way only the sign is needed,
+        // and its winding gives that.
+        let turning = circle_turn(&loop_).map(|t| t * sense);
+        let a = turning
+            .filter(|t| *t < 0.0)
+            .unwrap_or_else(|| area(&loop_) * sense);
         if a > 0.0 {
             outers.push((c, a, loop_));
         } else if a < 0.0 {
@@ -201,15 +224,22 @@ pub(crate) fn trace(
         }
     }
     let mut out: Vec<Vec<Vec<Half>>> = outers.iter().map(|o| vec![o.2.clone()]).collect();
+    // A probe outside the box of a loop is not inside it: ask only the others.
+    let boxes: Vec<Option<Aabb2>> = outers
+        .iter()
+        .map(|o| loop_box(o.2.iter().map(|h| (&h.pcurve, h.range, h.shift)), eps))
+        .collect();
     for (ids, hole) in holes {
         let probe = hole[0].point(0.5);
         let owner = outers
             .iter()
             .enumerate()
-            .filter(|(_, (outer, _, l))| {
+            .filter(|(k, (outer, _, l))| {
                 // The other side of the hole's own curves cannot hold it.
-                !ids.iter()
-                    .any(|&i| twin[i].is_some_and(|j| outer.contains(&j)))
+                boxes[*k].is_none_or(|b| holds(&b, probe))
+                    && !ids
+                        .iter()
+                        .any(|&i| twin[i].is_some_and(|j| outer.contains(&j)))
                     && inside([l.iter().map(|h| (&h.pcurve, h.range, h.shift))], probe)
             })
             .min_by(|a, b| a.1.1.total_cmp(&b.1.1))

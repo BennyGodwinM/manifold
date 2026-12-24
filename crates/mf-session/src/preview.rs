@@ -5,11 +5,13 @@
 //! so cancelling leaves the document (and its undo and redo steps) exactly as
 //! it was, and accepting leaves exactly one undo step.
 
+use mf_diag::msg;
 use mf_doc::NodeId;
 use serde_json::{Map, Value as Json};
 
 use crate::document::Mode;
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::session::{Report, Session};
 
 impl Session {
@@ -43,7 +45,7 @@ impl Session {
             .get_mut(&id)
             .ok_or(SessionError::UnknownDocument(id))?;
         let Some(before) = &open.preview else {
-            return Err(failed("there is no preview"));
+            return Err(failed(msg!("session.no_preview")));
         };
         if open.document.revision() == before.revision() {
             return Ok(());
@@ -54,7 +56,7 @@ impl Session {
         open.journaled_revision = None;
         if open.mode == Mode::Design {
             open.follow_references(&self.features, false);
-            open.refresh_shapes(&self.features, spare);
+            open.refresh_all_shapes(&self.features, spare);
         }
         open.prune_selection();
         open.scene.invalidate();
@@ -101,7 +103,7 @@ impl Session {
                 .features
                 .schema(&kind)
                 .and_then(|s| s.param(name))
-                .ok_or_else(|| failed(format!("{kind} has no parameter '{name}'")))?;
+                .ok_or_else(|| failed(msg!("session.no_parameter", kind = &kind, name = name)))?;
             let value = spec
                 .parse_json(&crate::refs::complete(
                     doc,
@@ -109,7 +111,7 @@ impl Session {
                     spec,
                     json,
                 )?)
-                .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
+                .map_err(|e| failed(msg!("session.parameter", name = name, cause = e)))?;
             // An unchanged value keeps its formula; a new one is refused.
             let param = doc.get(node)?.params.get(name);
             if param.is_some_and(|p| p.expr.is_some() && p.value == value) {
@@ -120,7 +122,7 @@ impl Session {
             consumed.extend(crate::edit::consumed_by(doc, name, &value));
             values.push((name.clone(), value));
         }
-        self.apply("set parameter", None, true, |tx, _| {
+        self.apply("set parameter", Patch::Rebuild, true, |tx, _| {
             values
                 .into_iter()
                 .try_for_each(|(name, value)| tx.set_param(node, &name, value))?;

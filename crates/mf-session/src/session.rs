@@ -1,8 +1,10 @@
 //! The session: open documents and what a UI reads from them.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use mf_cmd::Args;
+use mf_diag::msg;
+use mf_diag::msg::NumberFormat;
 use mf_doc::{Document, NodeId};
 use mf_feat::{FeatureRegistry, ShapeCache, lod_fingerprint};
 use serde::Serialize;
@@ -23,8 +25,10 @@ pub struct NodeError {
     pub node: NodeId,
     /// Node name.
     pub name: String,
-    /// Why.
+    /// Why, in words.
     pub message: String,
+    /// The stable code of the message, for scripts.
+    pub code: String,
 }
 
 /// What a command did.
@@ -68,6 +72,10 @@ impl Session {
         session
             .features
             .set_max_pattern_instances(session.options.max_pattern_instances);
+        session
+            .features
+            .set_modelling_range(session.options.modelling_range);
+
         session
     }
 
@@ -129,6 +137,13 @@ impl Session {
         (command.run)(self, args)
     }
 
+    /// The units and decimals messages about the active document are written in.
+    pub fn number_format(&self) -> NumberFormat {
+        self.active().map_or_else(NumberFormat::default, |open| {
+            open.document().units().number_format()
+        })
+    }
+
     /// [`Session::execute`] with the arguments as a JSON object.
     ///
     /// # Errors
@@ -137,7 +152,7 @@ impl Session {
         let args: Args = match args {
             Json::Object(m) => m.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             Json::Null => Args::new(),
-            _ => return Err(failed("command arguments must be a JSON object")),
+            _ => return Err(failed(msg!("session.not_json_object"))),
         };
         self.execute(id, &args)
     }
@@ -147,6 +162,7 @@ impl Session {
         self.next_document += 1;
         let id = DocId(self.next_document);
         document.set_undo_depth(self.options.undo_depth);
+        document.set_cache_budget(self.options.result_cache_mb.saturating_mul(1 << 20));
         let mut cache = ShapeCache::new(self.options.lods.clone());
         cache.set_sketch_dash(self.options.sketch_dash);
         let open = OpenDocument {
@@ -169,6 +185,10 @@ impl Session {
             pending_recovery: false,
             preview: None,
             warnings: BTreeMap::new(),
+            followings: Default::default(),
+            spare_mesh_bytes: self.options.result_cache_mb.saturating_mul(1 << 20),
+            shown_errors: Default::default(),
+            expansion: None,
         };
         self.documents.insert(id, open);
         self.active = Some(id);
@@ -234,6 +254,7 @@ impl Session {
             folder.as_deref(),
             &mut open.scene.numbering(),
         );
+        open.expansion = Some((open.document.revision(), flat.steps));
         let selected = selection_test(&open.document, &open.selection);
         open.scene.replace(
             flat,
@@ -283,7 +304,7 @@ impl Session {
             0,
             Default::default(),
         )
-        .ok_or_else(|| failed("the document has no root"))
+        .ok_or_else(|| failed(msg!("session.no_root")))
     }
 
     /// A report for the active document listing nodes in error.
@@ -292,14 +313,24 @@ impl Session {
             return Report::default();
         };
         let mut errors = crate::knowledge::formula_errors(open);
-        errors.extend(open.document.nodes().filter_map(|n| {
+        // Only the nodes that can have something to say.
+        let ids: BTreeSet<NodeId> = open
+            .document
+            .errored_nodes()
+            .chain(open.shown_errors.iter().copied())
+            .chain(open.scene.errors.keys().copied())
+            .collect();
+        errors.extend(ids.iter().filter_map(|&id| {
+            let n = open.document.node(id)?;
             let message = open
                 .build_error(n.id)
-                .or_else(|| open.scene.errors.get(&n.id).map(String::as_str))?;
+                .map(str::to_owned)
+                .or_else(|| open.scene_error(n.id))?;
             Some(NodeError {
                 node: n.id,
                 name: n.name.clone(),
-                message: message.to_owned(),
+                code: open.error_code(n.id, &message),
+                message,
             })
         }));
         let warnings = open
@@ -309,7 +340,8 @@ impl Session {
                 Some(NodeError {
                     node,
                     name: open.document.node(node)?.name.clone(),
-                    message: message.clone(),
+                    code: message.code().to_owned(),
+                    message: open.words(message),
                 })
             })
             .collect();

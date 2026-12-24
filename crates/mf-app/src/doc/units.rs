@@ -4,6 +4,10 @@
 use mf_doc::{AngleUnit, LengthUnit, Units};
 use mf_feat::UnitKind;
 
+/// Outside this range a fixed number of decimals cannot be read, so the value
+/// is written with an exponent: a matter of the digits of an f64.
+const PLAIN: std::ops::Range<f64> = 1e-3..1e9;
+
 /// The number shown for a stored value, without a unit: at most the
 /// document's decimals, trailing zeros dropped.
 pub fn show(units: Units, kind: UnitKind, value: f64) -> String {
@@ -78,7 +82,7 @@ pub fn power(units: Units, mm: f64, power: u8) -> String {
         _ => "⁵",
     };
     // Large and tiny magnitudes stay readable.
-    let text = if value != 0.0 && !(1e-3..1e9).contains(&value.abs()) {
+    let text = if value != 0.0 && !PLAIN.contains(&value.abs()) {
         format!("{value:.6e}")
     } else {
         format!("{value:.*}", usize::from(units.length_decimals))

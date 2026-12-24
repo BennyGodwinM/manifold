@@ -72,18 +72,6 @@ fn param_label(name: &str) -> &'static str {
     }
 }
 
-/// Messages of the built-in features that depend on a number.
-const ERRORS: [(&str, &str); 2] = [
-    (
-        "feat.error.no_profile_one",
-        "the sketch has no closed profile (1 problem found)",
-    ),
-    (
-        "feat.error.no_profile_many",
-        "the sketch has no closed profile ({count} problems found)",
-    ),
-];
-
 /// The container of user parameters: a node without a result.
 fn register_parameters(registry: &mut FeatureRegistry) {
     let kind = mf_doc::PARAMETERS_KIND;
@@ -104,8 +92,7 @@ fn register_parameters(registry: &mut FeatureRegistry) {
 
 pub(crate) fn register_builtins(registry: &mut FeatureRegistry, context: &Arc<Context>) {
     register_parameters(registry);
-    mf_diag::i18n::register(&ERRORS);
-    mf_diag::i18n::register(&crate::refs::STRINGS);
+
     let mut all = builtins();
     all.push(crate::sketch::kind());
     all.extend(crate::sweeps::kinds());

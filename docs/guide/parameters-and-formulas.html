@@ -81,7 +81,7 @@
 </figure>
 
 <h2>Formulas in fields</h2>
-<p>In a panel field, type <code>=</code> and the formula, or press the <strong>f(x)</strong> button beside the field. The right-click menu has <em>Edit formula</em> and <em>Clear formula</em>. The formula shows while the field has the keyboard; otherwise the field shows the computed value. A formula that cannot be computed is refused in the panel.</p>
+<p>In a panel field, type <code>=</code> and the formula, or press the <strong>f(x)</strong> button beside the field. The right-click menu (from the keyboard, the Menu key or <kbd>Shift</kbd>+<kbd>F10</kbd>) has <em>Edit formula</em> and <em>Clear formula</em>. Typing a value over a formula removes the formula. The formula shows while the field has the keyboard; otherwise the field shows the computed value. A formula that cannot be computed is refused in the panel.</p>
 <figure>
 <img src="../assets/guide/param-formula-field.png" width="1600" height="900" alt="The Pad panel with the Length field holding the formula Width divided by 4 and the f(x) button lit." />
 <figcaption>A formula on a pad length.</figcaption>
@@ -89,7 +89,7 @@
 <p>Sketch dimensions take formulas too: double-click the dimension and type the formula.</p>
 
 <h2>Parameters and Relations in the tree</h2>
-<p>The <em>Parameters</em> node lists each parameter with its value or formula (point at a formula to see the value). The <em>Relations</em> node lists every formula with what it drives, such as <code>Pad.1\length = Width / 4</code>. Both can be hidden in Preferences. Double-click a row, or press <kbd>Enter</kbd> on it, to edit it. Its context menu has <em>Edit</em> and <em>Delete</em> (for a relation: <em>Clear formula</em>). A parameter that a formula uses cannot be deleted.</p>
+<p>The <em>Parameters</em> node lists each parameter with its value or formula (point at a formula to see the value). The <em>Relations</em> node lists every formula with what it drives, such as <code>Pad.1\length = Width / 4</code>. Both can be hidden in Preferences. Double-click a row, or press <kbd>Enter</kbd> on it, to edit it. Its context menu has <em>Edit</em> and <em>Delete</em> (for a relation: <em>Clear formula</em>). A parameter that a formula uses cannot be deleted. With a definition panel open, the arrow keys on a tree row move between rows without selecting anything.</p>
 <figure>
 <img src="../assets/guide/param-tree.png" width="1600" height="900" alt="A tree with a Parameters node holding Width = 60 mm and Depth = Width / 2 + 10mm, and a Relations node with two formulas." />
 <figcaption>The two nodes.</figcaption>

@@ -105,7 +105,7 @@
 <img src="../assets/guide/select-keyboard.png" width="1600" height="900" alt="A side face highlighted by the keyboard; the prompt reads Pad.1 / side face 4: Enter selects, Shift+Enter adds, arrows step, Esc ends." />
 <figcaption>Stepping through the elements.</figcaption>
 </figure>
-<p>Picking lasts until <kbd>Esc</kbd>, <kbd>Tab</kbd>, <kbd>F6</kbd> or a move of the pointer over the view. Until then the arrow keys neither turn the view nor walk the tree.</p>
+<p>Picking lasts until <kbd>Esc</kbd>, <kbd>Tab</kbd>, <kbd>F6</kbd>, a click, typing in a field or a move of the pointer over the view. Until then the arrow keys neither turn the view nor walk the tree.</p>
 
 <h2>How references survive edits</h2>
 <p>A feature remembers each picked element by a <a href="persistent-names.html">persistent name</a> (made from the features and sketch elements that created it) and by a point near where it was. Changing dimensions keeps the names, so fillets and holes follow.</p>
@@ -113,7 +113,7 @@
 <li><strong>Found by name:</strong> nothing to see.</li>
 <li><strong>Re-attached:</strong> the named element is gone, but related ones remain and one is clearly nearest to the remembered point (by default twice as near as the next; setting <em>Re-attach a lost reference when this much nearer</em>). The feature builds and carries a warning that the reference was re-attached. Open it and check that it took the element you meant.</li>
 <li><strong>Lost:</strong> there is no candidate. The feature fails with a message such as "Edge Fillet.1: the edge between Pad.1 / side face 4 and Pad.1 / side face 5 no longer exists".</li>
-<li><strong>Ambiguous:</strong> several candidates are about as near. The feature fails instead of guessing.</li>
+<li><strong>Ambiguous:</strong> several candidates are about as near. The feature fails instead of guessing, with a message that begins <em>ambiguous reference</em>, says how many candidates match and names them. Open the feature and pick the element you meant.</li>
 </ul>
 <p>To repair a failed reference, open the feature, remove the old entry and pick the element again. In the picture, a corner of the profile was redrawn as two new lines, so the edge the fillet used no longer exists.</p>
 <figure>

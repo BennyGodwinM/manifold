@@ -6,6 +6,7 @@ mod table;
 use std::path::Path;
 
 use mf_cmd::{Args, CommandError, CommandMeta, CommandRegistry};
+use mf_diag::{msg, msg::Msg};
 
 use crate::args::Reader;
 use crate::dependents::Dependents;
@@ -68,7 +69,7 @@ fn recover(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
         (Some(path), None) => s.recover(Path::new(path)),
         (None, Some(journal)) => s.recover_unsaved(Path::new(journal)),
         (Some(path), Some(journal)) => s.recover_journal(Path::new(path), Path::new(journal)),
-        _ => Err(a.bad("path", "give a path, a journal, or both")),
+        _ => Err(a.bad("path", msg!("session.arg.recover"))),
     }
 }
 
@@ -119,7 +120,7 @@ fn set_params(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
 fn dependents(a: &Reader<'_>) -> Result<Dependents, SessionError> {
     let text = a.text("dependents")?;
     text.map_or(Ok(Dependents::Refuse), |t| {
-        t.parse().map_err(|e: String| a.bad("dependents", &e))
+        t.parse().map_err(|e: Msg| a.bad("dependents", e))
     })
 }
 
@@ -170,7 +171,7 @@ fn sketch_support_at(s: &mut Session, a: &Args) -> Result<Report, SessionError> 
         a.value(name).and_then(|v| {
             serde_json::from_value::<[f64; 3]>(v.clone())
                 .map(mf_math::DVec3::from_array)
-                .map_err(|_| a.bad(name, "three numbers"))
+                .map_err(|_| a.bad(name, msg!("session.arg.triple")))
         })
     };
     let (origin, direction) = (vector("origin")?, vector("direction")?);
@@ -244,8 +245,9 @@ fn stress(s: &mut Session, a: &Args) -> Result<Report, SessionError> {
     )?;
     let count = |name, default: u64| -> Result<usize, SessionError> {
         let n = a.count(name)?.unwrap_or(default);
-        usize::try_from(n).map_err(|_| a.bad(name, "is too large"))
+        usize::try_from(n).map_err(|_| a.bad(name, msg!("session.arg.large")))
     };
-    let detail = u32::try_from(count("detail", 1)?).map_err(|_| a.bad("detail", "is too large"))?;
+    let detail = u32::try_from(count("detail", 1)?)
+        .map_err(|_| a.bad("detail", msg!("session.arg.large")))?;
     s.stress_product_detailed(count("shapes", 100)?, count("instances", 10_000)?, detail)
 }

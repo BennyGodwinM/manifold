@@ -16,6 +16,8 @@
 //! (within [`AXIS_PARALLEL`]) along the normal. None of this depends on the
 //! outline of the face, so it does not move when the face changes size.
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Document, NodeId, NodeState, SubRef, Value};
 use mf_geom::Surface;
 use mf_math::{DVec3, Frame, Tol};
@@ -25,9 +27,9 @@ use mf_topo::{Body, FaceId, NameIndex, Resolution, SubShapeId, SubShapeName};
 mod origin;
 mod words;
 
-pub(crate) use words::STRINGS;
 pub use words::{face_role, named, words};
 
+use crate::kernel;
 pub use crate::reference_json::parse_reference;
 use crate::registry::FeatureOutput;
 pub(crate) use origin::missing_maker;
@@ -38,6 +40,10 @@ pub use origin::{maker, makers};
 pub const DEFAULT_REFERENCE_MARGIN: f64 = 2.0;
 /// Below this length the projected X axis gives no direction.
 pub const AXIS_PARALLEL: f64 = 1e-6;
+/// A hint is renewed only when the sub-shape moved by more than this many
+/// linear tolerances: display meshes are single precision, and smaller shifts
+/// of curved sub-shapes are noise.
+const HINT_SHIFT_TOLERANCES: f64 = 100.0;
 
 /// A sub-shape found again.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -54,16 +60,16 @@ pub struct Found {
 ///
 /// # Errors
 /// The name cannot be written.
-pub fn name_text(name: &SubShapeName) -> Result<String, String> {
-    serde_json::to_string(name).map_err(|e| e.to_string())
+pub fn name_text(name: &SubShapeName) -> Result<String, Msg> {
+    serde_json::to_string(name).map_err(Msg::verbatim)
 }
 
 /// The name stored in a reference.
 ///
 /// # Errors
 /// The text is not a name.
-pub fn parse_name(text: &str) -> Result<SubShapeName, String> {
-    serde_json::from_str(text).map_err(|e| format!("bad sub-shape name: {e}"))
+pub fn parse_name(text: &str) -> Result<SubShapeName, Msg> {
+    serde_json::from_str(text).map_err(|e| msg!("feat.reference.name", reason = e.to_string()))
 }
 
 /// A name in words, its features by number (see [`words`]).
@@ -72,11 +78,8 @@ pub fn describe(name: &SubShapeName) -> String {
 }
 
 /// A reference that cannot be followed: said in words, its stored form logged.
-fn broken(key: &str, name: &SubShapeName, stored: &str, args: &[(&str, &str)]) -> String {
-    let what = describe(name);
-    let mut all = vec![("what", what.as_str())];
-    all.extend_from_slice(args);
-    let message = words::text(key, &all);
+fn broken(key: &'static str, name: &SubShapeName, stored: &str) -> Msg {
+    let message = msg!(key, what = words::in_words(name, &|_| None));
     log::warn!("{message}: {stored}");
     message
 }
@@ -192,16 +195,16 @@ impl<'a> Resolver<'a> {
     ///
     /// # Errors
     /// The name is lost, or its candidates cannot be told apart.
-    pub fn find(&mut self, r: &SubRef) -> Result<Found, String> {
+    pub fn find(&mut self, r: &SubRef) -> Result<Found, Msg> {
         let name = parse_name(&r.name)?;
-        let lost = || broken("ref.lost", &name, &r.name, &[]);
+        let lost = || broken("ref.lost", &name, &r.name);
         let candidates = match self.names.resolve(&name) {
             Resolution::Exact(id) => vec![(id, false)],
             Resolution::Moved(ids) => ids.into_iter().map(|id| (id, true)).collect(),
             Resolution::Lost => return Err(lost()),
         };
         if self.mesh.is_none() {
-            let mesh = tessellate(self.body, &TessOptions::default()).map_err(|e| e.to_string())?;
+            let mesh = tessellate(self.body, &TessOptions::default()).map_err(Msg::verbatim)?;
             self.mesh = Some(mesh);
         }
         let Some(mesh) = &self.mesh else {
@@ -221,7 +224,8 @@ impl<'a> Resolver<'a> {
             }
             _ => {
                 let ids: Vec<SubShapeId> = found.iter().map(|(_, f)| f.id).collect();
-                let message = words::ambiguous(&describe(&name), &names_of(&self.names, &ids));
+                let what = words::in_words(&name, &|_| None);
+                let message = words::ambiguous(what, &names_of(&self.names, &ids));
                 log::warn!("{message}: {}", r.name);
                 Err(message)
             }
@@ -250,21 +254,21 @@ fn names_of(index: &NameIndex, ids: &[SubShapeId]) -> Vec<SubShapeName> {
 ///
 /// # Errors
 /// The name is lost, or its candidates cannot be told apart.
-pub fn resolve(body: &Body, r: &SubRef, margin: f64, tol: &Tol) -> Result<Found, String> {
+pub fn resolve(body: &Body, r: &SubRef, margin: f64, tol: &Tol) -> Result<Found, Msg> {
     Resolver::new(body, margin, tol).find(r)
 }
 /// The sketch frame of a planar face; see the module documentation.
 ///
 /// # Errors
 /// The face is not planar.
-pub fn face_frame(body: &Body, face: FaceId, tol: &Tol) -> Result<Frame, String> {
-    let (n, p) = plane_of(body, face).ok_or("the support face is not planar")?;
+pub fn face_frame(body: &Body, face: FaceId, tol: &Tol) -> Result<Frame, Msg> {
+    let (n, p) = plane_of(body, face).ok_or_else(|| msg!("feat.support.not_planar_face"))?;
     let origin = n * n.dot(p);
     let mut x = DVec3::X - n * n.x;
     if x.length() < AXIS_PARALLEL {
         x = DVec3::Y - n * n.y;
     }
-    Frame::from_origin_zx(origin, n, x.normalize(), tol).map_err(|e| e.to_string())
+    Frame::from_origin_zx(origin, n, x.normalize(), tol).map_err(|e| kernel::frame(&e))
 }
 
 /// What a rebuild found about one reference of the document.
@@ -277,7 +281,7 @@ pub struct Followed {
     /// Its place in a list of references; 0 for a single one.
     pub item: usize,
     /// Set when it was re-attached.
-    pub warning: Option<String>,
+    pub warning: Option<Msg>,
     /// The new hint, when the old one no longer lies there.
     pub hint: Option<[f64; 3]>,
 }
@@ -295,13 +299,20 @@ fn solid(doc: &Document, id: NodeId) -> Option<&std::sync::Arc<Body>> {
 /// [`Document::reference_source`] says, a list of edges on the solid before
 /// the feature that holds it.
 pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
+    doc.sub_shape_nodes()
+        .flat_map(|id| follow_node(doc, id, margin))
+        .collect()
+}
+
+/// [`follow_references`] for one node; empty unless it was rebuilt.
+pub fn follow_node(doc: &Document, id: NodeId, margin: f64) -> Vec<Followed> {
     let t = doc.tolerance();
     let tol = Tol {
         linear: t.linear,
         angular: t.angular,
     };
     let mut out = Vec::new();
-    for node in doc.nodes().filter(|n| n.state == NodeState::UpToDate) {
+    if let Some(node) = doc.node(id).filter(|n| n.state == NodeState::UpToDate) {
         for (param, p) in node.params.iter() {
             let (references, body) = match &p.value {
                 Value::SubShape(r) => {
@@ -324,15 +335,18 @@ pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
                 };
                 let warning = found.moved.then(|| {
                     let called = |id| doc.node(id).map(|n| n.name.clone());
-                    let what = parse_name(&r.name).map_or_else(|e| e, |n| words(&n, &called));
-                    let message = words::text("ref.reattached", &[("what", &what)]);
+                    let what =
+                        parse_name(&r.name).map_or_else(|e| e, |n| words::in_words(&n, &called));
+                    let message = msg!("ref.reattached", what = what);
                     log::info!("{message}: {}", r.name);
-                    format!("{}: {message}", node.name)
+                    let name = Arg::node(node.id.0, &node.name);
+                    msg!("feat.at_node", node = name, cause = message)
                 });
                 // Single precision meshes: smaller shifts of curved sub-shapes
                 // are noise.
                 let shift = found.point.distance(DVec3::from_array(r.hint));
-                let hint = (shift > 100.0 * tol.linear).then(|| found.point.to_array());
+                let hint =
+                    (shift > HINT_SHIFT_TOLERANCES * tol.linear).then(|| found.point.to_array());
                 if warning.is_some() || hint.is_some() {
                     out.push(Followed {
                         node: node.id,
@@ -352,18 +366,22 @@ pub fn follow_references(doc: &Document, margin: f64) -> Vec<Followed> {
 ///
 /// # Errors
 /// The body has no sub-shape of this name.
-pub fn pick_point(body: &Body, name: &SubShapeName, tol: &Tol) -> Result<[f64; 3], String> {
-    let missing = || format!("{} does not exist", describe(name));
+pub fn pick_point(body: &Body, name: &SubShapeName, tol: &Tol) -> Result<[f64; 3], Msg> {
+    let missing = || {
+        let what = words::in_words(name, &|_| None);
+        msg!("ref.does_not_exist", what = what)
+    };
     let index = NameIndex::new(body, tol);
     let id = match index.resolve(name) {
         Resolution::Exact(id) => id,
         // Without a point nothing singles one piece out.
         Resolution::Moved(ids) if ids.len() > 1 => {
-            return Err(words::ambiguous(&describe(name), &names_of(&index, &ids)));
+            let what = words::in_words(name, &|_| None);
+            return Err(words::ambiguous(what, &names_of(&index, &ids)));
         }
         _ => return Err(missing()),
     };
-    let mesh = tessellate(body, &TessOptions::default()).map_err(|e| e.to_string())?;
+    let mesh = tessellate(body, &TessOptions::default()).map_err(Msg::verbatim)?;
     let at = |v: [f32; 3]| DVec3::new(v[0].into(), v[1].into(), v[2].into());
     let mean = |points: &mut dyn Iterator<Item = DVec3>| {
         let (sum, n) = points.fold((DVec3::ZERO, 0.0), |(s, n), p| (s + p, n + 1.0));

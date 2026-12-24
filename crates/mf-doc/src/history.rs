@@ -156,7 +156,7 @@ impl Transaction<'_> {
         // Consumed even if rejected: ids are never handed out twice.
         self.doc.next_id =
             id.0.checked_add(1)
-                .ok_or_else(|| DocError::InvalidValue("node ids are exhausted".into()))?;
+                .ok_or_else(|| DocError::InvalidValue(mf_diag::msg!("doc.value.ids_exhausted")))?;
         self.run(Change::Insert {
             node: Box::new(node),
             index: spec.index.unwrap_or(len).min(len),

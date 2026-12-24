@@ -4,6 +4,7 @@
 use mf_doc::{Node, NodeId, NodeSpec};
 
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::session::Session;
 
 impl Session {
@@ -16,7 +17,7 @@ impl Session {
     pub fn commit_preview_as_one_step(&mut self, label: &str) -> Result<(), SessionError> {
         let open = self.open_ref()?;
         let Some(before) = &open.preview else {
-            return Err(failed("there is no preview"));
+            return Err(failed(mf_diag::msg!("session.no_preview")));
         };
         let mut added: Vec<Node> = Vec::new();
         let mut changed: Vec<Node> = Vec::new();
@@ -49,7 +50,7 @@ impl Session {
             })
             .collect();
         self.reset_preview()?;
-        self.apply(label, None, true, |tx, _| {
+        self.apply(label, Patch::Rebuild, true, |tx, _| {
             for (node, place) in added.iter().zip(places) {
                 let Some(parent) = node.parent else { continue };
                 let mut spec = NodeSpec::new(node.kind.clone(), node.name.clone());

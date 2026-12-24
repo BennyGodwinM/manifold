@@ -98,6 +98,10 @@ arrows: they choose a tree row, Enter puts it into the field, Escape drops the
 choice. Errors are shown in the panel, with the field they name outlined;
 messages in the corner keep to the side of the panel.
 
+With a panel open, the arrows on a focused tree row move the focus from row to
+row and select nothing (a selection would be taken by the panel); a focused
+reference field's arrows choose a row for the field.
+
 The shortcuts can be changed in Preferences. A highlighted face that is turned
 away is drawn through the solid. A new parameter is `knowledge.new` in the
 action bar, command search, or the menu of the Parameters row. A failed feature
@@ -180,11 +184,26 @@ have a slash through the icon; suppressed features are struck through.
 
 ## How it is checked
 
-`src/app/tests/access.rs` walks the AccessKit tree of the main window, the
-Preferences pages, a feature panel, the file browser, the unsaved-changes
-dialog, help, the log and properties, and fails on an interactive node without a
-role or name. It also drives a whole part by keyboard alone, and checks focus
-trap, focus return, Tab order, F6, arrow groups and the viewport.
+`src/app/tests/access.rs` walks the AccessKit tree and fails on an interactive
+node without a role or name, or one that neither Tab nor the arrows of its group
+reach (`access/reach.rs`). Walked:
+
+- the main window, every action bar page, the Preferences pages, the file
+  browser, the unsaved-changes and delete questions, help, the log, properties,
+  messages;
+- the panel of every feature kind in the feature registry, with its references
+  picked, with a formula, with the field menu, and with each choice and check
+  box (those variants for names only), so a new kind is walked without being
+  listed;
+- the Parameters and Relations rows, their menu and the parameter window, and
+  the selection filter;
+- the Sketcher's pages, every tool and operation in the command registry (names
+  only), typed coordinates, the constraint window, Sketch Analysis, the
+  dimension field and the over-constraint question (`access/stage2.rs`).
+
+Disabled buttons, scroll bars and the tree's expand arrows are not required to
+be reachable (see below). It also drives a whole part by keyboard alone, and
+checks focus trap, focus return, Tab order, F6, arrow groups and the viewport.
 
 ## Known limits
 

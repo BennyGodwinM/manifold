@@ -63,7 +63,7 @@ impl Reader<'_> {
         let (head, tail) = self
             .bytes
             .split_first_chunk::<4>()
-            .ok_or(TessError::Decode("truncated"))?;
+            .ok_or(TessError::Decode("tess.data.truncated"))?;
         self.bytes = tail;
         Ok(*head)
     }
@@ -79,7 +79,7 @@ impl Reader<'_> {
             for x in &mut p {
                 *x = f32::from_le_bytes(self.word()?);
                 if !x.is_finite() {
-                    return Err(TessError::Decode("non-finite number"));
+                    return Err(TessError::Decode("tess.data.non_finite_number"));
                 }
             }
             out.push(p);
@@ -99,16 +99,16 @@ impl Reader<'_> {
         for _ in 0..n {
             let (id, start, end) = (self.u32()?, self.u32()?, self.u32()?);
             if out.last().is_some_and(|(last, _)| *last >= id) {
-                return Err(TessError::Decode("ids out of order"));
+                return Err(TessError::Decode("tess.data.ids_out_of_order"));
             }
             if start != at || end < start || end > total || !(end - start).is_multiple_of(step) {
-                return Err(TessError::Decode("bad range"));
+                return Err(TessError::Decode("tess.data.bad_range"));
             }
             at = end;
             out.push((id, start..end));
         }
         if at != total {
-            return Err(TessError::Decode("ranges do not cover the data"));
+            return Err(TessError::Decode("tess.data.ranges_do_not_cover_the_data"));
         }
         Ok(out)
     }
@@ -153,10 +153,10 @@ impl Mesh {
     /// bounded by the length of `bytes`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Mesh, TessError> {
         if bytes.len() < HEADER || !bytes.starts_with(MAGIC) {
-            return Err(TessError::Decode("not mesh data"));
+            return Err(TessError::Decode("tess.data.not_mesh_data"));
         }
         if bytes[3] != FORMAT_VERSION {
-            return Err(TessError::Decode("unsupported version"));
+            return Err(TessError::Decode("tess.data.unsupported_version"));
         }
         let mut r = Reader { bytes: &bytes[4..] };
         let mut counts = [0u32; 5];
@@ -172,10 +172,12 @@ impl Mesh {
             + 12 * u128::from(nl)
             + 12 * u128::from(ne);
         if need != r.bytes.len() as u128 {
-            return Err(TessError::Decode("length does not match the counts"));
+            return Err(TessError::Decode(
+                "tess.data.length_does_not_match_the_counts",
+            ));
         }
         if !ni.is_multiple_of(3) || !nl.is_multiple_of(2) {
-            return Err(TessError::Decode("incomplete triangle or line"));
+            return Err(TessError::Decode("tess.data.incomplete_triangle_or_line"));
         }
         let positions = r.points(nv as usize)?;
         let normals = r.points(nv as usize)?;
@@ -183,7 +185,7 @@ impl Mesh {
         for _ in 0..ni {
             let i = r.u32()?;
             if i >= nv {
-                return Err(TessError::Decode("index out of range"));
+                return Err(TessError::Decode("tess.data.index_out_of_range"));
             }
             indices.push(i);
         }

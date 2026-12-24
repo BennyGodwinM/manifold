@@ -18,6 +18,8 @@
 
 use std::sync::Arc;
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Inputs, SubRef, Value};
 use mf_math::{Frame, Tol};
 use mf_ops::{
@@ -25,6 +27,7 @@ use mf_ops::{
 };
 use mf_topo::{Body, FaceId, SubShapeId};
 
+use crate::kernel;
 use crate::kinds::{Kind, Params, solid_of};
 use crate::refs::{self, Resolver};
 use crate::registry::FeatureOutput;
@@ -40,61 +43,66 @@ pub const THICKNESS: &str = "part.thickness";
 /// Tilts faces about a neutral plane.
 pub const DRAFT: &str = "part.draft";
 
-/// Largest draft angle either way, in degrees.
+/// Largest draft angle either way, in degrees: as for a pad, short of the right
+/// angle at which a face would fold into the neutral plane.
 const MAX_DRAFT_DEGREES: f64 = 89.0;
 
 /// The faces of the references of a list, on the solid before the feature.
 fn resolve_all(
     resolver: &mut Resolver<'_>,
     list: &[SubRef],
-    what: &str,
-) -> Result<Vec<FaceId>, String> {
+    place: &'static str,
+) -> Result<Vec<FaceId>, Msg> {
     let count = list.len();
     list.iter()
         .enumerate()
-        .map(|(i, r)| {
-            let at = |e: String| format!("{what} {} of {count}: {e}", i + 1);
-            match resolver.find(r)?.id {
-                SubShapeId::Face(face) => Ok(face),
-                _ => Err(at("not a face".into())),
-            }
+        .map(|(i, r)| match resolver.find(r)?.id {
+            SubShapeId::Face(face) => Ok(face),
+            _ => Err(msg!(
+                place,
+                index = i + 1,
+                count = count,
+                cause = msg!("feat.dress.not_face")
+            )),
         })
         .collect()
 }
 
 /// The faces of a face list parameter; none if it is left unset.
-fn listed(p: &Params<'_>, name: &str, resolver: &mut Resolver<'_>) -> Result<Vec<FaceId>, String> {
+fn listed(p: &Params<'_>, name: &str, resolver: &mut Resolver<'_>) -> Result<Vec<FaceId>, Msg> {
     match p.value(name)? {
-        Value::SubShapes(list) => resolve_all(resolver, list.items(), "face"),
+        Value::SubShapes(list) => resolve_all(resolver, list.items(), "feat.at_face"),
         _ => Ok(Vec::new()),
     }
 }
 
 /// The faces of `other_thickness` with their values.
-fn others(p: &Params<'_>, resolver: &mut Resolver<'_>) -> Result<Vec<(FaceId, f64)>, String> {
+fn others(p: &Params<'_>, resolver: &mut Resolver<'_>) -> Result<Vec<(FaceId, f64)>, Msg> {
     let Value::ValuedSubShapes { list, values } = p.value("other_thickness")? else {
         return Ok(Vec::new());
     };
-    let ids = resolve_all(resolver, list.items(), "other thickness face")?;
+    let ids = resolve_all(resolver, list.items(), "feat.at_other_face")?;
     let mut seen = std::collections::BTreeSet::new();
     if let Some(id) = ids.iter().find(|&&id| !seen.insert(id)) {
-        return Err(format!("face {id} has two other thicknesses"));
+        return Err(msg!("feat.thickness.two", id = id.to_string()));
     }
     Ok(ids.into_iter().zip(values.iter().copied()).collect())
 }
 
-fn result(body: Result<Body, mf_ops::OpsError>) -> Result<FeatureOutput, String> {
+/// The changed solid, or `failed` with the kernel's reason as its cause.
+fn result(body: Result<Body, mf_ops::OpsError>, failed: Msg) -> Result<FeatureOutput, Msg> {
     body.map(|b| FeatureOutput::Solid(Arc::new(b)))
-        .map_err(|e| e.to_string())
+        .map_err(|e| failed.arg("cause", kernel::ops(&e)))
 }
 
-fn shell(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
-    let previous = solid_of(inputs, inputs.previous())?.ok_or("there is no solid to shell")?;
+fn shell(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
+    let previous =
+        solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.shell.nothing"))?;
     let mut resolver = Resolver::new(&previous, p.margin, tol);
     let open = listed(p, "faces_to_remove", &mut resolver)?;
     let mut overrides = others(p, &mut resolver)?;
     if overrides.iter().any(|&(_, t)| t <= tol.linear) {
-        return Err("an other thickness of a shell must be positive".into());
+        return Err(msg!("feat.shell.other_positive"));
     }
     let inside = p.number("thickness")?;
     let outside = p.number("outside_thickness")?;
@@ -105,7 +113,7 @@ fn shell(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, St
     };
     let mut body = None;
     let thickness = match (has_inside, has_outside) {
-        (false, false) => return Err("the shell needs a thickness".into()),
+        (false, false) => return Err(msg!("feat.shell.needs_thickness")),
         (true, false) => inside,
         (false, true) => {
             options.direction = ShellDirection::Outward;
@@ -119,7 +127,7 @@ fn shell(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, St
                 .collect();
             if !grow.is_empty() {
                 let grown = offset_faces(&previous, &grow, tol, &options);
-                body = Some(grown.map_err(|e| format!("outside thickness: {e}"))?);
+                body = Some(grown.map_err(|e| msg!("feat.at_outside", cause = kernel::ops(&e)))?);
             }
             for o in &mut overrides {
                 o.1 += outside;
@@ -130,11 +138,13 @@ fn shell(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, St
     options.overrides = overrides;
     // Growing keeps the faces and their ids.
     let body = body.as_ref().unwrap_or(&previous);
-    result(hollow(body, &open, thickness, tol, &options))
+    let failed = msg!("feat.shell.failed", thickness = Arg::Length(thickness));
+    result(hollow(body, &open, thickness, tol, &options), failed)
 }
 
-fn thickness(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
-    let previous = solid_of(inputs, inputs.previous())?.ok_or("there is no solid to thicken")?;
+fn thickness(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
+    let previous =
+        solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.thickness.nothing"))?;
     let mut resolver = Resolver::new(&previous, p.margin, tol);
     let chosen = listed(p, "faces", &mut resolver)?;
     let common = p.number("thickness")?;
@@ -149,19 +159,40 @@ fn thickness(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput
         feature: p.node.id.0,
         ..OffsetOptions::default()
     };
-    result(offset_faces(&previous, &moves, tol, &options))
+    let failed = msg!("feat.thickness.failed");
+    result(offset_faces(&previous, &moves, tol, &options), failed)
 }
 
 /// The plane of a plane node or a planar face, its normal the face's outward
 /// one.
+/// The messages about one plane of a draft.
+#[derive(Clone, Copy)]
+struct PlaneKeys {
+    wrong: &'static str,
+    no_solid: &'static str,
+    at: &'static str,
+}
+
+const NEUTRAL: PlaneKeys = PlaneKeys {
+    wrong: "feat.draft.neutral",
+    no_solid: "feat.draft.neutral_no_solid",
+    at: "feat.at_neutral",
+};
+
+const PULL: PlaneKeys = PlaneKeys {
+    wrong: "feat.draft.pull",
+    no_solid: "feat.draft.pull_no_solid",
+    at: "feat.at_pull",
+};
+
 fn plane_of(
     p: &Params<'_>,
     value: &Value,
     inputs: &Inputs,
     tol: &Tol,
-    what: &str,
-) -> Result<Frame, String> {
-    let wrong = || format!("the {what} must be a plane or a planar face");
+    keys: PlaneKeys,
+) -> Result<Frame, Msg> {
+    let wrong = || Msg::new(keys.wrong);
     match value {
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(frame)) => Ok(*frame),
@@ -169,10 +200,10 @@ fn plane_of(
         },
         Value::SubShape(r) => {
             let Some(FeatureOutput::Solid(body)) = inputs.get_as::<FeatureOutput>(r.node) else {
-                return Err(format!("the {what}: feature {} has no solid", r.node));
+                return Err(msg!(keys.no_solid, id = r.node.to_string()));
             };
             let found =
-                refs::resolve(body, r, p.margin, tol).map_err(|e| format!("{what}: {e}"))?;
+                refs::resolve(body, r, p.margin, tol).map_err(|e| msg!(keys.at, cause = e))?;
             let SubShapeId::Face(face) = found.id else {
                 return Err(wrong());
             };
@@ -182,30 +213,29 @@ fn plane_of(
     }
 }
 
-fn draft(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
-    let previous = solid_of(inputs, inputs.previous())?.ok_or("there is no solid to draft")?;
+fn draft(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
+    let previous =
+        solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.draft.nothing"))?;
     let mut resolver = Resolver::new(&previous, p.margin, tol);
     let chosen = listed(p, "faces", &mut resolver)?;
-    let neutral = plane_of(p, p.value("neutral")?, inputs, tol, "neutral element")?;
+    let neutral = plane_of(p, p.value("neutral")?, inputs, tol, NEUTRAL)?;
     let pull = match p.value("pull")? {
         Value::Bool(_) => neutral.z,
         Value::Vector(v) => mf_math::DVec3::from_array(*v),
-        other => plane_of(p, other, inputs, tol, "pulling direction")?.z,
+        other => plane_of(p, other, inputs, tol, PULL)?.z,
     };
     let pull = if p.flag("reverse")? { -pull } else { pull };
     let options = OffsetOptions {
         feature: p.node.id.0,
         ..OffsetOptions::default()
     };
-    result(draft_faces(
-        &previous,
-        &chosen,
-        pull,
-        NeutralPlane::new(neutral),
-        p.number("angle")?,
-        tol,
-        &options,
-    ))
+    let angle = p.number("angle")?;
+    let failed = msg!("feat.draft.failed", angle = Arg::Angle(angle));
+    let neutral = NeutralPlane::new(neutral);
+    result(
+        draft_faces(&previous, &chosen, pull, neutral, angle, tol, &options),
+        failed,
+    )
 }
 
 fn shell_params() -> Vec<ParamSpec> {

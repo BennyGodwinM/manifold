@@ -48,6 +48,31 @@ impl Holds for mf_math::Aabb2 {
 /// A pcurve piece of a loop, at its position in the plane.
 pub(crate) type Arc2<'a> = (&'a Curve2, Interval, DVec2);
 
+/// Box of the pcurves of one loop in the parameter plane, widened by many
+/// times `eps`: the even-odd rule finds nothing outside it. `None` if a box
+/// cannot be found.
+pub(crate) fn loop_box<'a>(
+    arcs: impl IntoIterator<Item = Arc2<'a>>,
+    eps: DVec2,
+) -> Option<mf_math::Aabb2> {
+    let mut lo = DVec2::INFINITY;
+    let mut hi = DVec2::NEG_INFINITY;
+    for (c, r, shift) in arcs {
+        let b = c.bounding_box(r).ok()?;
+        lo = lo.min(b.min + shift);
+        hi = hi.max(b.max + shift);
+    }
+    let margin = eps * 64.0 + DVec2::splat(1e-9) * (1.0 + lo.abs().max(hi.abs()).max_element());
+    Some(mf_math::Aabb2 {
+        min: lo - margin,
+        max: hi + margin,
+    })
+}
+
+pub(crate) fn holds(b: &mf_math::Aabb2, q: DVec2) -> bool {
+    q.x >= b.min.x && q.x <= b.max.x && q.y >= b.min.y && q.y <= b.max.y
+}
+
 /// Whether `q` is inside the region bounded by the loops (even-odd rule). The
 /// cracks between consecutive pcurves are closed by chords.
 pub(crate) fn inside<'a, L, I>(loops: L, q: DVec2) -> bool
@@ -155,7 +180,7 @@ impl Model {
     /// to the face. `On` means within tolerance of an edge that is not a seam.
     pub fn place(&self, face: &FaceIn, p: DVec3, tol: &mf_math::Tol) -> Place {
         let near = 2.0 * tol.linear;
-        for (&e, &seam) in &face.edges() {
+        for &(e, seam) in &face.edges {
             let e = &self.edges[e];
             if !seam && e.bounds.contains(p) && curve_distance(&e.curve, e.range, p, tol).0 <= near
             {
@@ -199,13 +224,22 @@ impl Model {
                 Place::Out
             };
         }
+        let boxes = face.loop_boxes.get_or_init(|| {
+            face.loops
+                .iter()
+                .map(|l| loop_box(l.iter().map(|u| (&u.pcurve, u.range, u.shift)), eps))
+                .collect()
+        });
         let mut odd = false;
-        for (rank, l) in loops.enumerate() {
+        for (rank, (l, b)) in loops.zip(boxes).enumerate() {
             let l: Vec<Arc2> = l.collect();
             let mut hit = false;
             for u in turns(face.surface.period_u()) {
                 for v in turns(face.surface.period_v()) {
-                    hit |= inside([l.iter().copied()], q + DVec2::new(u, v));
+                    let q = q + DVec2::new(u, v);
+                    if b.is_none_or(|b| holds(&b, q)) {
+                        hit |= inside([l.iter().copied()], q);
+                    }
                 }
             }
             if rank == 0 {

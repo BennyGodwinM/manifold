@@ -417,7 +417,10 @@ fn a_radius_too_large_is_the_kernels_message() {
     let r = run(&mut s, "feature.set_param", set);
     let e = error_of(&r, NodeId(8));
     println!("{e}");
-    assert!(e.starts_with("Edge Fillet.1: fillet"), "{e}");
+    assert!(
+        e.starts_with("Edge Fillet.1: the fillet of radius 200 mm cannot be built"),
+        "{e}"
+    );
     // The body keeps showing the last good solid.
     let scene = s.scene().unwrap();
     assert!(!scene.instances.is_empty());

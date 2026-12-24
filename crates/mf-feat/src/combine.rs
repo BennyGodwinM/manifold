@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
+use mf_diag::{msg, msg::Msg};
 use mf_math::Tol;
 use mf_ops::{BooleanOptions, OpsError};
 use mf_topo::Body;
+
+use crate::kernel;
 
 /// Hidden parameter of a solid feature (not part of its schema) that keeps the
 /// meaning of files written before boolean operations: unless it is stored as
@@ -43,34 +46,33 @@ pub fn combine(
     mode: CombineMode,
     tol: &Tol,
     options: &BooleanOptions,
-) -> Result<Arc<Body>, String> {
+) -> Result<Arc<Body>, Msg> {
     let Some(previous) = previous else {
         return match mode {
             CombineMode::Add | CombineMode::Assemble => Ok(tool),
-            CombineMode::Remove => Err("there is no solid to remove material from".to_owned()),
-            CombineMode::Intersect => Err("there is no solid to intersect with".to_owned()),
+            CombineMode::Remove => Err(msg!("feat.combine.nothing_to_remove")),
+            CombineMode::Intersect => Err(msg!("feat.combine.nothing_to_intersect")),
         };
     };
     if mode == CombineMode::Assemble {
         return Body::merge(&[previous.as_ref().clone(), tool.as_ref().clone()], tol)
             .map(Arc::new)
-            .map_err(|e| e.to_string());
+            .map_err(|e| kernel::topo(&e));
     }
     let result = match mode {
         CombineMode::Add => mf_ops::union(previous, &tool, tol, options),
         CombineMode::Remove => mf_ops::subtract(previous, &tool, tol, options),
         CombineMode::Intersect => mf_ops::intersect(previous, &tool, tol, options),
-        CombineMode::Assemble => return Err("assembling is not a boolean".to_owned()),
+        // Assembling returned above; it takes no boolean operation.
+        CombineMode::Assemble => return Ok(tool),
     };
     match result {
         Ok(body) => Ok(Arc::new(body)),
-        Err(OpsError::EmptyResult { .. }) => Err(match mode {
-            CombineMode::Add | CombineMode::Assemble => "the result is empty".to_owned(),
-            CombineMode::Remove => "the feature would remove the whole solid".to_owned(),
-            CombineMode::Intersect => {
-                "the feature has no material in common with the solid".to_owned()
-            }
-        }),
-        Err(e) => Err(e.to_string()),
+        Err(OpsError::EmptyResult { .. }) => Err(Msg::new(match mode {
+            CombineMode::Add | CombineMode::Assemble => "feat.combine.empty",
+            CombineMode::Remove => "feat.combine.removes_all",
+            CombineMode::Intersect => "feat.combine.nothing_common",
+        })),
+        Err(e) => Err(kernel::ops(&e)),
     }
 }

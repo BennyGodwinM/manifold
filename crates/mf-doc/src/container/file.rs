@@ -102,9 +102,10 @@ impl ContainerFile {
 
 fn temp_path(path: &Path) -> io::Result<PathBuf> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?;
+    let name = path.file_name().ok_or_else(|| {
+        let message = mf_diag::msg!("doc.file.no_name");
+        io::Error::new(io::ErrorKind::InvalidInput, message)
+    })?;
     let mut temp = std::ffi::OsString::from(".");
     temp.push(name);
     temp.push(format!(

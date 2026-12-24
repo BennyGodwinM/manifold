@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use mf_geom::Surface;
 use mf_math::Interval;
-use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, Entity, FaceName, TopoError};
+use mf_topo::{Body, BodyBuilder, BodyKind, Carried, CoedgeSpec, Entity, FaceName, TopoError};
 
 use super::arrange::Half;
 use super::classify::{Class, Classified};
@@ -14,6 +14,15 @@ use super::{Cx, Op};
 use crate::error::OpsError;
 use crate::mass::mass_properties;
 
+/// One loop of a face being assembled.
+#[derive(Clone, Copy)]
+pub(crate) enum Slot {
+    /// One of the face's traced loops.
+    Loop(usize),
+    /// An input loop that was left out of the model: its face and place.
+    LeftOut(usize, u32),
+}
+
 /// A face of the result.
 pub(crate) struct Kept {
     pub surface: Surface,
@@ -21,7 +30,17 @@ pub(crate) struct Kept {
     pub name: Option<FaceName>,
     /// Input face, for messages.
     pub face: usize,
+    /// The input face in whose place it stands: faces joined into one stand
+    /// where the first of them did.
+    pub at: usize,
     pub loops: Vec<Vec<Half>>,
+    /// Whether this was joined from two faces or more.
+    pub joined: bool,
+    /// Input loops left out of the model that are loops of this face: the
+    /// input face and the place among its loops.
+    pub left_out: Vec<(usize, u32)>,
+    /// All the loops in their order, where some are left out; else empty.
+    pub order: Vec<Slot>,
 }
 
 /// Turns the face over: loops and pcurves run the other way.
@@ -57,6 +76,10 @@ pub(crate) fn select(op: Op, m: &Model, pieces: Vec<Classified>) -> Vec<Kept> {
             reversed: face.reversed != flip,
             name: face.name,
             face: piece.face,
+            at: piece.face,
+            joined: false,
+            order: Vec::new(),
+            left_out: piece.left_out.iter().map(|&r| (piece.face, r)).collect(),
             loops: if flip {
                 turned(piece.loops)
             } else {
@@ -67,7 +90,13 @@ pub(crate) fn select(op: Op, m: &Model, pieces: Vec<Classified>) -> Vec<Kept> {
     out
 }
 
-pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Body, OpsError> {
+pub(crate) fn build(
+    cx: &Cx,
+    m: &Model,
+    g: &Graph,
+    faces: &[Kept],
+    bodies: [&Body; 2],
+) -> Result<Body, OpsError> {
     // Every edge of a closed boundary is used once each way.
     let mut uses: BTreeMap<usize, Vec<(usize, bool)>> = BTreeMap::new();
     for (i, f) in faces.iter().enumerate() {
@@ -122,8 +151,15 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
         );
         edges.insert(e, b.edge(ge.curve.clone(), ge.range, s, t));
     }
+    let mut carried = Vec::with_capacity(faces.len());
     for (i, f) in faces.iter().enumerate() {
         let face = b.face(f.surface.clone(), f.reversed, f.name);
+        let from = &m.faces[f.face];
+        carried.push(Carried {
+            face,
+            source: from.body,
+            from: from.id,
+        });
         for l in &f.loops {
             let coedges = l
                 .iter()
@@ -147,7 +183,14 @@ pub(crate) fn build(cx: &Cx, m: &Model, g: &Graph, faces: &[Kept]) -> Result<Bod
             b.add_loop(face, coedges);
         }
     }
-    let built = b.build(cx.tol).map_err(|source| match source {
+    let built = if cx.opts.full_check {
+        b.build(cx.tol)
+    } else {
+        // What is claimed to be an input face is compared with it, so a face
+        // the operation changed is checked whatever is claimed.
+        b.build_carrying(cx.tol, &bodies, &carried)
+    };
+    let built = built.map_err(|source| match source {
         TopoError::Invalid(defects) => {
             let at = defects.first().map(|d| d.entity);
             let involved = involved(m, faces, &vertices_in_order, &edges_in_order, at);
@@ -247,7 +290,17 @@ fn involved(
 /// A last guard against lost or doubled material: the volume of the result
 /// must lie within the bounds its operands set.
 pub(crate) fn guard(op: Op, cx: &Cx, a: &Body, b: &Body, result: &Body) -> Result<(), OpsError> {
-    let volume = |x: &Body| mass_properties(x, 1e-6).map(|p| p.volume);
+    let volume = |x: &Body| {
+        // The sum of the faces' own integrals, which costs only what has not
+        // been integrated before; anything doubtful is integrated anew.
+        match x
+            .summed_volume()
+            .filter(|v| *v > 0.0 && !cx.opts.full_check)
+        {
+            Some(v) => Ok(v),
+            None => mass_properties(x, 1e-6).map(|p| p.volume),
+        }
+    };
     let (va, vb, v) = (volume(a)?, volume(b)?, volume(result)?);
     let slack = 1e-5 * (va + vb);
     let (lo, hi) = match op {

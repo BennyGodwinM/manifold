@@ -11,7 +11,11 @@ pub struct Sum {
 }
 
 impl Evaluator for Sum {
-    fn evaluate(&self, node: &Node, inputs: &Inputs) -> std::result::Result<Output, String> {
+    fn evaluate(
+        &self,
+        node: &Node,
+        inputs: &Inputs,
+    ) -> std::result::Result<Output, mf_diag::msg::Msg> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.seen.lock().unwrap().push(node.id);
         let x = node
@@ -20,7 +24,7 @@ impl Evaluator for Sum {
             .and_then(Value::as_number)
             .unwrap_or(0.0);
         if x < 0.0 {
-            return Err("negative".into());
+            return Err(mf_diag::msg::Msg::verbatim("negative"));
         }
         let total: f64 = x + inputs
             .ids()

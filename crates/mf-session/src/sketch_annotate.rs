@@ -3,6 +3,7 @@
 //! operations on a copy, and checking a formula before it is stored.
 
 use mf_cmd::{Args, CommandMeta};
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{MEMBER_NAME_PREFIX, Node, NodeId, Param, Value};
 use mf_expr::{Options, evaluate_with, parse};
 use mf_feat::{dimension_key, dimension_value, read_sketch};
@@ -91,10 +92,10 @@ pub fn preview_sketch_ops(
     ops: &[Json],
     tol: &Tol,
     max_entities: usize,
-) -> Result<Vec<ConstraintId>, String> {
+) -> Result<Vec<ConstraintId>, Msg> {
     let before: Vec<ConstraintId> = sketch.constraints().map(|c| c.0).collect();
     for json in ops {
-        let op: SketchOp = serde_json::from_value(json.clone()).map_err(|e| e.to_string())?;
+        let op: SketchOp = serde_json::from_value(json.clone()).map_err(Msg::verbatim)?;
         op.apply(sketch, tol, max_entities)?;
     }
     Ok(sketch
@@ -114,16 +115,16 @@ fn annotate(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     let read = |name: &str| args.get(name).cloned().unwrap_or(Json::Array(Vec::new()));
     let notes = Notes {
         places: serde_json::from_value(read("place"))
-            .map_err(|e| a.bad("place", &e.to_string()))?,
+            .map_err(|e| a.bad("place", Msg::verbatim(e)))?,
         cleared: serde_json::from_value(read("clear_formulas"))
-            .map_err(|e| a.bad("clear_formulas", &e.to_string()))?,
+            .map_err(|e| a.bad("clear_formulas", Msg::verbatim(e)))?,
     };
     if notes
         .places
         .iter()
         .any(|p| !p.at.iter().all(|v| v.is_finite()))
     {
-        return Err(a.bad("place", "positions must be finite"));
+        return Err(a.bad("place", msg!("session.arg.places_finite")));
     }
     let ops = match args.get("ops") {
         Some(_) => a.list("ops")?,
@@ -144,7 +145,7 @@ fn check_formula(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
     let text = a.need_text("formula")?.trim().to_owned();
     let id = a
         .count("constraint")?
-        .ok_or_else(|| a.bad("constraint", "is needed"))?;
+        .ok_or_else(|| a.bad("constraint", msg!("session.arg.needed")))?;
     let id = ConstraintId(id);
     let doc = &s.open_ref()?.document;
     let target = doc.get(node)?;
@@ -155,11 +156,12 @@ fn check_formula(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
         .transpose()
         .map_err(failed)?
         .unwrap_or_default();
-    let constraint = sketch.constraint(id).map_err(|e| failed(e.to_string()))?;
+    let constraint = sketch.constraint(id).map_err(|e| failed(e.msg()))?;
     let value = dimension_value(&constraint.kind)
-        .ok_or_else(|| failed("that constraint is not a dimension"))?;
+        .ok_or_else(|| failed(msg!("session.sketch.not_a_dimension")))?;
     let options = Options::default();
-    let expr = parse(&text, &options).map_err(|e| failed(format!("formula: {e}")))?;
+    let in_formula = |cause: Msg| failed(msg!("session.at_formula", cause = cause));
+    let expr = parse(&text, &options).map_err(|e| in_formula(e.msg()))?;
     // Names that nothing answers to are reported before trying.
     for name in expr.references() {
         let known = doc.nodes().any(|n| {
@@ -172,19 +174,23 @@ fn check_formula(s: &mut Session, args: &Args) -> Result<Report, SessionError> {
             })
         });
         if !known && !name.contains("dim.") {
-            return Err(failed(format!("formula: unknown name '{name}'")));
+            return Err(failed(msg!("session.formula.unknown_name", name = name)));
         }
     }
     if expr.references().is_empty() {
-        evaluate_with(&expr, &|_| None, &options).map_err(|e| failed(format!("formula: {e}")))?;
+        evaluate_with(&expr, &|_| None, &options).map_err(|e| in_formula(e.msg()))?;
     }
     let key = dimension_key(id);
     let param = Param::new(value).with_expr(text);
     let mut copy = doc.clone();
     copy.transact("check formula", |tx| tx.set_param(node, &key, param))
-        .map_err(|e| failed(format!("formula: {e}")))?;
+        .map_err(|e| in_formula(e.msg()))?;
     match copy.formula_error(node, &key) {
-        Some(why) => Err(failed(format!("formula: {why}"))),
+        Some(why) => Err(in_formula(
+            copy.message_of(why)
+                .cloned()
+                .unwrap_or_else(|| Msg::verbatim(why)),
+        )),
         None => Ok(s.report()),
     }
 }

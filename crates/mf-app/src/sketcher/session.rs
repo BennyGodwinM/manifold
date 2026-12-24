@@ -23,6 +23,10 @@ use crate::state::AppState;
 use crate::strings::{tr, tr_args};
 use mf_sketch::ConstraintId;
 
+/// How far round-off may put a point from where it was, relative to its
+/// distance from the origin of the sketch.
+const SAME_PLACE: f64 = 1e-6;
+
 fn frame_of(s: &mut AppState, node: NodeId) -> Result<Frame, String> {
     let args = Args::from([("node".to_owned(), Value::from(node.0))]);
     let report = s
@@ -261,7 +265,7 @@ impl Sketcher {
 
 /// How far a solve may move a point that a profile still continues from.
 fn model_slack(at: DVec2) -> f64 {
-    1e-6 * at.length().max(1.0)
+    SAME_PLACE * at.length().max(1.0)
 }
 
 /// The one selected node, if it is of this kind.

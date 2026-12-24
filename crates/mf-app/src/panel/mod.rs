@@ -11,6 +11,7 @@ pub mod view;
 mod widgets;
 
 use mf_cmd::Args;
+use mf_diag::msg;
 use mf_doc::NodeId;
 use mf_session::{DocId, Report};
 use serde_json::{Map, Value as Json};
@@ -63,7 +64,7 @@ impl FeaturePanel {
         for field in &self.fields {
             let name = &field.spec.name;
             error = error.replace(
-                &format!("parameter '{name}'"),
+                &msg!("feat.param_quoted", name = name).to_string(),
                 &format!("'{}'", field.label),
             );
             if name.contains('_') {
@@ -125,7 +126,25 @@ impl FeaturePanel {
         out
     }
 
-    /// The command that reproduces what OK keeps.
+    /// The commands that reproduce what OK keeps, in an order that replays: a
+    /// formula goes before its value is set, and new formulas come last. It is
+    /// the order the preview applies them in.
+    fn commands(
+        &self,
+        params: Map<String, Json>,
+        formulas: Vec<(&'static str, Args)>,
+    ) -> Vec<(&'static str, Args)> {
+        let (mut out, set): (Vec<_>, Vec<_>) = formulas
+            .into_iter()
+            .partition(|(id, _)| *id == "feature.clear_formula");
+        if self.editing.is_none() || !params.is_empty() {
+            out.push(self.command(params));
+        }
+        out.extend(set);
+        out
+    }
+
+    /// The command that stores the values.
     fn command(&self, params: Map<String, Json>) -> (&'static str, Args) {
         match self.editing {
             Some(node) => (
@@ -216,7 +235,8 @@ fn tentative(
     panel: &FeaturePanel,
     params: &Map<String, Json>,
 ) -> Result<Option<Report>, String> {
-    let text = |e: mf_session::SessionError| e.to_string();
+    let format = s.session.number_format();
+    let text = |e: mf_session::SessionError| e.msg().render(&format);
     s.session.begin_preview().map_err(text)?;
     s.session.reset_preview().map_err(text)?;
     let formulas = panel.editing.map(|node| panel.formulas(node));
@@ -341,15 +361,13 @@ pub fn ok(s: &mut AppState) {
         };
         s.session.commit_preview_as_one_step(label)
     };
-    if let Err(e) = committed {
-        s.notify_error(e.to_string());
-    }
-    if panel.editing.is_none() || !params.is_empty() {
-        let (id, args) = panel.command(params);
-        record(s, id, &args);
-    }
-    for (id, args) in &formulas {
-        record(s, id, args);
+    match committed {
+        Ok(()) => {
+            for (id, args) in panel.commands(params, formulas) {
+                record(s, id, &args);
+            }
+        }
+        Err(e) => s.notify_error(e.to_string()),
     }
     s.refresh_all();
     if let Some(node) = panel.node {

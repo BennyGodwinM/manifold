@@ -97,6 +97,7 @@
 mod index;
 mod instance;
 mod pieces;
+mod single;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 

@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use mf_math::Tol;
 
-use super::pieces::{Adjacency, edge_key, number, vertex_key};
+use super::pieces::{Adjacency, number, vertex_key};
+use super::single::{edge_pieces, one_edge_name, one_vertex_name};
 use super::{EdgeName, FaceName, Origin, Role, SubShapeName, VertexName};
 use crate::body::Body;
 use crate::ids::{EdgeId, FaceId, VertexId};
@@ -118,6 +119,18 @@ fn sorted_origins(faces: &[FaceName]) -> Vec<Origin> {
     out
 }
 
+impl Body {
+    /// The name [`NameIndex`] would give `edge`, without naming everything.
+    pub fn edge_name(&self, edge: EdgeId, tol: &Tol) -> Option<EdgeName> {
+        one_edge_name(self, edge, tol)
+    }
+
+    /// The name [`NameIndex`] would give `vertex`.
+    pub fn vertex_name(&self, vertex: VertexId, tol: &Tol) -> Option<VertexName> {
+        one_vertex_name(self, vertex, tol)
+    }
+}
+
 impl NameIndex {
     /// Derives the names of `body`; `tol` is used to order edges and vertices
     /// that the same faces name.
@@ -143,20 +156,7 @@ impl NameIndex {
         }
         let mut edge_names = vec![None; data.edges.len()];
         for (faces, group) in pairs {
-            let others = |e: usize| {
-                let e = &data.edges[e];
-                let mut out: Vec<Option<FaceName>> = [e.start, e.end]
-                    .iter()
-                    .flat_map(|v| &adjacency.vertex_faces[v.index()])
-                    .map(name)
-                    .filter(|n| n.is_none_or(|n| !faces.contains(&n)))
-                    .collect();
-                out.sort_unstable();
-                out.dedup();
-                out
-            };
-            let key = |e: usize| edge_key(data, &adjacency, EdgeId::from_index(e), &faces, tol);
-            for (e, piece) in number(&group, others, key) {
+            for (e, piece) in edge_pieces(data, &adjacency, faces, &group, tol) {
                 edge_names[e] = Some(EdgeName { faces, piece });
             }
         }

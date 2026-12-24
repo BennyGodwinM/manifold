@@ -8,6 +8,10 @@ use mf_geom::{Curve2, ParamCurve};
 use mf_math::{DVec2, Interval, Tol};
 use mf_sketch::{ConstraintId, EntityId, EntityStatus, Geometry, Sketch, SolverOptions};
 
+/// Parameter step of a numerical tangent, as a share of the curve's range: the
+/// square root of the round-off of an f64, about.
+const TANGENT_STEP: f64 = 1e-7;
+
 /// Turn of one drawn segment of a circle or arc, in radians.
 const TURN: f64 = 0.07;
 /// Segments of a drawn spline or ellipse.
@@ -118,7 +122,7 @@ impl Curve {
         let (_, mut t, mut w) = best?;
         // Newton on the difference, with numerical tangents.
         let tangent = |c: &Curve, t: f64| {
-            let h = (c.range.hi - c.range.lo).abs() * 1e-7;
+            let h = (c.range.hi - c.range.lo).abs() * TANGENT_STEP;
             (c.eval(t + h) - c.eval(t - h)) / (2.0 * h)
         };
         for _ in 0..ROUNDS {

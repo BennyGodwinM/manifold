@@ -2,7 +2,7 @@
 //! boundary may lie inside the sliver between the edge and the blend face.
 
 use mf_geom::ParamCurve;
-use mf_math::{DVec2, DVec3};
+use mf_math::{Aabb3, DVec2, DVec3};
 use mf_topo::{Body, EdgeId};
 
 use super::Cx;
@@ -64,6 +64,30 @@ fn distance_to(polygon: &[DVec2], p: DVec2) -> (bool, f64) {
     (inside, near)
 }
 
+/// A box holding every point that the test below could find inside the sliver
+/// of `s`, or `None` where there is no such limit.
+fn reach(s: &Strip, polygon: &[DVec2], full: bool, margin: f64) -> Option<Aabb3> {
+    let (mut lo, mut hi) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+    for &q in polygon {
+        lo = lo.min(q);
+        hi = hi.max(q);
+    }
+    let f = s.sweep.frame();
+    let (x, y, z) = match s.sweep {
+        // A closed straight edge would be tested at every distance.
+        Sweep::Linear(_) if full => return None,
+        Sweep::Linear(_) => ([lo.x, hi.x], [lo.y, hi.y], [s.t.lo, s.t.hi]),
+        // The whole turn: points are `radius` from the axis at `height`.
+        Sweep::Revolved(_) => {
+            let r = lo.x.abs().max(hi.x.abs());
+            ([-r, r], [-r, r], [lo.y, hi.y])
+        }
+    };
+    let corner = |i: usize| f.origin + f.x * x[i & 1] + f.y * y[i >> 1 & 1] + f.z * z[i >> 2];
+    let b = Aabb3::from_points((0..8).map(corner));
+    Some(b.inflate(margin + 1e-9 * (b.diagonal().length() + 1.0)))
+}
+
 pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsError> {
     let chosen: Vec<EdgeId> = strips.iter().map(|s| s.edge).collect();
     for s in strips {
@@ -74,8 +98,14 @@ pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsErr
         // Above the sagitta of the flattened arcs.
         let margin = (10.0 * cx.tol.linear).max(2e-3 * size);
         let full = s.closed(body);
+        let reach = reach(s, &polygon, full, margin);
         for id in body.edge_ids() {
             if chosen.contains(&id) {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (reach, body.edge_bounds(id))
+                && !a.intersects(&b)
+            {
                 continue;
             }
             let Some(e) = body.edge(id) else { continue };

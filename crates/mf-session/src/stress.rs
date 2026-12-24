@@ -1,5 +1,6 @@
 //! A large product for performance checks.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::product::{DEFINITIONS_KIND, SourceNode, translation};
 use mf_doc::{DocKind, Document, NodeId, NodeSpec, Value};
 use mf_feat::{ASSEMBLE, FeatureRegistry, ShapeCache, kinds, lod_fingerprint};
@@ -33,7 +34,7 @@ fn finer(lods: &LodSet, detail: u32) -> Result<LodSet, SessionError> {
             ..*level
         })
         .collect();
-    LodSet::new(levels).map_err(|e| failed(e.to_string()))
+    LodSet::new(levels).map_err(|e| failed(Msg::verbatim(e)))
 }
 
 /// Kind and lengths of the `i`-th distinct shape.
@@ -137,12 +138,13 @@ impl Session {
         detail: u32,
     ) -> Result<Report, SessionError> {
         if !(1..=MAX_DETAIL).contains(&detail) {
-            return Err(failed(format!("detail must be 1 to {MAX_DETAIL}")));
+            return Err(failed(msg!("session.stress.detail", limit = MAX_DETAIL)));
         }
         if !(1..=MAX_SHAPES).contains(&shapes) || instances > self.options.max_instances {
-            return Err(failed(format!(
-                "need 1 to {MAX_SHAPES} shapes and at most {} instances",
-                self.options.max_instances
+            return Err(failed(msg!(
+                "session.stress.size",
+                shapes = MAX_SHAPES,
+                instances = self.options.max_instances
             )));
         }
         let mut doc = product(&self.features, shapes, instances)?;

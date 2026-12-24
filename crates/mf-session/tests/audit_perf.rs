@@ -1,5 +1,7 @@
-//! Stage 2 audit timings. Run with
+//! Stage 2 audit timings and budgets. Run with
 //! `cargo test --release -p mf-session --test audit_perf -- --ignored --nocapture --test-threads=1`.
+//! Each budgeted time is the median of three; budgets are asserted in release
+//! builds only.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod audit_common;
@@ -14,6 +16,22 @@ fn timed(s: &mut Session, id: &str, args: Value) -> (Duration, mf_session::Repor
     let start = Instant::now();
     let report = run(s, id, args);
     (start.elapsed(), report)
+}
+
+fn median(mut took: [Duration; 3]) -> Duration {
+    took.sort_unstable();
+    took[1]
+}
+
+/// Prints a measurement against its budget.
+fn budget(what: &str, took: Duration, limit_ms: u64) {
+    println!("BUDGET | {what} | {limit_ms} ms | {took:.1?}");
+    if !cfg!(debug_assertions) {
+        assert!(
+            took <= Duration::from_millis(limit_ms),
+            "{what}: {took:?} is over {limit_ms} ms"
+        );
+    }
 }
 
 fn memory_mb() -> String {
@@ -191,6 +209,49 @@ fn a_part_of_200_features() {
             r.errors.len()
         );
     }
+    let evaluated = s.features().evaluation_count();
+    let mut undo = [Duration::ZERO; 3];
+    let mut redo = [Duration::ZERO; 3];
+    for i in 0..3 {
+        undo[i] = timed(&mut s, "edit.undo", json!({})).0;
+        redo[i] = timed(&mut s, "edit.redo", json!({})).0;
+    }
+    assert_eq!(s.features().evaluation_count(), evaluated);
+    budget("200 features: undo", median(undo), 50);
+    budget("200 features: redo", median(redo), 50);
+    let mut back = [Duration::ZERO; 3];
+    for (i, took) in back.iter_mut().enumerate() {
+        let v = if i % 2 == 0 { 13 } else { 15 };
+        *took = timed(
+            &mut s,
+            "feature.set_param",
+            json!({"node": features[100], "name": "length", "value": v}),
+        )
+        .0;
+    }
+    assert_eq!(s.features().evaluation_count(), evaluated);
+    budget("200 features: value set back (middle)", median(back), 50);
+    let mut last = [Duration::ZERO; 3];
+    for (i, took) in last.iter_mut().enumerate() {
+        let before = s.features().evaluation_count();
+        *took = timed(
+            &mut s,
+            "feature.set_param",
+            json!({"node": features[199], "name": "length", "value": 20 + i}),
+        )
+        .0;
+        assert_eq!(s.features().evaluation_count() - before, 1);
+    }
+    budget("200 features: change last", median(last), 1000);
+    let mut added = [Duration::ZERO; 3];
+    for (i, took) in added.iter_mut().enumerate() {
+        let before = s.features().evaluation_count();
+        let start = Instant::now();
+        insert(&mut s, "prim.block", json!({"dx": 1 + i, "dy": 1, "dz": 1}));
+        *took = start.elapsed();
+        assert_eq!(s.features().evaluation_count() - before, 1);
+    }
+    budget("200 features: insert one more", median(added), 1000);
     let (undo, _) = timed(&mut s, "edit.undo", json!({}));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.mfd");
@@ -360,6 +421,24 @@ fn a_product_of_10000_instances_of_a_stage_2_part() {
         }
     }
     println!("instances inserted in {:?}", start.elapsed());
+    budget(
+        "10,000 instances inserted one by one",
+        start.elapsed(),
+        10_000,
+    );
+    s.scene().unwrap();
+    let mut one = [Duration::ZERO; 3];
+    for (i, took) in one.iter_mut().enumerate() {
+        let mut m = audit_identity();
+        m[14] = 20.0 * (i + 1) as f64;
+        *took = timed(
+            &mut s,
+            "product.insert_instance",
+            json!({"definition": body, "placement": m.to_vec()}),
+        )
+        .0;
+    }
+    budget("one more instance on 10,000", median(one), 5);
     let (one, _) = timed(
         &mut s,
         "node.set_visible",
@@ -387,6 +466,42 @@ fn a_product_of_10000_instances_of_a_stage_2_part() {
     let keep = std::env::temp_dir().join("audit-10k.mfd");
     std::fs::copy(&path, &keep).unwrap();
     println!("copy at {}", keep.display());
+}
+
+#[test]
+#[ignore = "AUDIT timing"]
+fn ten_thousand_parameters() {
+    let mut s = part();
+    let start = Instant::now();
+    let create = |s: &mut Session, i: u32| {
+        timed(
+            s,
+            "param.create",
+            json!({"name": format!("P{i}"), "type": "length", "value": i}),
+        )
+        .0
+    };
+    for i in 0..10_000u32 {
+        create(&mut s, i);
+        if start.elapsed() > Duration::from_secs(240) {
+            println!("  stopped after {i} parameters");
+            break;
+        }
+        if i % 2000 == 1999 {
+            println!("  parameters {}: {:?} so far", i + 1, start.elapsed());
+        }
+    }
+    budget(
+        "10,000 parameters created one by one",
+        start.elapsed(),
+        60_000,
+    );
+    let one = median([
+        create(&mut s, 10_001),
+        create(&mut s, 10_002),
+        create(&mut s, 10_003),
+    ]);
+    budget("one more parameter on 10,000", one, 20);
 }
 
 fn audit_identity() -> [f64; 16] {

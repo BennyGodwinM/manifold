@@ -149,6 +149,7 @@ pub enum NodeState {
 /// Equality compares what the user designed: the derived states
 /// `UpToDate`, `Dirty` and `Error` are considered equal to each other.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Node {
     /// Stable identifier.
     pub id: NodeId,

@@ -22,7 +22,7 @@ pub(crate) fn finite_point(p: DVec2) -> Result<(), SketchError> {
     if p.is_finite() {
         Ok(())
     } else {
-        Err(SketchError::Invalid("point is not finite"))
+        Err(SketchError::Invalid("sketch.point_not_finite"))
     }
 }
 
@@ -30,7 +30,7 @@ pub(crate) fn positive(r: f64) -> Result<(), SketchError> {
     if r > 0.0 && r.is_finite() {
         Ok(())
     } else {
-        Err(SketchError::Invalid("radius must be positive and finite"))
+        Err(SketchError::Invalid("sketch.radius_not_positive"))
     }
 }
 
@@ -68,7 +68,7 @@ impl Sketch {
             Geometry::Point { at } => Ok(at),
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a point",
+                expected: "sketch.kind.point",
             }),
         }
     }
@@ -82,7 +82,7 @@ impl Sketch {
             }
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a circle or arc",
+                expected: "sketch.kind.circle_or_arc",
             }),
         }
     }
@@ -92,7 +92,7 @@ impl Sketch {
             Geometry::Line { start, end } => Ok((start, end)),
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a line",
+                expected: "sketch.kind.line",
             }),
         }
     }
@@ -105,13 +105,13 @@ impl Sketch {
         match g {
             Geometry::Point { at } => finite_point(*at),
             Geometry::Line { start, end } if start == end => {
-                Err(SketchError::Invalid("a line needs two different points"))
+                Err(SketchError::Invalid("sketch.line_two_points"))
             }
             Geometry::Circle { radius, .. } => positive(*radius),
             Geometry::Arc {
                 center, start, end, ..
             } if center == start || center == end => {
-                Err(SketchError::Invalid("arc centre used as an end"))
+                Err(SketchError::Invalid("sketch.centre_as_end"))
             }
             Geometry::Ellipse {
                 radius_x,
@@ -124,11 +124,11 @@ impl Sketch {
                 if angle.is_finite() {
                     Ok(())
                 } else {
-                    Err(SketchError::Invalid("angle is not finite"))
+                    Err(SketchError::Invalid("sketch.angle_not_finite"))
                 }
             }
             Geometry::Spline { points } if points.len() < 2 => {
-                Err(SketchError::Invalid("a spline needs two points"))
+                Err(SketchError::Invalid("sketch.spline_two_points"))
             }
             Geometry::EllipseArc {
                 center,
@@ -139,14 +139,14 @@ impl Sketch {
                 angle,
             } => {
                 if center == start || center == end || start == end {
-                    return Err(SketchError::Invalid("elliptic arc points must differ"));
+                    return Err(SketchError::Invalid("sketch.elliptic_points"));
                 }
                 positive(*radius_x)?;
                 positive(*radius_y)?;
                 if angle.is_finite() {
                     Ok(())
                 } else {
-                    Err(SketchError::Invalid("angle is not finite"))
+                    Err(SketchError::Invalid("sketch.angle_not_finite"))
                 }
             }
             Geometry::ControlSpline {
@@ -160,7 +160,7 @@ impl Sketch {
                     .collect::<Result<Vec<_>, _>>()?;
                 NurbsCurve2::new(*degree, knots.clone(), at, None)
                     .map(|_| ())
-                    .map_err(|_| SketchError::Invalid("unsound control spline"))
+                    .map_err(|_| SketchError::Invalid("sketch.bad_control_spline"))
             }
             _ => Ok(()),
         }
@@ -171,7 +171,7 @@ impl Sketch {
         let id = EntityId(self.next_entity);
         self.next_entity =
             id.0.checked_add(1)
-                .ok_or(SketchError::Invalid("entity ids exhausted"))?;
+                .ok_or(SketchError::Invalid("sketch.entity_ids_exhausted"))?;
         self.entities.insert(
             id,
             Entity {
@@ -251,7 +251,7 @@ impl Sketch {
         let id = ConstraintId(self.next_constraint);
         self.next_constraint =
             id.0.checked_add(1)
-                .ok_or(SketchError::Invalid("constraint ids exhausted"))?;
+                .ok_or(SketchError::Invalid("sketch.constraint_ids_exhausted"))?;
         self.constraints.insert(
             id,
             Constraint {
@@ -326,10 +326,10 @@ impl Sketch {
                 } => Ok(if y { radius_y } else { radius_x }),
                 _ => Err(SketchError::WrongKind {
                     id: curve,
-                    expected: "an ellipse",
+                    expected: "sketch.kind.ellipse",
                 }),
             },
-            _ => Err(SketchError::Invalid("constraint is not a dimension")),
+            _ => Err(SketchError::Invalid("sketch.not_dimension")),
         }
     }
 }

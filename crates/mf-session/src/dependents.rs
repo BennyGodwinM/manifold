@@ -1,6 +1,7 @@
 //! Deleting nodes that other nodes use: who those are, and what becomes of
 //! them.
 
+use mf_diag::{msg, msg::Msg};
 use std::collections::HashSet;
 use std::str::FromStr;
 
@@ -8,6 +9,7 @@ use mf_doc::product::INSTANCE_KIND;
 use mf_doc::{Document, IN_WORK, Node, NodeId, SubRef, Value};
 
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::session::{Report, Session};
 
 /// What a deletion does with the nodes that use what is deleted.
@@ -23,14 +25,14 @@ pub enum Dependents {
 }
 
 impl FromStr for Dependents {
-    type Err = String;
+    type Err = Msg;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
         match text {
             "refuse" => Ok(Self::Refuse),
             "delete" => Ok(Self::Delete),
             "keep" => Ok(Self::Keep),
-            _ => Err("must be \"refuse\", \"delete\" or \"keep\"".to_owned()),
+            _ => Err(msg!("session.arg.dependents")),
         }
     }
 }
@@ -183,11 +185,10 @@ impl Session {
         match choice {
             _ if users.is_empty() => {}
             Dependents::Refuse => {
-                return Err(failed(format!(
-                    "{} is used by {}; delete those too (dependents \"delete\") \
-                     or keep them with missing references (dependents \"keep\")",
-                    named(nodes),
-                    named(&users)
+                return Err(failed(msg!(
+                    "session.delete.used",
+                    nodes = named(nodes),
+                    users = named(&users)
                 )));
             }
             Dependents::Delete => all.extend(&users),
@@ -196,16 +197,16 @@ impl Session {
                     |id: &&NodeId| doc.node(**id).is_some_and(|n| n.kind == INSTANCE_KIND);
                 let lost: Vec<NodeId> = users.iter().filter(instance).copied().collect();
                 if !lost.is_empty() {
-                    return Err(failed(format!(
-                        "{} cannot exist without {}; delete them too",
-                        named(&lost),
-                        named(nodes)
+                    return Err(failed(msg!(
+                        "session.delete.instances",
+                        instances = named(&lost),
+                        nodes = named(nodes)
                     )));
                 }
                 keep = true;
             }
         }
-        self.apply("delete", None, true, |tx, _| {
+        self.apply("delete", Patch::Rebuild, true, |tx, _| {
             if keep {
                 tx.remove_keeping(&all)
             } else {

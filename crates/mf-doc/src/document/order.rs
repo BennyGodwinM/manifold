@@ -23,6 +23,7 @@ impl Document {
             } else {
                 self.dirty.remove(&id);
             }
+            self.records.state(id, &state);
             node.state = state;
         }
     }

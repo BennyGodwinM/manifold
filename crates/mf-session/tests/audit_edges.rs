@@ -212,7 +212,6 @@ fn sizes_under_tolerance_are_node_errors() {
 }
 
 #[test]
-#[ignore = "AUDIT 2: a 100 m keyway tube takes 45 to 60 s to rebuild (release build)"]
 fn a_long_keyway_tube_rebuilds_within_ten_seconds() {
     let mut s = Session::default();
     run(&mut s, "doc.new_part", json!({}));
@@ -250,7 +249,6 @@ fn a_long_keyway_tube_rebuilds_within_ten_seconds() {
 }
 
 #[test]
-#[ignore = "AUDIT 4: sketch operations move geometry far beyond MAX_COORDINATE"]
 fn sketch_operations_keep_coordinates_in_range() {
     let (mut s, sketch) = circle_sketch(4.0);
     for _ in 0..3 {
@@ -267,11 +265,10 @@ fn sketch_operations_keep_coordinates_in_range() {
     );
 }
 
-/// The panel records `feature.set_params` and then `feature.clear_formula` when
-/// the user clears a formula and types a value (`mf-app/src/panel/mod.rs`, `ok`).
-/// This replays those two lines in that order.
+/// Clearing a formula in a panel and typing a value is recorded as
+/// `feature.clear_formula` and then `feature.set_params` (the panel once
+/// recorded them the other way round, and the macro did not replay).
 #[test]
-#[ignore = "AUDIT 3: the recorded macro of clearing a formula in a panel does not replay"]
 fn macro_of_replacing_a_formula_by_a_value_replays() {
     let (mut s, _, pad) = padded();
     run(
@@ -281,12 +278,12 @@ fn macro_of_replacing_a_formula_by_a_value_replays() {
     );
     run(
         &mut s,
-        "feature.set_params",
-        json!({"node": pad, "params": {"length": 25}}),
+        "feature.clear_formula",
+        json!({"node": pad, "name":"length"}),
     );
     run(
         &mut s,
-        "feature.clear_formula",
-        json!({"node": pad, "name":"length"}),
+        "feature.set_params",
+        json!({"node": pad, "params": {"length": 25}}),
     );
 }

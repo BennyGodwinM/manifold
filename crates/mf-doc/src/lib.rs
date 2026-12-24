@@ -29,11 +29,14 @@ pub mod error;
 pub mod formula;
 mod graph;
 pub mod history;
+mod index;
+mod memo;
 pub mod migrations;
 pub mod node;
 mod owner;
 pub mod product;
 pub mod rebuild;
+mod said;
 pub mod sequence;
 pub mod units;
 pub mod value;
@@ -54,13 +57,14 @@ pub use formula::{
     param_type,
 };
 pub use history::{DEFAULT_UNDO_DEPTH, Transaction};
+pub use memo::DEFAULT_CACHE_BUDGET;
 pub use migrations::{CURRENT_SCHEMA_VERSION, Migration, Migrations};
 pub use node::{Node, NodeId, NodeSpec, NodeState, ParamMap};
 pub use owner::{JournalOwner, journal_owner_alive};
 pub use product::{
     Instance, InstanceIter, InstanceSource, SourceNode, resolve_source_path, validate_source_path,
 };
-pub use rebuild::{Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
+pub use rebuild::{Cause, Evaluation, Evaluator, EvaluatorRegistry, Inputs, Output, RebuildReport};
 pub use sequence::IN_WORK;
 pub use units::{AngleUnit, LengthUnit, Units};
 pub use value::{IDENTITY, MAX_POINTS, MAX_SUB_NAME, MAX_SUB_REFS, Param, SubList, SubRef, Value};

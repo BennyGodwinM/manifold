@@ -2,6 +2,7 @@
 
 mod recovery;
 
+use mf_diag::msg;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,8 +14,8 @@ use mf_doc::{
     write_recovery,
 };
 use mf_feat::{
-    DISP_TAG, DisplayCache, lod_fingerprint, new_part_template, new_product_template,
-    node_fingerprint,
+    DISP_TAG, DisplayCache, FeatureRegistry, lod_fingerprint, new_part_template,
+    new_product_template, node_fingerprint,
 };
 use serde_json::json;
 
@@ -37,7 +38,10 @@ pub struct AutosaveReport {
 }
 
 /// The display cache of an open document.
-fn display_cache(open: &OpenDocument) -> Result<DisplayCache, SessionError> {
+fn display_cache(
+    open: &OpenDocument,
+    features: &FeatureRegistry,
+) -> Result<DisplayCache, SessionError> {
     let lod_fingerprint = match open.mode {
         Mode::Lightweight => open.lod_fingerprint,
         Mode::Design => lod_fingerprint(open.cache.lods())?,
@@ -51,6 +55,14 @@ fn display_cache(open: &OpenDocument) -> Result<DisplayCache, SessionError> {
             continue;
         }
         let mut entry = shown.entry.clone();
+        if open.mode == Mode::Design
+            && open
+                .document
+                .node(id)
+                .is_some_and(|n| display::is_body(features, n))
+        {
+            entry.fingerprint = display::body_fingerprint(&open.document, id);
+        }
         entry.keys.retain(|&key| match open.cache.get(key) {
             Some(meshes) => {
                 out.shapes.insert(key, meshes.clone());
@@ -64,8 +76,8 @@ fn display_cache(open: &OpenDocument) -> Result<DisplayCache, SessionError> {
 }
 
 /// Sections written beside the tree.
-fn sections(open: &OpenDocument) -> Result<Vec<Section>, SessionError> {
-    let mut out = vec![display_cache(open)?.to_section()?];
+fn sections(open: &OpenDocument, features: &FeatureRegistry) -> Result<Vec<Section>, SessionError> {
+    let mut out = vec![display_cache(open, features)?.to_section()?];
     out.extend(open.extra.iter().cloned());
     Ok(out)
 }
@@ -89,8 +101,9 @@ fn journal(
     folder: &Path,
     key: &str,
     retain: usize,
+    features: &FeatureRegistry,
 ) -> Result<PathBuf, SessionError> {
-    let sections = sections(open)?;
+    let sections = sections(open, features)?;
     if let Some(path) = open.path.clone()
         && claim(open, &recovery_path(&path))?
     {
@@ -102,7 +115,7 @@ fn journal(
         return Ok(write_recovery(target, &open.document, &sections)?);
     }
     if !claim(open, &unsaved_recovery_path(folder, key))? {
-        return Err(failed("another instance holds the recovery journal"));
+        return Err(failed(msg!("session.file.journal_held")));
     }
     let target = RecoveryTarget::Unsaved { folder, key };
     Ok(write_recovery(target, &open.document, &sections)?)
@@ -212,6 +225,9 @@ impl Session {
                         entry,
                         ..Shown::default()
                     };
+                    if shown.entry.error.is_some() {
+                        open.shown_errors.insert(node);
+                    }
                     open.shown.insert(node, shown);
                 }
             }
@@ -284,7 +300,7 @@ impl Session {
             .open_ref()?
             .path
             .clone()
-            .ok_or_else(|| failed("the document has no file yet; use save as"))?;
+            .ok_or_else(|| failed(msg!("session.file.no_path")))?;
         self.write(path, thumbnail)
     }
 
@@ -301,7 +317,10 @@ impl Session {
         let path = std::path::absolute(path)?;
         let id = self.active_id()?;
         if self.document_at(&path).is_some_and(|other| other != id) {
-            return Err(failed(format!("'{}' is open", path.display())));
+            return Err(failed(msg!(
+                "session.file.open",
+                path = path.display().to_string()
+            )));
         }
         self.write(path, thumbnail)
     }
@@ -309,10 +328,14 @@ impl Session {
     fn write(&mut self, path: PathBuf, thumbnail: Option<&[u8]>) -> Result<Report, SessionError> {
         let id = self.active_id()?;
         let retain = self.options.kept_recoveries;
-        let open = self.open_mut()?;
+        let features = &self.features;
+        let open = self
+            .documents
+            .get_mut(&id)
+            .ok_or(SessionError::UnknownDocument(id))?;
         if let Some(png) = thumbnail {
             if !png.starts_with(PNG_MAGIC) {
-                return Err(failed("the thumbnail is not a PNG image"));
+                return Err(failed(msg!("session.file.thumbnail")));
             }
             open.extra.retain(|s| s.tag() != THUMBNAIL_TAG);
             open.extra
@@ -328,7 +351,7 @@ impl Session {
         {
             keep_recovery(&path, retain)?;
         }
-        save_document(&path, &open.document, &sections(open)?)?;
+        save_document(&path, &open.document, &sections(open, features)?)?;
         if let Some(journal) = open.journal.take() {
             remove_file(&journal);
         }

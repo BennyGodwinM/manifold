@@ -1,5 +1,7 @@
 //! Macro recording as JSON lines.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use serde::{Deserialize, Serialize};
 
 use crate::registry::{Args, CommandError};
@@ -15,14 +17,31 @@ pub struct RecordedCommand {
 /// Why a macro could not be replayed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplayError {
-    #[error("line {line}: {reason}")]
-    Parse { line: usize, reason: String },
-    #[error("line {line} (after {done} commands): {source}")]
+    #[error("{}", self.msg())]
+    Parse { line: usize, reason: Msg },
+    #[error("{}", self.msg())]
     Command {
         line: usize,
         done: usize,
         source: CommandError,
     },
+}
+
+impl ReplayError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Parse { line, reason } => {
+                msg!("cmd.replay.line", line = *line, cause = reason.clone())
+            }
+            Self::Command { line, done, source } => msg!(
+                "cmd.replay.command",
+                line = *line,
+                done = *done,
+                cause = source.msg()
+            ),
+        }
+    }
 }
 
 /// Collects executed commands while switched on.
@@ -88,7 +107,7 @@ impl Recorder {
                     .map(|c| (i + 1, c))
                     .map_err(|e| ReplayError::Parse {
                         line: i + 1,
-                        reason: e.to_string(),
+                        reason: Msg::verbatim(e),
                     })
             })
             .collect()

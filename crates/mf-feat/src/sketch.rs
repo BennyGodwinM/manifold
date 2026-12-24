@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Inputs, Value};
 use mf_geom::ParamCurve;
 use mf_math::{Aabb3, DVec3, Frame, Tol};
@@ -28,6 +30,10 @@ const MAX_SEGMENTS: usize = 2048;
 const TURN: f64 = 0.1;
 /// Most dashes of one construction curve.
 const MAX_DASHES: usize = 4096;
+/// Chord deviation of a drawn curve when no level of detail is given (mm).
+const FALLBACK_CHORD: f64 = 0.05;
+/// Most conflicting constraints a message lists.
+const LISTED_CONSTRAINTS: usize = 8;
 
 /// Result of evaluating a sketch.
 #[derive(Debug, Clone)]
@@ -46,65 +52,66 @@ pub struct SketchOutput {
 ///
 /// # Errors
 /// The sketch cannot be written.
-pub fn sketch_value(sketch: &Sketch) -> Result<Value, String> {
+pub fn sketch_value(sketch: &Sketch) -> Result<Value, Msg> {
     serde_json::to_value(sketch)
         .map(Value::Data)
-        .map_err(|e| e.to_string())
+        .map_err(Msg::verbatim)
 }
 
 /// The sketch of a parameter value.
 ///
 /// # Errors
 /// The value is not a sound sketch.
-pub fn read_sketch(value: &Value) -> Result<Sketch, String> {
+pub fn read_sketch(value: &Value) -> Result<Sketch, Msg> {
     let Value::Data(json) = value else {
-        return Err("expected sketch data".into());
+        return Err(msg!("feat.expected.sketch_data"));
     };
-    serde_json::from_value(json.clone()).map_err(|e| format!("bad sketch: {e}"))
+    serde_json::from_value(json.clone())
+        .map_err(|e| msg!("feat.sketch.bad", reason = e.to_string()))
 }
 
-fn list(ids: &[mf_sketch::ConstraintId]) -> String {
-    let ids: Vec<String> = ids.iter().take(8).map(ToString::to_string).collect();
-    ids.join(", ")
+fn list(ids: &[mf_sketch::ConstraintId]) -> Arg {
+    let ids = ids.iter().take(LISTED_CONSTRAINTS);
+    Arg::List(ids.map(|id| Arg::Text(id.to_string())).collect())
 }
 
-fn frame_of(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<Frame, String> {
+fn frame_of(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<Frame, Msg> {
     match p.value("support")? {
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(frame)) => Ok(*frame),
-            _ => Err(format!("the support {id} is not a plane")),
+            _ => Err(msg!("feat.sketch.support_not_plane", id = id.to_string())),
         },
         Value::SubShape(r) => {
             let Some(FeatureOutput::Solid(body)) = inputs.get_as::<FeatureOutput>(r.node) else {
-                return Err(format!("the support feature {} has no solid", r.node));
+                return Err(msg!("feat.sketch.no_solid", id = r.node.to_string()));
             };
             let found = refs::resolve(body, r, p.margin, tol)?;
             let SubShapeId::Face(face) = found.id else {
-                return Err("the support must be a plane or a planar face".into());
+                return Err(msg!("feat.sketch.support"));
             };
             refs::face_frame(body, face, tol)
         }
-        _ => Err("the support must be a plane or a planar face".into()),
+        _ => Err(msg!("feat.sketch.support")),
     }
 }
 
-fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let frame = frame_of(p, inputs, tol)?;
     let mut sketch = read_sketch(p.value("sketch")?)?;
     let report = sketch
         .solve(tol, &SolverOptions::default())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.msg())?;
     match report.status {
         Status::Solved => {}
         Status::Conflicting => {
-            return Err(format!(
-                "the sketch constraints conflict (constraints {})",
-                list(&report.conflicting)
+            return Err(msg!(
+                "feat.sketch.conflict",
+                constraints = list(&report.conflicting)
             ));
         }
-        Status::NotConverged => return Err("the sketch could not be solved".into()),
+        Status::NotConverged => return Err(msg!("feat.sketch.unsolved")),
     }
-    let profiles = sketch.profiles(tol).map_err(|e| e.to_string())?;
+    let profiles = sketch.profiles(tol).map_err(|e| e.msg())?;
     Ok(FeatureOutput::Sketch(Arc::new(SketchOutput {
         frame,
         sketch,
@@ -139,7 +146,8 @@ impl SketchOutput {
         tol: &Tol,
     ) -> Result<Option<(ShapeKey, ShapeMeshes)>, FeatError> {
         let bad = |e: String| FeatError::Shape(e);
-        let chord = lods.levels().first().map_or(0.05, |l| l.chord_tol);
+        let levels = lods.levels();
+        let chord = levels.first().map_or(FALLBACK_CHORD, |l| l.chord_tol);
         let mut mesh = Mesh::default();
         let mut bounds = Aabb3::EMPTY;
         let curves = self.sketch.curves(tol).map_err(|e| bad(e.to_string()))?;

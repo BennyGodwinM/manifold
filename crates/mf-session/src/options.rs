@@ -46,6 +46,12 @@ pub struct SessionOptions {
     pub boolean: BooleanOptions,
     /// Most instances one pattern may have.
     pub max_pattern_instances: usize,
+    /// Half extent of the modelling range (mm): what reaches outside it is an
+    /// error on its node.
+    pub modelling_range: f64,
+    /// Megabytes of earlier results kept per document, so that undo and
+    /// values set back need no computing.
+    pub result_cache_mb: usize,
 }
 
 impl Default for SessionOptions {
@@ -54,11 +60,11 @@ impl Default for SessionOptions {
             lods: LodSet::default(),
             default_color: [0.62, 0.66, 0.72, 1.0],
             undo_depth: mf_doc::DEFAULT_UNDO_DEPTH,
-            spare_shapes: 256,
+            spare_shapes: 4096,
             delta_history: 64,
             max_instances: 1_000_000,
             max_link_depth: 16,
-            mass_accuracy: 1e-9,
+            mass_accuracy: DEFAULT_MASS_ACCURACY,
             recovery_dir: std::env::temp_dir().join("manifold-recovery"),
             kept_recoveries: mf_doc::DEFAULT_KEPT_RECOVERIES,
             units: Units::default(),
@@ -67,6 +73,8 @@ impl Default for SessionOptions {
             max_pattern_instances: mf_feat::pattern::DEFAULT_MAX_PATTERN_INSTANCES,
             max_sketch_entities: 20_000,
             max_sketch_ops: 10_000,
+            modelling_range: mf_feat::DEFAULT_MODELLING_RANGE,
+            result_cache_mb: mf_doc::DEFAULT_CACHE_BUDGET >> 20,
             boolean: BooleanOptions {
                 merge_faces: true,
                 ..BooleanOptions::default()
@@ -76,6 +84,18 @@ impl Default for SessionOptions {
 }
 
 const COLOR: &str = "display.shape_color";
+/// Default of `model.mass_accuracy`: six digits more than a drawing states.
+const DEFAULT_MASS_ACCURACY: f64 = 1e-9;
+
+/// Finest chord tolerance offered (mm): below it a display mesh is mostly
+/// round-off.
+const FINEST_CHORD: f64 = 1e-4;
+/// Largest length a setting takes (mm), a thousand kilometres: past it the
+/// document tolerance is lost in the digits of an f64.
+const LARGEST_LENGTH: f64 = 1e9;
+/// Finest and coarsest relative accuracy of mass properties that can be asked
+/// for: the digits of an f64, and one percent.
+const MASS_ACCURACY_RANGE: (f64, f64) = (1e-12, 1e-2);
 
 impl SessionOptions {
     /// Declares the settings this crate reads.
@@ -92,7 +112,7 @@ impl SessionOptions {
                 "Display",
                 &label("chord tolerance (mm)"),
                 level.chord_tol,
-                1e-4,
+                FINEST_CHORD,
                 100.0,
             ))?;
             settings.define(SettingDef::float(
@@ -142,6 +162,28 @@ impl SessionOptions {
             "Most instances",
             d.max_instances,
             10_000_000,
+        ))?;
+        settings.define(int(
+            "product.max_link_depth",
+            "Products",
+            "Deepest chain of referenced files",
+            d.max_link_depth,
+            1000,
+        ))?;
+        settings.define(int(
+            "display.delta_history",
+            "Display",
+            "View changes remembered before the view is rebuilt whole",
+            d.delta_history,
+            100_000,
+        ))?;
+        settings.define(SettingDef::float(
+            "model.mass_accuracy",
+            "Modelling",
+            "Relative accuracy of mass properties",
+            d.mass_accuracy,
+            MASS_ACCURACY_RANGE.0,
+            MASS_ACCURACY_RANGE.1,
         ))?;
         settings.define(SettingDef::text(
             "files.recovery_dir",
@@ -214,6 +256,39 @@ impl SessionOptions {
             d.max_sketch_ops,
             1_000_000,
         ))?;
+        settings.define(SettingDef::float(
+            "model.range",
+            "Modelling",
+            "Modelling range: half extent (mm)",
+            d.modelling_range,
+            1.0,
+            LARGEST_LENGTH,
+        ))?;
+        settings.define(int(
+            "model.result_cache_mb",
+            "Modelling",
+            "Memory for earlier results (MB)",
+            d.result_cache_mb,
+            1_000_000,
+        ))?;
+        if let Some(level) = d.lods.levels().first() {
+            settings.define(SettingDef::float(
+                "tess.reference_size",
+                "Display",
+                "Body size up to which chord tolerances apply as given (mm)",
+                level.reference_size,
+                1.0,
+                LARGEST_LENGTH,
+            ))?;
+            settings.define(SettingDef::int(
+                "tess.max_points_per_face",
+                "Display",
+                "Most mesh points on one face",
+                i64::try_from(level.max_points_per_face).unwrap_or(16),
+                16,
+                4_000_000,
+            ))?;
+        }
         Ok(())
     }
 
@@ -237,6 +312,15 @@ impl SessionOptions {
                 if let Some(v) = settings.get_int(&id("segments")) {
                     level.min_segments_per_circle = u32::try_from(v).unwrap_or(3);
                 }
+                if let Some(v) = settings.get_float("tess.reference_size") {
+                    level.reference_size = v;
+                }
+                if let Some(v) = settings
+                    .get_int("tess.max_points_per_face")
+                    .and_then(|v| usize::try_from(v).ok())
+                {
+                    level.max_points_per_face = v;
+                }
                 level
             })
             .collect();
@@ -252,6 +336,11 @@ impl SessionOptions {
         out.spare_shapes = count("display.spare_shapes").unwrap_or(out.spare_shapes);
         out.max_instances = count("product.max_instances").unwrap_or(out.max_instances);
         out.kept_recoveries = count("files.kept_recoveries").unwrap_or(out.kept_recoveries);
+        out.max_link_depth = count("product.max_link_depth").unwrap_or(out.max_link_depth);
+        out.delta_history = count("display.delta_history").unwrap_or(out.delta_history);
+        if let Some(v) = settings.get_float("model.mass_accuracy") {
+            out.mass_accuracy = v;
+        }
         out.boolean.max_faces = count("model.boolean_max_faces").unwrap_or(out.boolean.max_faces);
         out.boolean.max_face_pairs =
             count("model.boolean_max_face_pairs").unwrap_or(out.boolean.max_face_pairs);
@@ -262,6 +351,10 @@ impl SessionOptions {
             count("model.max_pattern_instances").unwrap_or(out.max_pattern_instances);
         out.max_sketch_entities = count("sketch.max_entities").unwrap_or(out.max_sketch_entities);
         out.max_sketch_ops = count("sketch.max_ops").unwrap_or(out.max_sketch_ops);
+        out.result_cache_mb = count("model.result_cache_mb").unwrap_or(out.result_cache_mb);
+        if let Some(v) = settings.get_float("model.range") {
+            out.modelling_range = v;
+        }
         if let Some(v) = settings.get_float("model.reference_margin") {
             out.reference_margin = v;
         }

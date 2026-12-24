@@ -1,10 +1,12 @@
 //! Building the body again with the same topology on new surfaces.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mf_geom::{Line2, ParamCurve, Surface};
 use mf_math::{DVec2, DVec3, Interval};
-use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, FaceId, FaceName, TopoError, VertexId};
+use mf_topo::{
+    Body, BodyBuilder, BodyKind, Carried, CoedgeSpec, FaceId, FaceName, TopoError, VertexId,
+};
 
 use super::Cx;
 use super::edges::{Refit, refit};
@@ -49,6 +51,21 @@ fn new_points(
             guided.push((id, faces[0]));
         }
     }
+    // The guided edges ending at each vertex, in order, and the vertices of
+    // degenerate coedges.
+    let mut ending: BTreeMap<VertexId, Vec<(mf_topo::EdgeId, FaceId, f64)>> = BTreeMap::new();
+    for &(id, face) in &guided {
+        let e = body.edge(id).ok_or_else(|| missing(cx))?;
+        for (end, t) in [(e.start, e.range.lo), (e.end, e.range.hi)] {
+            ending.entry(end).or_default().push((id, face, t));
+        }
+    }
+    let degenerate_at: BTreeSet<VertexId> = body
+        .coedge_ids()
+        .filter_map(|c| body.coedge(c))
+        .filter(|c| c.edge.is_none())
+        .filter_map(|c| c.vertex)
+        .collect();
     let mut out = Vec::new();
     for v in body.vertex_ids() {
         let old = body.vertex(v).ok_or_else(|| missing(cx))?.point;
@@ -58,26 +75,19 @@ fn new_points(
             continue;
         }
         let around: Vec<&Surface> = faces.iter().map(|f| &surfaces[f.0 as usize]).collect();
-        let singular = body.coedge_ids().any(|c| {
-            body.coedge(c)
-                .is_some_and(|c| c.edge.is_none() && c.vertex == Some(v))
-        });
-        if singular && let [only] = around[..] {
+        if degenerate_at.contains(&v)
+            && let [only] = around[..]
+        {
             out.push(singular_point(only, old).ok_or_else(|| missing(cx))?);
             continue;
         }
         let mut guides = Vec::new();
-        for &(id, face) in &guided {
+        for &(id, face, t) in ending.get(&v).into_iter().flatten() {
             let e = body.edge(id).ok_or_else(|| missing(cx))?;
-            for (end, t) in [(e.start, e.range.lo), (e.end, e.range.hi)] {
-                if end != v {
-                    continue;
-                }
-                let surface = &body.face(face).ok_or_else(|| missing(cx))?.surface;
-                let n = solve::signed(surface, old, cx.tol).1;
-                if let Some(across) = n.cross(e.curve.derivs(t)[1]).try_normalize() {
-                    guides.push((across, old));
-                }
+            let surface = &body.face(face).ok_or_else(|| missing(cx))?.surface;
+            let n = solve::signed(surface, old, cx.tol).1;
+            if let Some(across) = n.cross(e.curve.derivs(t)[1]).try_normalize() {
+                guides.push((across, old));
             }
         }
         out.push(solve::meet(cx, &around, &guides, old).ok_or_else(|| {
@@ -210,11 +220,18 @@ pub(super) fn run(
         );
         ids.insert(id, (i, new));
     }
+    // Faces that come out as they went in need no second look.
+    let mut carried = Vec::new();
     for (i, fid) in body.face_ids().enumerate() {
         let face = body.face(fid).ok_or_else(|| missing(cx))?;
         let surface = &surfaces[i];
         let name = names.map_or(face.name, |n| n[i]);
         let new = b.face(surface.clone(), face.reversed, name);
+        carried.push(Carried {
+            face: new,
+            source: 0,
+            from: fid,
+        });
         for &l in &face.loops {
             let mut specs: Vec<CoedgeSpec> = Vec::new();
             for c in body.coedges_of_loop(l) {
@@ -244,7 +261,12 @@ pub(super) fn run(
             b.add_loop(new, specs);
         }
     }
-    let built = b.build(cx.tol).map_err(|source| match source {
+    let built = if cx.opts.full_check {
+        b.build(cx.tol)
+    } else {
+        b.build_carrying(cx.tol, &[body], &carried)
+    };
+    let built = built.map_err(|source| match source {
         TopoError::Invalid(defects) => cx.invalid(format!(
             "the change is too large for the part: the result would be invalid ({})",
             defects.first().map(ToString::to_string).unwrap_or_default()

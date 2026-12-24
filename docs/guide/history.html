@@ -95,7 +95,8 @@
 </figure>
 
 <h2>Suppress and delete</h2>
-<p><em>Suppress</em> switches a feature off and keeps it; its name is struck through. <em>Activate</em> brings it back. <em>Delete</em> on a feature that others use lists them and asks whether to delete them too, keep them (they then report the missing reference) or cancel.</p>
+<p><em>Suppress</em> switches a feature off and keeps it; its name is struck through. <em>Activate</em> brings it back.</p>
+<p><em>Delete</em> on something that others use lists them and asks what to do: <em>Delete All</em> removes them too, in the same undo step; <em>Keep Dependents</em> removes only what you chose, and the others then report the missing reference; <em>Cancel</em> changes nothing. The question starts on <em>Cancel</em>; the setting <em>Deleting what others use starts on</em> can start it on one of the other two. Deleting a body or another container lists what goes with it and asks first. In a script, give <code>feature.delete</code> the argument <code>dependents</code>: <code>refuse</code> (the default), <code>delete</code> or <code>keep</code> (see <a href="scripting.html">Scripting</a>).</p>
 <figure>
 <img src="../assets/guide/history-suppressed.png" width="1600" height="720" alt="Hole.1 struck through in the tree and no hole in the block." />
 <figcaption>A suppressed hole.</figcaption>

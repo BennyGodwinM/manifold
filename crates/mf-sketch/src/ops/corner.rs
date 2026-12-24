@@ -174,7 +174,7 @@ impl Sketch {
 
     fn corner_legs(&self, a: EntityId, b: EntityId, tol: &Tol) -> Result<[Leg; 2], SketchError> {
         if a == b {
-            return Err(SketchError::Operation("a corner needs two curves"));
+            return Err(SketchError::Operation("sketch.corner_two_curves"));
         }
         let ends = |id: EntityId| -> Result<[EntityId; 2], SketchError> {
             match self.editable(id)? {
@@ -183,7 +183,7 @@ impl Sketch {
                 }
                 _ => Err(SketchError::WrongKind {
                     id,
-                    expected: "a line or arc",
+                    expected: "sketch.kind.line_or_arc",
                 }),
             }
         };
@@ -199,7 +199,7 @@ impl Sketch {
             }
         }
         let Some((i, j)) = found else {
-            return Err(SketchError::Operation("the curves do not share a corner"));
+            return Err(SketchError::Operation("sketch.no_shared_corner"));
         };
         let leg = |id, e: [EntityId; 2], which: usize| -> Result<Leg, SketchError> {
             Ok(Leg {
@@ -255,7 +255,7 @@ impl Sketch {
             }
         }
         let Some((_, x, qa, qb, ccw)) = best else {
-            return Err(SketchError::Operation("no fillet of this radius fits"));
+            return Err(SketchError::Operation("sketch.no_fillet_fits"));
         };
         let [pa, pb] = match trim {
             CornerTrim::All => self.cut_corner([&la, &lb], [qa, qb])?,
@@ -298,7 +298,7 @@ impl Sketch {
         tol: &Tol,
     ) -> Result<(), SketchError> {
         let legs = self.corner_legs(a, b, tol)?;
-        let too_far = SketchError::Operation("the chamfer is longer than the curve");
+        let too_far = SketchError::Operation("sketch.chamfer_too_long");
         let mut q = [DVec2::ZERO; 2];
         for ((leg, &d), out) in legs.iter().zip(&d).zip(&mut q) {
             let (from, to) = (leg.corner(), leg.far_param());
@@ -315,7 +315,7 @@ impl Sketch {
             }
         }
         if q[0].distance(q[1]) <= tol.linear {
-            return Err(SketchError::Operation("the chamfer has no length"));
+            return Err(SketchError::Operation("sketch.chamfer_no_length"));
         }
         let corner = legs[0].point;
         let [pa, pb] = self.cut_corner([&legs[0], &legs[1]], q)?;

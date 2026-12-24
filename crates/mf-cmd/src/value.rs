@@ -1,5 +1,7 @@
 //! Typed setting values, their constraints and JSON form.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use serde_json::Value;
 
 /// A setting's value.
@@ -40,23 +42,23 @@ impl SettingKind {
     }
 
     /// Check a value against this kind, returning why it is rejected.
-    pub fn check(&self, value: &SettingValue) -> Result<(), String> {
+    pub fn check(&self, value: &SettingValue) -> Result<(), Msg> {
         match (self, value) {
             (Self::Bool, SettingValue::Bool(_))
             | (Self::Text, SettingValue::Text(_))
             | (Self::Color, SettingValue::Color(_)) => Ok(()),
             (Self::Int { min, max }, SettingValue::Int(v)) => {
                 if min.is_some_and(|m| *v < m) || max.is_some_and(|m| *v > m) {
-                    Err(format!("{v} is outside the allowed range"))
+                    Err(msg!("cmd.setting.range", value = *v))
                 } else {
                     Ok(())
                 }
             }
             (Self::Float { min, max }, SettingValue::Float(v)) => {
                 if !v.is_finite() {
-                    Err("value must be a finite number".to_owned())
+                    Err(msg!("cmd.setting.finite"))
                 } else if min.is_some_and(|m| *v < m) || max.is_some_and(|m| *v > m) {
-                    Err(format!("{v} is outside the allowed range"))
+                    Err(msg!("cmd.setting.range", value = *v))
                 } else {
                     Ok(())
                 }
@@ -65,10 +67,14 @@ impl SettingKind {
                 if choices.iter().any(|c| c == v) {
                     Ok(())
                 } else {
-                    Err(format!("'{v}' is not one of {}", choices.join(", ")))
+                    Err(msg!(
+                        "cmd.setting.choice",
+                        value = v,
+                        choices = choices.join(", ")
+                    ))
                 }
             }
-            _ => Err(format!("expected a {} value", self.type_name())),
+            _ => Err(msg!("cmd.setting.type", kind = self.type_name())),
         }
     }
 

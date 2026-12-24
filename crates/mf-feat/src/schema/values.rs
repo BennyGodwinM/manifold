@@ -3,8 +3,8 @@
 use super::*;
 
 /// Reads `[x, y, z]`-like arrays of `N` finite numbers.
-pub(super) fn numbers<const N: usize>(json: &Json) -> Result<[f64; N], String> {
-    let wrong = || format!("expected an array of {N} numbers");
+pub(super) fn numbers<const N: usize>(json: &Json) -> Result<[f64; N], Msg> {
+    let wrong = || msg!("feat.expected.array", count = N);
     let array = json.as_array().filter(|a| a.len() == N).ok_or_else(wrong)?;
     let mut out = [0.0; N];
     for (o, v) in out.iter_mut().zip(array) {
@@ -18,27 +18,26 @@ pub(super) fn numbers<const N: usize>(json: &Json) -> Result<[f64; N], String> {
 ///
 /// # Errors
 /// The value is not a well-formed list of 3 to [`MAX_PROFILE_POINTS`] points.
-pub fn profile_points(value: &Value) -> Result<Vec<[f64; 2]>, String> {
+pub fn profile_points(value: &Value) -> Result<Vec<[f64; 2]>, Msg> {
     let points: Vec<[f64; 2]> = match value {
         Value::Points2(points) => {
             if points.len() > MAX_PROFILE_POINTS {
-                return Err(format!("a profile needs 3 to {MAX_PROFILE_POINTS} points"));
+                return Err(msg!("feat.points.count", limit = MAX_PROFILE_POINTS));
             }
             points.clone()
         }
         Value::Text(text) if text.len() > MAX_PROFILE_TEXT => {
-            return Err("profile is too large".into());
+            return Err(msg!("feat.points.large"));
         }
-        Value::Text(text) => {
-            serde_json::from_str(text).map_err(|e| format!("bad point list: {e}"))?
-        }
-        _ => return Err("expected a list of points".into()),
+        Value::Text(text) => serde_json::from_str(text)
+            .map_err(|e| msg!("feat.points.bad", reason = e.to_string()))?,
+        _ => return Err(msg!("feat.expected.points")),
     };
     if !(3..=MAX_PROFILE_POINTS).contains(&points.len()) {
-        return Err(format!("a profile needs 3 to {MAX_PROFILE_POINTS} points"));
+        return Err(msg!("feat.points.count", limit = MAX_PROFILE_POINTS));
     }
     if points.iter().flatten().any(|v| !v.is_finite()) {
-        return Err("profile point is not finite".into());
+        return Err(msg!("feat.points.not_finite"));
     }
     Ok(points)
 }
@@ -63,14 +62,14 @@ impl ParamSpec {
     ///
     /// # Errors
     /// Wrong type, or outside the limits.
-    pub fn parse_json(&self, json: &Json) -> Result<Value, String> {
+    pub fn parse_json(&self, json: &Json) -> Result<Value, Msg> {
         if json.is_null() && (self.is_required() || self.optional) {
             return Ok(self.default.clone());
         }
         let number = || {
             json.as_f64()
                 .filter(|v| v.is_finite())
-                .ok_or_else(|| "expected a number".to_owned())
+                .ok_or_else(|| msg!("feat.expected.number"))
         };
         let value = match self.ty {
             ValueType::Features => features_value(json)?,
@@ -78,15 +77,21 @@ impl ParamSpec {
             ValueType::Length => Value::Length(number()?),
             ValueType::Angle => Value::Angle(number()?),
             ValueType::Real => Value::Real(number()?),
-            ValueType::Int => Value::Int(json.as_i64().ok_or("expected a whole number")?),
-            ValueType::Bool => Value::Bool(json.as_bool().ok_or("expected true or false")?),
-            ValueType::Text => Value::Text(json.as_str().ok_or("expected text")?.to_owned()),
+            ValueType::Int => Value::Int(json.as_i64().ok_or_else(|| msg!("feat.expected.whole"))?),
+            ValueType::Bool => {
+                Value::Bool(json.as_bool().ok_or_else(|| msg!("feat.expected.flag"))?)
+            }
+            ValueType::Text => Value::Text(
+                json.as_str()
+                    .ok_or_else(|| msg!("feat.expected.text"))?
+                    .to_owned(),
+            ),
             ValueType::Point => Value::Point(numbers(json)?),
             ValueType::Vector => Value::Vector(numbers(json)?),
             ValueType::Transform => Value::Transform(numbers(json)?),
             ValueType::Profile => {
                 if json.as_array().is_none_or(|a| a.len() > MAX_PROFILE_POINTS) {
-                    return Err("expected a list of points".into());
+                    return Err(msg!("feat.expected.points"));
                 }
                 let points = json
                     .as_array()
@@ -101,7 +106,8 @@ impl ParamSpec {
                 None => sub_shape(json)?,
             },
             ValueType::SketchRef => Value::Ref(NodeId(
-                json.as_u64().ok_or("expected the node id of a sketch")?,
+                json.as_u64()
+                    .ok_or_else(|| msg!("feat.expected.sketch_node"))?,
             )),
             ValueType::SketchData => Value::Data(json.clone()),
             ValueType::Elements => Value::Data(json.clone()),
@@ -117,7 +123,9 @@ impl ParamSpec {
             ValueType::OtherThickness => thickness_groups(json)?,
             ValueType::Direction => match json {
                 Json::Array(_) => Value::Vector(numbers(json)?),
-                Json::Number(_) => Value::Ref(NodeId(json.as_u64().ok_or("expected a node id")?)),
+                Json::Number(_) => Value::Ref(NodeId(
+                    json.as_u64().ok_or_else(|| msg!("feat.expected.node"))?,
+                )),
                 _ => sub_shape(json)?,
             },
         };
@@ -129,19 +137,21 @@ impl ParamSpec {
     ///
     /// # Errors
     /// A description of the mismatch.
-    pub fn check(&self, value: &Value) -> Result<(), String> {
+    pub fn check(&self, value: &Value) -> Result<(), Msg> {
         let within = |v: f64| {
             if !v.is_finite() {
-                Err("number is not finite".to_owned())
-            } else if self.min.is_some_and(|m| v < m) {
-                Err(format!(
-                    "{v} is below the minimum {}",
-                    self.min.unwrap_or(v)
+                Err(msg!("feat.number_not_finite"))
+            } else if let Some(m) = self.min.filter(|&m| v < m) {
+                Err(msg!(
+                    "feat.below_minimum",
+                    value = self.quantity(v),
+                    limit = self.quantity(m)
                 ))
-            } else if self.max.is_some_and(|m| v > m) {
-                Err(format!(
-                    "{v} is above the maximum {}",
-                    self.max.unwrap_or(v)
+            } else if let Some(m) = self.max.filter(|&m| v > m) {
+                Err(msg!(
+                    "feat.above_maximum",
+                    value = self.quantity(v),
+                    limit = self.quantity(m)
                 ))
             } else {
                 Ok(())
@@ -160,13 +170,17 @@ impl ParamSpec {
                 if self.choices.is_empty() || self.choices.contains(t) {
                     Ok(())
                 } else {
-                    Err(format!("'{t}' is not one of: {}", self.choices.join(", ")))
+                    Err(msg!(
+                        "feat.not_a_choice",
+                        value = t,
+                        choices = self.choices.join(", ")
+                    ))
                 }
             }
             (ValueType::Edges, Value::SubShapes(list)) if !list.items().is_empty() => Ok(()),
-            (ValueType::Edges, _) => Err("a list of edges is required".to_owned()),
+            (ValueType::Edges, _) => Err(msg!("feat.required.edges")),
             (ValueType::Faces, Value::SubShapes(list)) if !list.items().is_empty() => Ok(()),
-            (ValueType::Faces, _) => Err("a list of faces is required".to_owned()),
+            (ValueType::Faces, _) => Err(msg!("feat.required.faces")),
             (ValueType::OtherThickness, Value::ValuedSubShapes { list, values })
                 if list.items().len() == values.len() =>
             {
@@ -187,17 +201,26 @@ impl ParamSpec {
             (ValueType::Support | ValueType::SketchRef, Value::Ref(_))
             | (ValueType::Support | ValueType::Axis, Value::SubShape(_))
             | (ValueType::Axis, Value::Ref(_) | Value::Int(_)) => Ok(()),
-            (ValueType::Support, _) => Err("a plane or planar face is required".to_owned()),
-            (ValueType::SketchRef, _) => Err("a sketch is required".to_owned()),
+            (ValueType::Support, _) => Err(msg!("feat.required.support")),
+            (ValueType::SketchRef, _) => Err(msg!("feat.required.sketch")),
             (ValueType::SketchData, v) => crate::sketch::read_sketch(v).map(drop),
             (ValueType::Elements, Value::Data(list)) => {
                 let ok = list
                     .as_array()
                     .is_some_and(|a| a.len() <= MAX_ELEMENTS && a.iter().all(Json::is_u64));
                 ok.then_some(())
-                    .ok_or_else(|| "expected a list of entity ids".to_owned())
+                    .ok_or_else(|| msg!("feat.expected.entities"))
             }
-            _ => Err(format!("expected a {:?} value", self.ty)),
+            _ => Err(msg!("feat.expected.value", kind = format!("{:?}", self.ty))),
+        }
+    }
+
+    /// A limit or value of this parameter in its unit.
+    fn quantity(&self, v: f64) -> Arg {
+        match self.unit {
+            UnitKind::Length => Arg::Length(v),
+            UnitKind::Angle => Arg::Angle(v),
+            UnitKind::None => Arg::Number(v),
         }
     }
 
@@ -233,14 +256,16 @@ impl ParamSpec {
 }
 
 /// Most places a pattern may leave out.
+/// Most skipped places a file or command may list; a guard against hostile
+/// input, far above any pattern.
 const MAX_PLACES: usize = 100_000;
 
 /// A node id or a list of them.
-pub(super) fn features_value(json: &Json) -> Result<Value, String> {
+pub(super) fn features_value(json: &Json) -> Result<Value, Msg> {
     let one = |v: &Json| {
         v.as_u64()
             .map(NodeId)
-            .ok_or_else(|| "expected the node id of a feature".to_owned())
+            .ok_or_else(|| msg!("feat.expected.feature_node"))
     };
     match json {
         Json::Array(list) if list.len() <= MAX_EDGES => list
@@ -253,7 +278,7 @@ pub(super) fn features_value(json: &Json) -> Result<Value, String> {
 }
 
 /// Checks a list of pattern places.
-pub(super) fn places(list: &Json) -> Result<(), String> {
+pub(super) fn places(list: &Json) -> Result<(), Msg> {
     let place = |p: &Json| {
         p.as_array()
             .is_some_and(|a| a.len() == 2 && a.iter().all(|v| v.as_u64().is_some_and(|v| v >= 1)))
@@ -261,5 +286,5 @@ pub(super) fn places(list: &Json) -> Result<(), String> {
     list.as_array()
         .is_some_and(|a| a.len() <= MAX_PLACES && a.iter().all(place))
         .then_some(())
-        .ok_or_else(|| "expected a list of places [i, j] counted from 1".to_owned())
+        .ok_or_else(|| msg!("feat.expected.places_counted"))
 }

@@ -142,7 +142,15 @@ impl Track<'_> {
                 .collect();
             while let Some(&next) = ahead.last() {
                 let found = self.unwrap(self.raw(next), value);
-                let turned = (found - value).abs().max_element();
+                // Only periodic parameters need close samples: theirs alone
+                // are taken from the samples, to choose the turn. A length
+                // parameter must not make the count grow with the size.
+                let step = (found - value).abs();
+                let turned = [self.surface.period_u(), self.surface.period_v()]
+                    .into_iter()
+                    .enumerate()
+                    .filter(|p| p.1.is_some())
+                    .fold(0.0, |m: f64, p| m.max(step[p.0]));
                 if turned > 0.5 && (next - last).abs() > 1e-9 * t.length() {
                     ahead.push(0.5 * (last + next));
                     continue;

@@ -45,10 +45,14 @@ fn steps(options: &Options) -> Result<Vec<Source>, Value> {
 
 fn read(path: &Path) -> Result<Vec<Source>, Value> {
     let file = path.display().to_string();
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| json!({"ok": false, "file": file, "line": 0, "error": e.to_string()}))?;
-    let parsed = script::parse(&text)
-        .map_err(|e| json!({"ok": false, "file": file, "line": e.line, "error": e.reason}))?;
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        let code = "batch.script_unreadable";
+        json!({"ok": false, "file": file, "line": 0, "code": code, "error": e.to_string()})
+    })?;
+    let parsed = script::parse(&text).map_err(|e| {
+        let code = "batch.script_invalid";
+        json!({"ok": false, "file": file, "line": e.line, "code": code, "error": e.reason})
+    })?;
     Ok(parsed
         .into_iter()
         .map(|(line, step)| Source {
@@ -70,13 +74,15 @@ pub fn execute(session: &mut Session, options: &Options) -> Value {
         match session.execute(&step.id, &step.args) {
             Ok(report) => results.push(json!({"id": step.id, "report": report})),
             Err(e) => {
-                let error = e.to_string();
+                let message = e.msg();
+                let error = message.render(&session.number_format());
                 log::error!("line {line}: {}: {error}", step.id);
                 return json!({
                     "ok": false,
                     "file": file,
                     "line": line,
                     "id": step.id,
+                    "code": message.code(),
                     "error": error,
                     "done": results.len(),
                 });
@@ -91,7 +97,11 @@ pub fn run(options: &Options) -> ExitCode {
     let config = match crate::app::load_config(dir.as_deref()) {
         Ok((config, _)) => config,
         Err(e) => {
-            println!("{}", json!({"ok": false, "error": e.to_string()}));
+            let code = "batch.config";
+            println!(
+                "{}",
+                json!({"ok": false, "code": code, "error": e.to_string()})
+            );
             return ExitCode::FAILURE;
         }
     };

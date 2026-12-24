@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mf_diag::{msg, msg::Arg, msg::Msg};
 use mf_doc::{
     Document, Evaluator, EvaluatorRegistry, Inputs, Node, NodeId, Output, Tolerance, Value,
 };
@@ -14,6 +15,7 @@ use mf_topo::Body;
 use crate::context::Context;
 use crate::error::FeatError;
 use crate::hash::hash_json;
+use crate::range;
 use crate::schema::{FeatureSchema, Produces, ValueType, profile_points};
 use crate::sketch::SketchOutput;
 
@@ -46,7 +48,13 @@ pub trait FeatureEval: Send + Sync {
     ///
     /// # Errors
     /// The reason; the node name is added by the registry.
-    fn evaluate(&self, node: &Node, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String>;
+    fn evaluate(&self, node: &Node, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg>;
+
+    /// The input whose result the node passes on unchanged, if it has
+    /// nothing to compute.
+    fn forwards(&self, _node: &Node, _inputs: &Inputs) -> Option<NodeId> {
+        None
+    }
 }
 
 /// All known feature kinds. Built-in kinds are present from the start.
@@ -80,23 +88,43 @@ impl Default for FeatureRegistry {
 struct Adapter {
     eval: Arc<dyn FeatureEval>,
     calls: Arc<AtomicUsize>,
+    context: Arc<Context>,
 }
 
 impl Evaluator for Adapter {
-    fn evaluate(&self, node: &Node, inputs: &Inputs) -> Result<Output, String> {
+    fn forwards(&self, node: &Node, inputs: &Inputs) -> Option<NodeId> {
+        self.eval.forwards(node, inputs)
+    }
+
+    fn weight(&self, output: &Output) -> usize {
+        output
+            .downcast_ref::<FeatureOutput>()
+            .map_or(1024, range::weight)
+    }
+
+    fn evaluate(&self, node: &Node, inputs: &Inputs) -> Result<Output, Msg> {
+        let at_node = |cause| {
+            let name = Arg::node(node.id.0, &node.name);
+            msg!("feat.at_node", node = name, cause = cause)
+        };
         self.calls.fetch_add(1, Ordering::Relaxed);
+        let limit = self.context.range();
+        range::check_node(node, limit).map_err(at_node)?;
         let tolerance = inputs.tolerance();
         let tol = Tol {
             linear: tolerance.linear,
             angular: tolerance.angular,
         };
         match self.eval.evaluate(node, inputs, &tol) {
-            Ok(output) => Ok(Arc::new(output)),
+            Ok(output) => {
+                range::check_output(&output, limit).map_err(at_node)?;
+                Ok(Arc::new(output))
+            }
             Err(reason) => {
                 let reason = crate::refs::missing_maker(node, inputs).unwrap_or(reason);
                 let called = |id| inputs.member(id).map(|(name, _)| name.to_owned());
                 let reason = crate::refs::named(&reason, &called);
-                Err(format!("{}: {reason}", node.name))
+                Err(at_node(reason))
             }
         }
     }
@@ -121,6 +149,17 @@ impl FeatureRegistry {
     /// Sets the most instances one pattern may have, for later rebuilds.
     pub fn set_max_pattern_instances(&self, max: usize) {
         self.context.set_max_instances(max);
+    }
+
+    /// The half extent of the modelling range (mm).
+    pub fn modelling_range(&self) -> f64 {
+        self.context.range()
+    }
+
+    /// Sets the modelling range for later rebuilds; a value that is not
+    /// positive is ignored.
+    pub fn set_modelling_range(&self, range: f64) {
+        self.context.set_range(range);
     }
 
     /// The options every boolean operation of a rebuild uses.
@@ -193,12 +232,25 @@ impl FeatureRegistry {
     /// document being rebuilt.
     pub fn evaluators(&self) -> EvaluatorRegistry {
         let mut out = EvaluatorRegistry::new();
+        // Everything an evaluator reads besides its node and inputs.
+        let settings = format!(
+            "{} {} {} {:?} {}",
+            self.context.reference_margin(),
+            self.context.max_instances(),
+            self.context.range(),
+            self.context.boolean(),
+            self.evals.len(),
+        );
+        if let Ok(salt) = hash_json(&settings) {
+            out.set_pure(salt);
+        }
         for (kind, eval) in &self.evals {
             out.register(
                 kind.clone(),
                 Arc::new(Adapter {
                     eval: eval.clone(),
                     calls: self.calls.clone(),
+                    context: self.context.clone(),
                 }),
             );
         }

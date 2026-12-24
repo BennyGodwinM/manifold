@@ -143,7 +143,8 @@ fn commit(s: &mut AppState, dialog: &Dialog) -> Result<(), String> {
         }
         steps.push(("param.set", args));
     }
-    let text = |e: mf_session::SessionError| e.to_string();
+    let format = s.session.number_format();
+    let text = |e: mf_session::SessionError| e.msg().render(&format);
     s.session.begin_preview().map_err(text)?;
     for (id, args) in &steps {
         if let Err(e) = s.session.execute(id, args) {
@@ -151,11 +152,14 @@ fn commit(s: &mut AppState, dialog: &Dialog) -> Result<(), String> {
             s.refresh_all();
             return Err(e.to_string());
         }
-        crate::doc::run::record(s, id, args);
     }
     s.session
         .commit_preview_as_one_step("edit parameter")
         .map_err(text)?;
+    // Only what was kept goes into a macro.
+    for (id, args) in &steps {
+        crate::doc::run::record(s, id, args);
+    }
     s.refresh_all();
     Ok(())
 }

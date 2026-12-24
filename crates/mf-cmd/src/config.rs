@@ -1,5 +1,7 @@
 //! The user's configuration file: settings, key bindings and action bar.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -20,13 +22,27 @@ const LAYOUT: &str = "action_bar";
 /// Why the configuration could not be read or written.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("{path}: {source}")]
+    #[error("{}", self.msg())]
     Io {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("configuration is not a valid JSON object: {0}")]
-    Format(String),
+    #[error("{}", self.msg())]
+    Format(Msg),
+}
+
+impl ConfigError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Io { path, source } => msg!(
+                "cmd.config.io",
+                path = path.display().to_string(),
+                reason = source.to_string()
+            ),
+            Self::Format(reason) => msg!("cmd.config.format", cause = reason.clone()),
+        }
+    }
 }
 
 /// Everything the user can customise.
@@ -71,9 +87,9 @@ impl UserConfig {
     /// Apply stored text; returns a warning for each rejected entry.
     pub fn load_str(&mut self, text: &str) -> Result<Vec<String>, ConfigError> {
         let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .map_err(|e| ConfigError::Format(e.to_string()))?;
+            .map_err(|e| ConfigError::Format(Msg::verbatim(e)))?;
         let Value::Object(mut root) = value else {
-            return Err(ConfigError::Format("top level is not an object".into()));
+            return Err(ConfigError::Format(msg!("cmd.config.not_object")));
         };
         let mut warnings = Vec::new();
         if let Some(Value::Object(map)) = root.remove(SETTINGS) {
@@ -90,7 +106,8 @@ impl UserConfig {
                     self.layout = layout;
                 }
                 Err(e) => {
-                    warnings.push(format!("action bar layout ignored: {e}"));
+                    let warning = msg!("cmd.config.layout_ignored", reason = e.to_string());
+                    warnings.push(warning.to_string());
                     root.insert("action_bar_rejected".into(), stored);
                 }
             }
@@ -118,7 +135,7 @@ impl UserConfig {
         };
         fs::create_dir_all(dir).map_err(io)?;
         let text = serde_json::to_string_pretty(&self.to_json())
-            .map_err(|e| ConfigError::Format(e.to_string()))?;
+            .map_err(|e| ConfigError::Format(Msg::verbatim(e)))?;
         let temp = dir.join(format!("{FILE_NAME}.tmp"));
         let mut file = fs::File::create(&temp).map_err(io)?;
         file.write_all(text.as_bytes()).map_err(io)?;

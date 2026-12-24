@@ -309,21 +309,79 @@ fn place(outer: &Ring, inner: &mut Ring, index: usize, period: DVec2, eps: f64) 
     found.is_some()
 }
 
+/// The box of the pcurves of a loop.
+fn outline(body: &Body, id: LoopId) -> Option<Aabb2> {
+    let mut out = Aabb2::EMPTY;
+    for (c, shift) in body.loop_uv(id).0 {
+        let c = body.coedge(c)?;
+        let b = c.pcurve.bounding_box(c.pcurve_range).ok()?;
+        out = out.union(&Aabb2 {
+            min: b.min + shift,
+            max: b.max + shift,
+        });
+    }
+    Some(out)
+}
+
+/// The loops to look at, by rank: all but those of `known` that lie away from
+/// every other. The outer loop stays in front.
+fn wanted(body: &Body, face: &Face, period: DVec2, known: &[bool], eps: f64) -> Vec<LoopId> {
+    let is_known = |l: &LoopId| known.get(l.index()) == Some(&true);
+    // A new outer loop must be tried against every inner one.
+    let new_outer = !face.loops.first().is_some_and(is_known);
+    if period != DVec2::ZERO || new_outer || !face.loops.iter().any(is_known) {
+        return face.loops.clone();
+    }
+    let fresh: Option<Vec<Aabb2>> = face
+        .loops
+        .iter()
+        .filter(|l| !is_known(l))
+        .map(|&l| outline(body, l))
+        .collect();
+    let Some(fresh) = fresh else {
+        return face.loops.clone();
+    };
+    face.loops
+        .iter()
+        .enumerate()
+        .filter(|&(rank, l)| {
+            rank == 0
+                || !is_known(l)
+                || outline(body, *l).is_none_or(|b| {
+                    let wide = b.inflate(4.0 * eps);
+                    fresh.iter().any(|f| wide.intersects(f))
+                })
+        })
+        .map(|x| *x.1)
+        .collect()
+}
+
 /// Every way the loops of one face are badly placed. `eps` is the tolerance in
-/// parameter units.
-fn examine(body: &Body, face: &Face, eps: f64) -> Vec<LoopFault> {
-    let mut rings = Vec::with_capacity(face.loops.len());
-    for (i, &l) in face.loops.iter().enumerate() {
+/// parameter units. Loops marked in `known` are taken to lie well among
+/// themselves; only what involves another loop is looked for.
+fn examine(body: &Body, face: &Face, eps: f64, known: &[bool]) -> Vec<LoopFault> {
+    let (pu, pv) = periods(&face.surface);
+    let period = DVec2::new(pu.unwrap_or(0.0), pv.unwrap_or(0.0));
+    let looked = wanted(body, face, period, known, eps);
+    let mut rings = Vec::with_capacity(looked.len());
+    for (i, &l) in looked.iter().enumerate() {
         match ring(body, l, i, eps) {
             Some(r) => rings.push(r),
             None => return Vec::new(),
         }
     }
+    let is_known: Vec<bool> = looked
+        .iter()
+        .map(|l| known.get(l.index()) == Some(&true))
+        .collect();
     let mut out = Vec::new();
-    let (pu, pv) = periods(&face.surface);
-    let period = DVec2::new(pu.unwrap_or(0.0), pv.unwrap_or(0.0));
     if let Some((outer, inners)) = rings.split_first_mut() {
         for (i, inner) in inners.iter_mut().enumerate() {
+            // Without periods nothing moves, so a pair already seen needs no
+            // second placing.
+            if period == DVec2::ZERO && is_known[0] && is_known[i + 1] {
+                continue;
+            }
             if !place(outer, inner, i + 1, period, eps) {
                 out.push(LoopFault::Outside(inner.id));
             }
@@ -339,6 +397,9 @@ fn examine(body: &Body, face: &Face, eps: f64) -> Vec<LoopFault> {
         for b in &all[i + 1..] {
             if b.bounds.min.x > a.bounds.max.x + eps {
                 break;
+            }
+            if is_known[a.ring] && is_known[b.ring] {
+                continue;
             }
             if a.ring == b.ring {
                 let (ua, ub) = (&rings[a.ring].uses[a.at], &rings[b.ring].uses[b.at]);
@@ -379,6 +440,7 @@ pub(crate) fn face_loops(
     face: &Face,
     (u, v): (Interval, Interval),
     tol: f64,
+    known: &[bool],
 ) -> Vec<LoopFault> {
     let d = face.surface.derivs(u.mid(), v.mid());
     let scale = d.du.length().max(d.dv.length());
@@ -387,12 +449,13 @@ pub(crate) fn face_loops(
     } else {
         tol
     };
-    examine(body, face, eps)
+    examine(body, face, eps, known)
 }
 
 /// Vertices whose faces do not form one fan, with the number of fans. Each
 /// corner of each loop joins two edge ends; a manifold vertex joins them all.
-pub(crate) fn split_vertices(body: &Body) -> Vec<(VertexId, usize)> {
+/// With `only`, just the vertices marked in it are looked at.
+pub(crate) fn split_vertices(body: &Body, only: Option<&[bool]>) -> Vec<(VertexId, usize)> {
     fn root(parent: &mut [usize], mut i: usize) -> usize {
         while parent[i] != i {
             parent[i] = parent[parent[i]];
@@ -401,27 +464,27 @@ pub(crate) fn split_vertices(body: &Body) -> Vec<(VertexId, usize)> {
         i
     }
     let d = body.data();
+    let wanted = |v: VertexId| only.is_none_or(|o| o.get(v.index()) == Some(&true));
     // Two nodes per edge: its start end and its end end.
     let mut parent: Vec<usize> = (0..2 * d.edges.len()).collect();
     // Loops made only of degenerate coedges are a fan of their own.
     let mut lone = vec![0usize; d.vertices.len()];
+    // (vertex, node) of the start and end of each coedge that has an edge.
+    let mut corners = Vec::new();
     for l in body.loop_ids() {
-        // (vertex, node) of the start and end of each coedge that has an edge.
-        let corners: Vec<_> = body
-            .coedges_of_loop(l)
-            .filter_map(|c| {
-                let c = &d.coedges[c.index()];
-                let e = c.edge?;
-                let edge = &d.edges[e.index()];
-                let start = (edge.start, 2 * e.index());
-                let end = (edge.end, 2 * e.index() + 1);
-                Some(if c.reversed {
-                    (end, start)
-                } else {
-                    (start, end)
-                })
+        corners.clear();
+        corners.extend(body.coedges_of_loop(l).filter_map(|c| {
+            let c = &d.coedges[c.index()];
+            let e = c.edge?;
+            let edge = &d.edges[e.index()];
+            let start = (edge.start, 2 * e.index());
+            let end = (edge.end, 2 * e.index() + 1);
+            Some(if c.reversed {
+                (end, start)
+            } else {
+                (start, end)
             })
-            .collect();
+        }));
         if corners.is_empty() {
             if let Some(v) = body
                 .coedges_of_loop(l)
@@ -434,7 +497,7 @@ pub(crate) fn split_vertices(body: &Body) -> Vec<(VertexId, usize)> {
         for (i, &(_, (v, end))) in corners.iter().enumerate() {
             let ((w, start), _) = corners[(i + 1) % corners.len()];
             // A break here is reported as a disconnected loop.
-            if v == w {
+            if v == w && wanted(v) {
                 let (a, b) = (root(&mut parent, end), root(&mut parent, start));
                 parent[a.max(b)] = a.min(b);
             }
@@ -443,14 +506,14 @@ pub(crate) fn split_vertices(body: &Body) -> Vec<(VertexId, usize)> {
     let mut fans = lone;
     for (i, e) in d.edges.iter().enumerate() {
         for (node, v) in [(2 * i, e.start), (2 * i + 1, e.end)] {
-            if root(&mut parent, node) == node {
+            if wanted(v) && root(&mut parent, node) == node {
                 fans[v.index()] += 1;
             }
         }
     }
     fans.into_iter()
         .enumerate()
-        .filter(|&(_, n)| n > 1)
         .map(|(v, n)| (VertexId::from_index(v), n))
+        .filter(|&(v, n)| n > 1 && wanted(v))
         .collect()
 }

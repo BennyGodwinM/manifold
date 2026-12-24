@@ -1,5 +1,7 @@
 //! The settings registry: typed keys with defaults, validation and JSON.
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value};
@@ -9,12 +11,25 @@ use crate::value::{SettingKind, SettingValue};
 /// Why a settings operation failed.
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum SettingError {
-    #[error("unknown setting '{0}'")]
+    #[error("{}", self.msg())]
     Unknown(String),
-    #[error("setting '{0}' is already defined")]
+    #[error("{}", self.msg())]
     Duplicate(String),
-    #[error("setting '{id}': {reason}")]
-    Invalid { id: String, reason: String },
+    #[error("{}", self.msg())]
+    Invalid { id: String, reason: Msg },
+}
+
+impl SettingError {
+    /// The message, with its stable code.
+    pub fn msg(&self) -> Msg {
+        match self {
+            Self::Unknown(id) => msg!("cmd.setting.unknown", id = id),
+            Self::Duplicate(id) => msg!("cmd.setting.duplicate", id = id),
+            Self::Invalid { id, reason } => {
+                msg!("cmd.setting.invalid", id = id, cause = reason.clone())
+            }
+        }
+    }
 }
 
 /// Definition of one setting.
@@ -264,7 +279,7 @@ impl Settings {
     fn apply_stored(&mut self, def: &SettingDef, json: Value) -> Option<String> {
         let checked = match def.kind.parse(&json) {
             Some(value) => def.kind.check(&value).map(|()| value),
-            None => Err(format!("expected a {} value", def.kind.type_name())),
+            None => Err(msg!("cmd.setting.type", kind = def.kind.type_name())),
         };
         match checked {
             Ok(value) => {
@@ -275,7 +290,7 @@ impl Settings {
             }
             Err(reason) => {
                 self.preserved.insert(def.id.clone(), json);
-                Some(format!("setting '{}': {reason}; using the default", def.id))
+                Some(msg!("cmd.setting.default_used", id = &def.id, cause = reason).to_string())
             }
         }
     }

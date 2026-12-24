@@ -105,7 +105,7 @@ impl Params {
             | Geometry::EllipseArc { center, .. } => self.pref(center),
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a centred curve",
+                expected: "sketch.kind.centred_curve",
             }),
         }
     }
@@ -122,7 +122,7 @@ impl Params {
             }),
             _ => Err(SketchError::WrongKind {
                 id,
-                expected: "a circle or arc",
+                expected: "sketch.kind.circle_or_arc",
             }),
         }
     }

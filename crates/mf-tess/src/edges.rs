@@ -52,6 +52,7 @@ pub(crate) fn steps_spanned(
 
 /// Whole segments needed for `x` grid steps, forgiving rounding noise.
 pub(crate) fn segments(x: f64, cap: usize) -> usize {
+    // Round-off of the step count, not a tolerance on the model.
     const NOISE: f64 = 1e-9;
     ((x * (1.0 - NOISE)).ceil().max(1.0) as usize).min(cap)
 }
@@ -64,10 +65,10 @@ pub(crate) fn sample_edge(
     options: &TessOptions,
 ) -> Result<EdgeSamples, TessError> {
     let fail = |reason| TessError::Edge { edge: id, reason };
-    let edge = body.edge(id).ok_or(fail("unknown edge"))?;
+    let edge = body.edge(id).ok_or(fail("tess.unknown_edge"))?;
     let (start, end) = match (body.vertex(edge.start), body.vertex(edge.end)) {
         (Some(a), Some(b)) => (a.point, b.point),
-        _ => return Err(fail("unknown vertex")),
+        _ => return Err(fail("tess.unknown_vertex")),
     };
     let range = edge.range;
     let cap = options.max_points_per_face;
@@ -80,7 +81,7 @@ pub(crate) fn sample_edge(
         cap.saturating_add(1),
     );
     if params.len() < 2 || range.hi <= range.lo {
-        return Err(fail("edge curve cannot be sampled"));
+        return Err(fail("tess.edge_curve_cannot_be_sampled"));
     }
     let base: Vec<f64> = params
         .iter()
@@ -179,7 +180,7 @@ pub(crate) fn sample_edge(
         })
         .collect();
     if points.iter().flatten().any(|x| !x.is_finite()) {
-        return Err(fail("edge point is not representable"));
+        return Err(fail("tess.edge_point_is_not_representable"));
     }
     Ok(EdgeSamples { fractions, points })
 }

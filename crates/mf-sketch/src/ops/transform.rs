@@ -56,7 +56,7 @@ impl Sketch {
             Transform::Rotate(c, angle) => {
                 finite_point(c)?;
                 if !angle.is_finite() {
-                    return Err(SketchError::Invalid("angle is not finite"));
+                    return Err(SketchError::Invalid("sketch.angle_not_finite"));
                 }
                 Map {
                     at: DAffine2::from_translation(c)
@@ -83,7 +83,7 @@ impl Sketch {
                 let (a, b) = self.line_ends(axis)?;
                 let (p, q) = (self.point(a)?, self.point(b)?);
                 let Some(u) = (q - p).try_normalize() else {
-                    return Err(SketchError::Operation("the axis has no length"));
+                    return Err(SketchError::Operation("sketch.axis_no_length"));
                 };
                 let linear = DAffine2::from_cols(
                     DVec2::new(u.x * u.x - u.y * u.y, 2.0 * u.x * u.y),
@@ -115,13 +115,13 @@ impl Sketch {
         for &id in entities.iter().filter(|&&id| Some(id) != axis) {
             let e = self.entity(id)?;
             if e.reference {
-                return Err(SketchError::Operation("reference geometry cannot be moved"));
+                return Err(SketchError::Operation("sketch.reference_fixed"));
             }
             chosen.extend(e.geometry.points());
             chosen.insert(id);
         }
         if chosen.is_empty() {
-            return Err(SketchError::Operation("nothing is selected"));
+            return Err(SketchError::Operation("sketch.nothing_selected"));
         }
         let turned = |a: f64| {
             if map.mirrored {
@@ -173,7 +173,9 @@ impl Sketch {
     /// constraints turn with quarter turns, and held values are read again.
     fn follow(&mut self, moved: &BTreeSet<EntityId>, map: &Map) -> Result<(), SketchError> {
         let quarter = map.turn / (PI / 2.0);
-        let straight = (quarter - quarter.round()).abs() < 1e-12;
+        // Round-off of an angle given as a multiple of a quarter turn.
+        const QUARTER_ROUND_OFF: f64 = 1e-12;
+        let straight = (quarter - quarter.round()).abs() < QUARTER_ROUND_OFF;
         let swap = straight && (quarter.round() as i64).rem_euclid(2) == 1;
         let flips = !(map.turn.rem_euclid(TAU) == 0.0 && !map.mirrored);
         let inside: Vec<(ConstraintId, K)> = self

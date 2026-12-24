@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use mf_diag::msg::Msg;
 use mf_expr::{Dimension, ParamType};
 
 pub(crate) use index::Touch;
@@ -65,7 +66,7 @@ pub trait FormulaHost: Send + Sync {
     ///
     /// # Errors
     /// Why not.
-    fn check(&self, node: &Node, key: &str, value: &Value) -> std::result::Result<(), String>;
+    fn check(&self, node: &Node, key: &str, value: &Value) -> std::result::Result<(), Msg>;
 
     /// The parameters of `node` to change so that its data holds these
     /// values; empty if it does already.
@@ -77,7 +78,7 @@ pub trait FormulaHost: Send + Sync {
         node: &Node,
         values: &[(String, Value)],
         tolerance: Tolerance,
-    ) -> std::result::Result<Vec<(String, Value)>, String>;
+    ) -> std::result::Result<Vec<(String, Value)>, Msg>;
 }
 
 /// One formula, for listing.
@@ -300,7 +301,7 @@ impl Document {
         nodes: &BTreeSet<NodeId>,
     ) -> Vec<(
         NodeId,
-        std::result::Result<Vec<(String, Value)>, (String, String)>,
+        std::result::Result<Vec<(String, Value)>, (String, Msg)>,
     )> {
         let Some(host) = &self.formulas.host else {
             return Vec::new();

@@ -14,7 +14,7 @@
 <header class="top">
 <img src="assets/logo.png" alt="" />
 <a class="name" href="index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -74,21 +74,28 @@
 <p class="lead">A CAD system written from scratch in Rust, with a CATIA-style workflow: a compass, workbenches, a specification tree and an action bar. Geometry kernel, boundary representation, tessellator, document model, file format and renderer are all part of this repository.</p>
 
 <div class="status">
-<p><strong>Status: stage 1 of 8, version 0.1.0.</strong> A Windows zip is on the <a href="https://github.com/BennyGodwinM/manifold/releases">releases page</a>; on other systems you build it from source. You cannot yet sketch, pad or otherwise design a real part.</p>
-<p>In the window you can create parts from primitive solids, edit, hide, suppress and delete them with undo, measure mass properties, place saved parts in a product, and save, open and recover documents.</p>
+<p><strong>Released: version 0.1.0, stage 1 of 8.</strong> A Windows zip is on the <a href="https://github.com/BennyGodwinM/manifold/releases">releases page</a>. In it you can create parts from primitive solids, edit, hide, suppress and delete them with undo, measure mass properties, place saved parts in a product, and save, open and recover documents. It has no sketcher, pad or pocket, and no booleans.</p>
+<p><strong>In development: version 0.2.0, stage 2 (Sketcher and Part Design). Not released.</strong> Build it from source. It adds:</p>
+<ul>
+<li>a Sketcher with geometric and dimensional constraints, drawing tools and sketch operations;</li>
+<li>Pad, Pocket, Shaft, Groove, Hole, Edge Fillet, Chamfer, Draft Angle, Shell, Thickness, Rectangular and Circular Pattern, Mirror and offset planes;</li>
+<li>boolean operations between solids, references to faces and edges that survive edits, and parameters and formulas.</li>
+</ul>
+<p>It is held back because three rows of the quality bar are not met: large parts rebuild and undo slowly, huge sizes make the program hang, and these pages had not been brought up to date. See <a href="quality.html">Quality</a> for the figures and the known limits.</p>
+<p><strong>Not started: stages 3 to 8</strong> (surfaces, assembly and mechanisms, drafting, exchange and automation, electrical, specialist workbenches). There is no import or export of STEP, IGES, STL or other formats, and no installer.</p>
 </div>
 
 <figure>
 <img src="assets/shots/s1-part.png" width="1600" height="900" alt="Manifold in the dark theme: a specification tree listing three reference planes and PartBody with six features, six grey solids (block, cylinder, cone, sphere, torus and an L-shaped prism), three small reference planes, the Model section of the action bar and an axis triad." />
-<figcaption>A part with one of each primitive solid.</figcaption>
+<figcaption>A part with one of each primitive solid (version 0.1.0).</figcaption>
 </figure>
 
 <h2>Stages</h2>
 <div class="scroll"><table>
 <thead><tr><th>#</th><th>Stage</th><th>Status</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Foundation: kernel, primitive solids, mass properties, tessellation, document model and file format, commands, viewport, application shell</td><td class="ok">in progress</td></tr>
-<tr><td>2</td><td>Sketcher and Part Design</td><td class="planned">planned</td></tr>
+<tr><td>1</td><td>Foundation: kernel, primitive solids, mass properties, tessellation, document model and file format, commands, viewport, application shell</td><td class="ok">released as 0.1.0</td></tr>
+<tr><td>2</td><td>Sketcher and Part Design</td><td class="planned">in development, not released</td></tr>
 <tr><td>3</td><td>Generative Shape Design</td><td class="planned">planned</td></tr>
 <tr><td>4</td><td>Assembly and Mechanisms</td><td class="planned">planned</td></tr>
 <tr><td>5</td><td>Drafting</td><td class="planned">planned</td></tr>
@@ -107,8 +114,8 @@ cargo run -p mf-app</code></pre>
 <h2>Where to read next</h2>
 <ul>
 <li><a href="guide/getting-started.html">Getting started</a> and the rest of the user guide.</li>
-<li><a href="guide/sketcher.html">Sketcher and Part Design</a> (coming in 0.2.0): <a href="guide/sketcher.html">using the Sketcher</a>, <a href="guide/part-design-first-part.html">a first part step by step</a>, <a href="guide/part-design-features.html">the features</a>, <a href="guide/selection.html">selecting faces and edges</a>, <a href="guide/parameters-and-formulas.html">parameters in the window</a>, <a href="guide/history.html">history and repair</a>. In more depth: <a href="guide/sketch-constraints.html">constraints</a>, the solver, profiles, intersections, extrude and revolve, booleans, persistent names, formulas and <a href="guide/scripting.html">scripting</a>.</li>
-<li><a href="theory/tolerances.html">Theory</a>: the mathematics and conventions behind what stage 1 implements, each page naming its source files.</li>
+<li><a href="guide/sketcher.html">Sketcher and Part Design</a> (in development for 0.2.0): <a href="guide/sketcher.html">using the Sketcher</a>, <a href="guide/part-design-first-part.html">a first part step by step</a>, <a href="guide/part-design-features.html">the features</a>, <a href="guide/selection.html">selecting faces and edges</a>, <a href="guide/parameters-and-formulas.html">parameters in the window</a>, <a href="guide/history.html">history and repair</a>. In more depth: <a href="guide/sketch-constraints.html">constraints</a>, the solver, profiles, intersections, extrude and revolve, booleans, persistent names, formulas and <a href="guide/scripting.html">scripting</a>.</li>
+<li><a href="theory/tolerances.html">Theory</a>: the mathematics and conventions behind the implementation, each page naming its source files.</li>
 <li><a href="quality.html">Quality</a>: the requirements the code is held to, test counts and measured budgets.</li>
 <li><a href="https://github.com/BennyGodwinM/manifold/blob/main/docs/ARCHITECTURE.md">Architecture</a> (in the repository).</li>
 </ul>

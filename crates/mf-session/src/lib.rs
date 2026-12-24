@@ -32,6 +32,7 @@ mod error;
 mod files;
 mod hole;
 mod insert;
+mod instance;
 mod knowledge;
 mod measure;
 mod model;

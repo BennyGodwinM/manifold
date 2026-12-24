@@ -85,17 +85,23 @@ impl Document {
             Change::Delete { id } => self.apply_delete(id, edges),
             Change::Move { id, parent, index } => self.apply_move(id, parent, index, edges),
             Change::Rename { id, name } => match self.nodes.get_mut(&id) {
-                Some(n) => Change::Rename {
-                    id,
-                    name: std::mem::replace(&mut n.name, name),
-                },
+                Some(n) => {
+                    self.records.add_name(&name);
+                    let old = std::mem::replace(&mut n.name, name);
+                    self.records.remove_name(&old);
+                    self.records.touched.insert(id);
+                    Change::Rename { id, name: old }
+                }
                 None => Change::Nothing,
             },
             Change::SetVisible { id, visible } => match self.nodes.get_mut(&id) {
-                Some(n) => Change::SetVisible {
-                    id,
-                    visible: std::mem::replace(&mut n.visible, visible),
-                },
+                Some(n) => {
+                    self.records.touched.insert(id);
+                    Change::SetVisible {
+                        id,
+                        visible: std::mem::replace(&mut n.visible, visible),
+                    }
+                }
                 None => Change::Nothing,
             },
             Change::SetParam {
@@ -112,7 +118,7 @@ impl Document {
             Change::DocTolerance(t) => {
                 let old = std::mem::replace(&mut self.tolerance, t);
                 // Results depend on the tolerance they were built with.
-                self.invalidate_all();
+                self.dirty_all();
                 Change::DocTolerance(old)
             }
             Change::Nothing => Change::Nothing,
@@ -135,6 +141,8 @@ impl Document {
             self.dirty.insert(id);
         }
         let ordered = self.ordered.contains(&node.kind);
+        self.records.add(&node);
+        self.records.touched.insert(parent_id);
         self.nodes.insert(id, node);
         let previous = self.predecessor(parent_id, index, id);
         self.relink(id, previous, edges);
@@ -162,6 +170,8 @@ impl Document {
         let Some(node) = self.nodes.remove(&id) else {
             return Change::Nothing;
         };
+        self.records.remove(&node);
+        self.records.touched.insert(parent_id);
         if ordered {
             self.refresh_followers(parent_id, index, edges);
         }
@@ -201,6 +211,7 @@ impl Document {
         if let Some(n) = self.nodes.get_mut(&id) {
             n.parent = Some(parent);
         }
+        self.records.touched.extend([id, old_parent, parent]);
         let mut changed = old_parent != parent;
         let previous = self.predecessor(parent, new_index, id);
         changed |= self.relink(id, previous, edges);
@@ -247,6 +258,10 @@ impl Document {
                 None => return Change::Nothing,
             },
         };
+        self.records.touched.insert(id);
+        if new_refers || old.as_ref().is_some_and(|p| !p.value.refs().is_empty()) {
+            self.records.references(node);
+        }
         // Inputs only move with references; finding them again reads every
         // parameter of the node, which a large parameter set cannot afford.
         if new_refers || old.as_ref().is_some_and(|p| !p.value.refs().is_empty()) {

@@ -3,11 +3,14 @@
 
 use std::sync::Arc;
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Inputs, Value};
 use mf_math::Tol;
 use mf_ops::blend::{BlendOptions, ChamferSpec, chamfer_edges, fillet_edges};
 use mf_topo::{Body, EdgeId, SubShapeId};
 
+use crate::kernel;
 use crate::kinds::{Kind, Params, solid_of};
 use crate::refs::Resolver;
 use crate::registry::FeatureOutput;
@@ -27,26 +30,36 @@ fn selection<'a>(
     p: &Params<'_>,
     previous: Option<&'a Arc<Body>>,
     tol: &Tol,
-    what: &str,
-) -> Result<(&'a Body, Vec<EdgeId>), String> {
-    let body = previous.ok_or_else(|| format!("there is no solid to {what}"))?;
+    nothing: &'static str,
+) -> Result<(&'a Body, Vec<EdgeId>), Msg> {
+    let body = previous.ok_or_else(|| Msg::new(nothing))?;
     let Value::SubShapes(list) = p.value("edges")? else {
-        return Err("edges: expected a list of edges".into());
+        return Err(msg!(
+            "feat.at_param",
+            param = "edges",
+            cause = msg!("feat.expected.edges")
+        ));
     };
     let count = list.items().len();
     let mut resolver = Resolver::new(body, p.margin, tol);
     let mut ids = Vec::with_capacity(count);
     for (i, r) in list.items().iter().enumerate() {
-        let at = |e: String| format!("edge {} of {count}: {e}", i + 1);
         match resolver.find(r)?.id {
             SubShapeId::Edge(edge) => ids.push(edge),
-            _ => return Err(at("not an edge".into())),
+            _ => {
+                return Err(msg!(
+                    "feat.at_edge",
+                    index = i + 1,
+                    count = count,
+                    cause = msg!("feat.dress.not_edge")
+                ));
+            }
         }
     }
     Ok((body, ids))
 }
 
-fn options(p: &Params<'_>) -> Result<BlendOptions, String> {
+fn options(p: &Params<'_>) -> Result<BlendOptions, Msg> {
     Ok(BlendOptions {
         feature: p.node.id.0,
         propagate: p.flag("propagate")?,
@@ -54,28 +67,34 @@ fn options(p: &Params<'_>) -> Result<BlendOptions, String> {
     })
 }
 
-fn result(body: Result<Body, mf_ops::OpsError>) -> Result<FeatureOutput, String> {
+/// The blended solid, or `failed` with the kernel's reason as its cause.
+fn result(body: Result<Body, mf_ops::OpsError>, failed: Msg) -> Result<FeatureOutput, Msg> {
     body.map(|b| FeatureOutput::Solid(Arc::new(b)))
-        .map_err(|e| e.to_string())
+        .map_err(|e| failed.arg("cause", kernel::ops(&e)))
 }
 
-fn fillet(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn fillet(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let previous = solid_of(inputs, inputs.previous())?;
-    let (body, ids) = selection(p, previous.as_ref(), tol, "fillet")?;
+    let (body, ids) = selection(p, previous.as_ref(), tol, "feat.dress.nothing_to_fillet")?;
     let radius = p.number("radius")?;
-    result(fillet_edges(body, &ids, radius, tol, &options(p)?))
+    let failed = msg!("feat.dress.fillet_failed", radius = Arg::Length(radius));
+    result(fillet_edges(body, &ids, radius, tol, &options(p)?), failed)
 }
 
-fn chamfer(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn chamfer(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let previous = solid_of(inputs, inputs.previous())?;
-    let (body, ids) = selection(p, previous.as_ref(), tol, "chamfer")?;
+    let (body, ids) = selection(p, previous.as_ref(), tol, "feat.dress.nothing_to_chamfer")?;
     let distance = p.number("distance")?;
     let spec = match p.text("mode")? {
         TWO_DISTANCES => ChamferSpec::TwoDistances(distance, p.number("second_distance")?),
         DISTANCE_ANGLE => ChamferSpec::DistanceAngle(distance, p.number("angle")?),
         _ => ChamferSpec::Distance(distance),
     };
-    result(chamfer_edges(body, &ids, spec, tol, &options(p)?))
+    let failed = msg!(
+        "feat.dress.chamfer_failed",
+        distance = Arg::Length(distance)
+    );
+    result(chamfer_edges(body, &ids, spec, tol, &options(p)?), failed)
 }
 
 fn fillet_params() -> Vec<ParamSpec> {

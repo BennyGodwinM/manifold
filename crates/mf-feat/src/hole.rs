@@ -9,6 +9,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Inputs, Value};
 use mf_geom::{Curve2, Line2};
 use mf_math::{DVec2, DVec3, Frame, Tol};
@@ -17,6 +19,7 @@ use mf_sketch::Geometry;
 use mf_topo::{Body, SubShapeId};
 
 use crate::combine::CombineMode;
+use crate::kernel;
 use crate::kinds::{Kind, Params, combined, solid_of};
 use crate::limits;
 use crate::refs;
@@ -38,28 +41,28 @@ const V_BOTTOM: &str = "v_bottom";
 const REVERSED: &str = "reversed";
 
 /// The plane of the support face, its normal pointing out of the material.
-fn support_frame(value: &Value, inputs: &Inputs, margin: f64, tol: &Tol) -> Result<Frame, String> {
-    let wrong = "the support of a hole must be a planar face";
+fn support_frame(value: &Value, inputs: &Inputs, margin: f64, tol: &Tol) -> Result<Frame, Msg> {
+    let wrong = || msg!("feat.hole.support");
     let Value::SubShape(r) = value else {
-        return Err(wrong.into());
+        return Err(wrong());
     };
     let Some(FeatureOutput::Solid(body)) = inputs.get_as::<FeatureOutput>(r.node) else {
-        return Err(format!("the support feature {} has no solid", r.node));
+        return Err(msg!("feat.sketch.no_solid", id = r.node.to_string()));
     };
     let SubShapeId::Face(face) = refs::resolve(body, r, margin, tol)?.id else {
-        return Err(wrong.into());
+        return Err(wrong());
     };
     refs::face_frame(body, face, tol)
 }
 
 /// Where the axis meets the support: the one free point of the positioning
 /// sketch, or `u`, `v` in the frame of the face.
-fn position(p: &Params<'_>, inputs: &Inputs, tol: &Tol, face: &Frame) -> Result<DVec3, String> {
+fn position(p: &Params<'_>, inputs: &Inputs, tol: &Tol, face: &Frame) -> Result<DVec3, Msg> {
     let Value::Ref(id) = p.value("position")? else {
         return Ok(face.origin + face.x * p.number("u")? + face.y * p.number("v")?);
     };
     let Some(FeatureOutput::Sketch(out)) = inputs.get_as::<FeatureOutput>(*id) else {
-        return Err(format!("the position {id} is not a sketch"));
+        return Err(msg!("feat.hole.position_not_sketch", id = id.to_string()));
     };
     // Construction geometry only dimensions the point.
     let used: std::collections::BTreeSet<_> = out
@@ -79,28 +82,32 @@ fn position(p: &Params<'_>, inputs: &Inputs, tol: &Tol, face: &Frame) -> Result<
         .collect();
     let [at] = points[..] else {
         let name = inputs.name(*id).unwrap_or("?");
-        return Err(format!(
-            "the positioning sketch '{name}' must hold exactly one point that is not \
-             construction geometry, not {}",
-            points.len()
+        return Err(msg!(
+            "feat.hole.one_point",
+            name = name,
+            count = points.len()
         ));
     };
     let at = out.frame.point_to_world(DVec3::new(at.x, at.y, 0.0));
     if (at - face.origin).dot(face.z).abs() > tol.linear {
-        return Err("the positioning point does not lie on the support face".into());
+        return Err(msg!("feat.hole.off_face"));
     }
     Ok(at)
 }
 
 /// The meridian `(radius, depth)` of the tool from the axis at the support to
 /// the axis at the bottom, each segment with the element of its face.
-fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec2, u64)>, String> {
+fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec2, u64)>, Msg> {
     let positive = |name: &str| {
         let v = p.number(name)?;
         if v > tol.linear {
             Ok(v)
         } else {
-            Err(format!("{name} must be positive"))
+            Err(msg!(
+                "feat.not_positive",
+                name = name,
+                value = Arg::Length(v)
+            ))
         }
     };
     let radius = positive("diameter")? / 2.0;
@@ -108,28 +115,32 @@ fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec
         Some(far) => far,
         None => positive("depth")?,
     };
-    let deeper = |than: f64, what: &str| {
+    let deeper = |than: f64, key: &'static str| {
         if depth > than + tol.linear {
             Ok(())
         } else {
-            Err(format!("the {what} is as deep as the hole or deeper"))
+            Err(Msg::new(key))
         }
     };
-    let wider = |d: f64, what: &str| {
+    let wider = |d: f64, key: &'static str| {
         if d / 2.0 > radius + tol.linear {
             Ok(d / 2.0)
         } else {
-            Err(format!("the {what} diameter must exceed the hole diameter"))
+            Err(Msg::new(key))
         }
     };
+    let between = |key: &'static str| msg!(key, low = Arg::Angle(0.0), high = Arg::Angle(PI));
     // Points with the element of the segment that ends there.
     let mut points = vec![(DVec2::ZERO, 0)];
     let mut end = radius;
     match p.text("type")? {
         COUNTERBORED => {
-            let wide = wider(positive("counterbore_diameter")?, "counterbore")?;
+            let wide = wider(
+                positive("counterbore_diameter")?,
+                "feat.hole.counterbore_narrow",
+            )?;
             let floor = positive("counterbore_depth")?;
-            deeper(floor, "counterbore")?;
+            deeper(floor, "feat.hole.counterbore_deep")?;
             points.extend([
                 (DVec2::new(wide, 0.0), 0),
                 (DVec2::new(wide, floor), 4),
@@ -138,13 +149,16 @@ fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec
             ]);
         }
         COUNTERSUNK => {
-            let wide = wider(positive("countersink_diameter")?, "countersink")?;
+            let wide = wider(
+                positive("countersink_diameter")?,
+                "feat.hole.countersink_narrow",
+            )?;
             let half = p.number("countersink_angle")? / 2.0;
             if half <= tol.angular || half >= FRAC_PI_2 - tol.angular {
-                return Err("the countersink angle must be between 0 and 180 degrees".into());
+                return Err(between("feat.hole.countersink_angle"));
             }
             let sunk = (wide - radius) / half.tan();
-            deeper(sunk, "countersink")?;
+            deeper(sunk, "feat.hole.countersink_deep")?;
             points.extend([
                 (DVec2::new(wide, 0.0), 0),
                 (DVec2::new(radius, sunk), 5),
@@ -154,7 +168,7 @@ fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec
         TAPERED => {
             end = radius - depth * p.number("taper_angle")?.tan();
             if end <= tol.linear {
-                return Err("the taper closes the hole before its end".into());
+                return Err(msg!("feat.hole.taper_closes"));
             }
             points.extend([(DVec2::new(radius, 0.0), 0), (DVec2::new(end, depth), 2)]);
         }
@@ -163,7 +177,7 @@ fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec
     let tip = if through.is_none() && p.text("bottom")? == V_BOTTOM {
         let half = p.number("bottom_angle")? / 2.0;
         if half <= tol.angular || half >= FRAC_PI_2 - tol.angular {
-            return Err("the bottom angle must be between 0 and 180 degrees".into());
+            return Err(between("feat.hole.bottom_angle"));
         }
         end / half.tan()
     } else {
@@ -174,13 +188,13 @@ fn meridian(p: &Params<'_>, tol: &Tol, through: Option<f64>) -> Result<Vec<(DVec
 }
 
 /// The turned tool in the frame whose y axis is the drilling direction.
-fn turned(points: &[(DVec2, u64)], frame: Frame, tol: &Tol) -> Result<Body, String> {
+fn turned(points: &[(DVec2, u64)], frame: Frame, tol: &Tol) -> Result<Body, Msg> {
     let closing = points.first().map(|&(at, _)| (at, 0));
     let mut outer = Vec::with_capacity(points.len());
     let mut from = None;
     for &(to, element) in points.iter().chain(closing.iter()) {
         if let Some(a) = from {
-            let line = Line2::through(a, to).map_err(|e| e.to_string())?;
+            let line = Line2::through(a, to).map_err(|e| kernel::geom(&e))?;
             outer.push(ProfileCurve {
                 curve: Curve2::Line(line),
                 range: mf_math::Interval {
@@ -197,11 +211,11 @@ fn turned(points: &[(DVec2, u64)], frame: Frame, tol: &Tol) -> Result<Body, Stri
         outer,
         holes: Vec::new(),
     };
-    revolve(&profile, frame, DVec2::ZERO, DVec2::Y, 0.0, 2.0 * PI, tol).map_err(|e| e.to_string())
+    revolve(&profile, frame, DVec2::ZERO, DVec2::Y, 0.0, 2.0 * PI, tol).map_err(|e| kernel::ops(&e))
 }
 
-fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
-    let previous = solid_of(inputs, inputs.previous())?.ok_or("there is no solid to drill")?;
+fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
+    let previous = solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.hole.nothing"))?;
     let face = support_frame(p.value("support")?, inputs, p.margin, tol)?;
     let at = position(p, inputs, tol, &face)?;
     let direction = if p.text("direction")? == REVERSED {
@@ -210,7 +224,7 @@ fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput,
         -face.z
     };
     let frame = Frame::from_origin_zx(at, face.x.cross(direction), face.x, tol)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| kernel::frame(&e))?;
     let extent = p.text("extent")?;
     let through = match extent {
         BLIND => None,
@@ -219,7 +233,7 @@ fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput,
     let points = meridian(p, tol, through)?;
     let mut tool = turned(&points, frame, tol)?.with_feature(p.node.id.0);
     if extent == UP_TO_NEXT {
-        let no_prism = |_: f64, _: f64| Err("a hole is not a prism".to_owned());
+        let no_prism = |_: f64, _: f64| Err(msg!("feat.hole.not_prism"));
         let sweep = limits::Sweep {
             origin: at,
             direction,
@@ -231,9 +245,13 @@ fn evaluate(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput,
     combined(p, inputs, tol, tool, CombineMode::Remove)
 }
 
+/// Largest taper either way (degrees): at a right angle the wall of the hole
+/// would be flat in the face.
+const MAX_TAPER_DEGREES: f64 = 89.0;
+
 fn params() -> Vec<ParamSpec> {
     let tip = 118_f64.to_radians();
-    let taper = 89_f64.to_radians();
+    let taper = MAX_TAPER_DEGREES.to_radians();
     vec![
         support(HOLE, "support"),
         optional(sketch_ref(HOLE, "position")),

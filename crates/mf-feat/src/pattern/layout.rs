@@ -3,8 +3,11 @@
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::Value;
 use mf_math::{DVec3, Tol, Transform};
+
+use crate::kinds::expected;
 
 /// One copy to make.
 pub(super) struct Instance {
@@ -20,39 +23,35 @@ pub(super) fn places(
     original: (i64, i64),
     skip: &Value,
     max: usize,
-) -> Result<Vec<(u32, u32)>, String> {
+) -> Result<Vec<(u32, u32)>, Msg> {
     let limit = i64::from(mf_topo::name::MAX_INSTANCE_INDEX);
     let count = |n: i64| {
         u32::try_from(n)
             .ok()
             .filter(|_| (1..=limit).contains(&n))
-            .ok_or_else(|| format!("a number of instances must be 1 to {limit}, not {n}"))
+            .ok_or_else(|| msg!("feat.pattern.count_range", limit = limit, count = n))
     };
     let (n1, n2) = (count(counts.0)?, count(counts.1)?);
     let total = u64::from(n1) * u64::from(n2);
     if total > max as u64 {
-        return Err(format!(
-            "{total} instances are more than the {max} the settings allow"
-        ));
+        return Err(msg!("feat.pattern.too_many", total = total, limit = max));
     }
     for (row, n) in [(original.0, n1), (original.1, n2)] {
         if !(1..=i64::from(n)).contains(&row) {
-            return Err(format!(
-                "the row of the original ({row}) is outside the {n} instances"
-            ));
+            return Err(msg!("feat.pattern.original_outside", row = row, count = n));
         }
     }
     let mut left_out = BTreeSet::new();
     let Value::Data(list) = skip else {
-        return Err("skip: expected a list of places".to_owned());
+        return Err(expected("skip", "feat.expected.places"));
     };
     for pair in list.as_array().into_iter().flatten() {
         let at = |k: usize| pair.get(k).and_then(serde_json::Value::as_i64);
         let (Some(i), Some(j)) = (at(0), at(1)) else {
-            return Err("skip: every place is [i, j]".to_owned());
+            return Err(expected("skip", "feat.expected.place"));
         };
         if (i, j) == original {
-            return Err(format!("the original at ({i}, {j}) cannot be skipped"));
+            return Err(msg!("feat.pattern.skip_original", i = i, j = j));
         }
         left_out.insert((i, j));
     }
@@ -93,7 +92,7 @@ pub(super) fn angular_step(
     spacing: f64,
     total: f64,
     tol: &Tol,
-) -> Result<f64, String> {
+) -> Result<f64, Msg> {
     let gaps = (count - 1).max(0) as f64;
     let step = match definition {
         super::kinds::COMPLETE_CROWN => return Ok(TAU / count.max(1) as f64),
@@ -102,13 +101,10 @@ pub(super) fn angular_step(
         _ => spacing,
     };
     if count > 1 && step.abs() <= tol.angular {
-        return Err("the angle between instances must not be zero".to_owned());
+        return Err(msg!("feat.pattern.zero_angle"));
     }
     if gaps * step.abs() > TAU - tol.angular {
-        return Err(
-            "the instances pass a full turn and would fall on each other; use a complete crown"
-                .to_owned(),
-        );
+        return Err(msg!("feat.pattern.full_turn"));
     }
     Ok(step)
 }
@@ -121,12 +117,12 @@ pub(super) fn circular(
     axis: DVec3,
     step: f64,
     radial: DVec3,
-) -> Result<Vec<Instance>, String> {
+) -> Result<Vec<Instance>, Msg> {
     places
         .iter()
         .map(|&(k, c)| {
-            let turn =
-                Transform::rotation(axis, step * f64::from(k - 1)).map_err(|e| e.to_string())?;
+            let turn = Transform::rotation(axis, step * f64::from(k - 1))
+                .map_err(|e| msg!("feat.kernel.direction", detail = e.to_string()))?;
             let transform = Transform::translation(radial * f64::from(c - 1) - point)
                 .then(&turn)
                 .then(&Transform::translation(point));

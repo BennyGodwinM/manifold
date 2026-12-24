@@ -1,20 +1,19 @@
 //! Changes to the active document. Each is one undoable transaction followed
 //! by an incremental rebuild.
 
+use mf_diag::msg;
 use std::collections::HashSet;
 
-use mf_doc::product::{DEFINITIONS_KIND, INSTANCE_KIND, PLACEMENT, SourceNode};
-use mf_doc::{
-    DocError, DocKind, Document, IDENTITY, NodeId, Transaction, Value, resolve_source_path,
-    validate_source_path,
-};
-use mf_feat::{FeatureRegistry, SKETCH, ValueType, kinds};
+use mf_doc::product::{INSTANCE_KIND, PLACEMENT};
+use mf_doc::{DocError, Document, NodeId, Transaction, Value};
+use mf_feat::{FeatureRegistry, SKETCH, ValueType};
 use mf_math::{DMat4, Tol, Transform};
 use serde_json::{Value as Json, json};
 
 use crate::document::Mode;
 use crate::error::{SessionError, failed};
-use crate::insert::{needs_model, unique_name};
+use crate::insert::needs_model;
+use crate::instance::Patch;
 use crate::refs;
 use crate::session::{Report, Session, selection_test};
 
@@ -33,7 +32,7 @@ pub(crate) fn consumed_by(doc: &Document, name: &str, value: &Value) -> Option<N
 
 pub(crate) fn check_name(name: &str) -> Result<(), SessionError> {
     if name.trim().is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
-        return Err(failed("a name must be 1 to 256 printable characters"));
+        return Err(failed(msg!("session.name.unusable", limit = MAX_NAME)));
     }
     Ok(())
 }
@@ -53,7 +52,7 @@ pub(crate) fn check_rigid(doc: &Document, value: &Value) -> Result<(), SessionEr
     if rigid {
         Ok(())
     } else {
-        Err(failed("placement must be a rigid motion"))
+        Err(failed(msg!("session.placement_rigid")))
     }
 }
 
@@ -61,28 +60,8 @@ pub(crate) fn get(doc: &Document, id: NodeId) -> Result<&mf_doc::Node, SessionEr
     Ok(doc.get(id)?)
 }
 
-/// Whether `target` is part of what an instance of `definition` shows,
-/// directly or through further instances.
-fn contains(doc: &Document, definition: NodeId, target: NodeId) -> bool {
-    let mut seen = HashSet::new();
-    let mut stack = vec![definition];
-    while let Some(id) = stack.pop() {
-        if !seen.insert(id) {
-            continue;
-        }
-        if id == target {
-            return true;
-        }
-        let Some(node) = doc.node(id) else { continue };
-        stack.extend(node.children.iter().copied());
-        if node.kind == INSTANCE_KIND
-            && let Some(Value::Ref(next)) = node.params.value(mf_doc::product::SOURCE_NODE)
-        {
-            stack.push(*next);
-        }
-    }
-    false
-}
+/// Most users of a node that a refusal names.
+const NAMED_USERS: usize = 5;
 
 /// Adds the names of the nodes to errors that only know ids.
 fn explain(doc: &Document, e: DocError) -> SessionError {
@@ -91,32 +70,30 @@ fn explain(doc: &Document, e: DocError) -> SessionError {
             .map_or_else(|| id.to_string(), |n| n.name.clone())
     };
     match e {
-        DocError::HasDependents { node, dependents } => failed(format!(
-            "'{}' is used by {}",
-            name(node),
-            dependents
+        DocError::HasDependents { node, dependents } => failed(msg!(
+            "session.used_by",
+            name = name(node),
+            users = dependents
                 .iter()
-                .take(5)
+                .take(NAMED_USERS)
                 .map(|&d| format!("'{}'", name(d)))
                 .collect::<Vec<_>>()
                 .join(", ")
         )),
-        DocError::Cycle { from, to } => failed(format!(
-            "'{}' cannot depend on '{}': that is a cycle",
-            name(from),
-            name(to)
-        )),
+        DocError::Cycle { from, to } => {
+            failed(msg!("session.cycle", from = name(from), to = name(to)))
+        }
         other => other.into(),
     }
 }
 
 impl Session {
-    /// One transaction, rebuild and display refresh. `patch` names the only
-    /// instance node affected, when the scene can be updated in place.
+    /// One transaction, rebuild and display refresh. `patch` says how the
+    /// scene can be brought up to date without computing all of it again.
     pub(crate) fn apply<T>(
         &mut self,
         label: &str,
-        patch: Option<NodeId>,
+        patch: Patch,
         geometry: bool,
         f: impl FnOnce(&mut Transaction<'_>, &FeatureRegistry) -> mf_doc::Result<T>,
     ) -> Result<T, SessionError> {
@@ -143,8 +120,19 @@ impl Session {
             open.refresh_shapes(&self.features, spare);
         }
         open.prune_selection();
-        let patched =
-            patch.is_some_and(|node| open.scene.patch_instance(&open.document, node, history));
+        let patched = match patch {
+            Patch::Rebuild => false,
+            Patch::Moved(node) => {
+                // A placement changes nothing about which occurrences exist.
+                if let Some(expansion) = &mut open.expansion
+                    && expansion.0 == before
+                {
+                    expansion.0 = open.document.revision();
+                }
+                open.scene.patch_instance(&open.document, node, history)
+            }
+            Patch::Appended => open.append_instance(&self.features, &self.options),
+        };
         if !patched {
             open.scene.invalidate();
         }
@@ -167,7 +155,7 @@ impl Session {
             .schema(&kind)
             .and_then(|s| s.param(name))
             .cloned()
-            .ok_or_else(|| failed(format!("{kind} has no parameter '{name}'")))?;
+            .ok_or_else(|| failed(msg!("session.no_parameter", kind = &kind, name = name)))?;
         if needs_model(&spec) {
             self.ensure_design_mode()?;
         }
@@ -179,13 +167,17 @@ impl Session {
                 &spec,
                 value,
             )?)
-            .map_err(|e| failed(format!("parameter '{name}': {e}")))?;
+            .map_err(|e| failed(msg!("session.parameter", name = name, cause = e)))?;
         crate::knowledge::check_not_driven(doc, node, name)?;
         let instance = kind == INSTANCE_KIND && name == PLACEMENT;
         if spec.ty == ValueType::Transform {
             check_rigid(doc, &value)?;
         }
-        let patch = instance.then_some(node);
+        let patch = if instance {
+            Patch::Moved(node)
+        } else {
+            Patch::Rebuild
+        };
         // An instance placement does not touch geometry, so a lightweight
         // product stays lightweight.
         let consumed = consumed_by(doc, name, &value);
@@ -202,7 +194,7 @@ impl Session {
     /// Unknown node or unusable name.
     pub fn rename(&mut self, node: NodeId, name: &str) -> Result<Report, SessionError> {
         check_name(name)?;
-        self.apply("rename", None, false, |tx, _| {
+        self.apply("rename", Patch::Rebuild, false, |tx, _| {
             tx.rename(node, name)?;
             if node == tx.document().root() {
                 tx.set_document_name(name)?;
@@ -218,7 +210,7 @@ impl Session {
     /// The root or an unknown node.
     pub fn suppress(&mut self, node: NodeId, suppressed: bool) -> Result<Report, SessionError> {
         get(&self.open_ref()?.document, node)?;
-        self.apply("suppress", None, true, |tx, _| {
+        self.apply("suppress", Patch::Rebuild, true, |tx, _| {
             tx.set_suppressed(node, suppressed)
         })?;
         Ok(self.report())
@@ -230,101 +222,15 @@ impl Session {
     /// Unknown node.
     pub fn set_visible(&mut self, node: NodeId, visible: bool) -> Result<Report, SessionError> {
         let instance = get(&self.open_ref()?.document, node)?.kind == INSTANCE_KIND;
-        self.apply("visibility", instance.then_some(node), false, |tx, _| {
+        let patch = if instance {
+            Patch::Moved(node)
+        } else {
+            Patch::Rebuild
+        };
+        self.apply("visibility", patch, false, |tx, _| {
             tx.set_visible(node, visible)
         })?;
         Ok(self.report())
-    }
-
-    /// Adds an instance of a definition in this product or of a part file
-    /// referenced by a path relative to the product.
-    ///
-    /// # Errors
-    /// Bad source, parent or placement, or the instance would contain itself.
-    pub fn insert_instance(
-        &mut self,
-        definition: Option<NodeId>,
-        path: Option<&str>,
-        placement: Option<[f64; 16]>,
-        parent: Option<NodeId>,
-        name: Option<&str>,
-    ) -> Result<Report, SessionError> {
-        let open = self.open_ref()?;
-        let doc = &open.document;
-        if doc.kind() != DocKind::Product {
-            return Err(failed("instances can only be added to a product"));
-        }
-        let parent = parent.unwrap_or(doc.root());
-        let container = get(doc, parent)?;
-        if parent != doc.root() && container.kind != kinds::GROUP {
-            return Err(failed(format!(
-                "'{}' cannot hold instances",
-                container.name
-            )));
-        }
-        let placement = placement.unwrap_or(IDENTITY);
-        check_rigid(doc, &Value::Transform(placement))?;
-        let (path, source, base) = match (definition, path) {
-            (Some(id), None) => {
-                let node = get(doc, id)?;
-                if id == doc.root() || node.kind == DEFINITIONS_KIND {
-                    return Err(failed(format!("'{}' cannot be instantiated", node.name)));
-                }
-                if contains(doc, id, parent) {
-                    return Err(failed(format!(
-                        "that would put '{}' inside itself (a cycle)",
-                        node.name
-                    )));
-                }
-                (String::new(), SourceNode::Embedded(id), node.name.clone())
-            }
-            (None, Some(path)) => {
-                validate_source_path(path)?;
-                if path.is_empty() {
-                    return Err(failed("the path is empty"));
-                }
-                if open.path.is_none() {
-                    return Err(failed("save the product before adding file references"));
-                }
-                let base = std::path::Path::new(path)
-                    .file_stem()
-                    .map_or_else(|| path.to_owned(), |s| s.to_string_lossy().into_owned());
-                (path.to_owned(), SourceNode::External(1), base)
-            }
-            _ => return Err(failed("give either a definition or a path")),
-        };
-        let name = match name {
-            Some(n) => {
-                check_name(n)?;
-                n.to_owned()
-            }
-            None => unique_name(doc, &base),
-        };
-        let limit = self.options.max_instances;
-        let path_read_again = (!path.is_empty()).then(|| path.clone());
-        let node = self.apply("insert instance", None, true, |tx, _| {
-            let node = tx.add_instance(parent, name, path, source, placement)?;
-            tx.document()
-                .instances()
-                .with_limit(limit)
-                .try_for_each(|i| i.map(drop))?;
-            Ok(node)
-        })?;
-        // The file may have changed or appeared since it was last read.
-        if let Some(path) = path_read_again {
-            let open = self.open_mut()?;
-            if let Some(folder) = open.path.as_ref().and_then(|p| p.parent())
-                && let Ok(file) = resolve_source_path(folder, &path)
-            {
-                open.externals.remove(&file);
-            }
-            open.scene.invalidate();
-        }
-        self.update_scene()?;
-        Ok(Report {
-            node: Some(node),
-            ..self.report()
-        })
     }
 
     /// Reads referenced files again.

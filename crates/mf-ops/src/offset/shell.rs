@@ -122,6 +122,7 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
     };
     let opts = BooleanOptions {
         solve: cx.opts.solve,
+        full_check: cx.opts.full_check,
         ..BooleanOptions::default()
     };
     let result = subtract(&keep, &cutter, cx.tol, &opts).map_err(|e| {
@@ -129,7 +130,11 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
             "the wall could not be cut (the thickness may be too large for the part): {e}"
         ))
     })?;
-    let defects = result.check(cx.tol);
+    let defects = if result.is_checked(cx.tol) && !cx.opts.full_check {
+        Vec::new()
+    } else {
+        result.check(cx.tol)
+    };
     match defects.first() {
         None => Ok(result),
         Some(d) => Err(cx.invalid(format!("the result would be invalid ({d})"))),

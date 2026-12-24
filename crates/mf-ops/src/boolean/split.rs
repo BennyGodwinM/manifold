@@ -50,6 +50,8 @@ pub(crate) struct Graph {
     pub contacts: Vec<(Curve3, Interval)>,
     /// Points where the two bodies meet.
     pub touch: Vec<DVec3>,
+    /// Per face, whether its box meets that of any face of the other body.
+    pub near: Vec<bool>,
 }
 
 #[derive(Default)]
@@ -124,8 +126,9 @@ fn points_on(
         .inflate(4.0 * cx.tol.linear);
     let near = 2.0 * cx.tol.linear;
     let mut out = Vec::new();
-    for (v, &p) in m.pool.points.iter().enumerate() {
-        if !bounds.contains(p) || ends.contains(&Some(v)) {
+    for v in m.pool.within(&bounds) {
+        let p = m.pool.points[v];
+        if ends.contains(&Some(v)) {
             continue;
         }
         let (d, t) = curve_distance(curve, range, p, cx.tol);
@@ -143,7 +146,12 @@ fn points_on(
 fn split_inputs(cx: &Cx, m: &Model, store: &mut Store) -> Result<Vec<Vec<Piece>>, OpsError> {
     let mut all = Vec::with_capacity(m.edges.len());
     for e in &m.edges {
-        let cuts = points_on(cx, m, &e.curve, e.range, e.ends.map(Some))?;
+        let within = m.reach.is_none_or(|r| r.intersects(&e.bounds));
+        let cuts = if within {
+            points_on(cx, m, &e.curve, e.range, e.ends.map(Some))?
+        } else {
+            Vec::new()
+        };
         let mut stops = vec![(e.range.lo, e.ends[0])];
         stops.extend(cuts);
         stops.push((e.range.hi, e.ends[1]));
@@ -178,13 +186,14 @@ fn curve_pieces(
 ) -> Result<Vec<(Interval, [usize; 2])>, OpsError> {
     let period = c.curve.period();
     let whole = period.is_some_and(|p| c.range.length() >= p - 1e-9);
+    m.pool.index();
     let mut stops;
     if whole {
         // Closed: run from one vertex round to itself.
         stops = points_on(cx, m, &c.curve, c.range, [None, None])?;
         let start = c.curve.eval(c.range.lo);
         let near = 2.0 * cx.tol.linear;
-        let at_start = m.pool.points.iter().position(|p| p.distance(start) <= near);
+        let at_start = m.pool.first_near(start, near);
         if let Some(v) = at_start {
             stops.insert(0, (c.range.lo, v));
         }
@@ -244,14 +253,17 @@ fn covered(cx: &Cx, m: &Model, faces: [usize; 2], points: [DVec3; 3]) -> Result<
 
 pub(crate) fn split(cx: &Cx, m: &mut Model, cuts: Cuts) -> Result<Graph, OpsError> {
     let mut store = Store::default();
+    m.pool.index();
     let pieces = split_inputs(cx, m, &mut store)?;
+    // Only faces meeting the other body are ever asked for their boundary.
     let boundary: Vec<BTreeSet<usize>> = m
         .faces
         .iter()
-        .map(|f| {
-            f.edges()
-                .keys()
-                .flat_map(|&e| pieces[e].iter().map(|p| p.edge))
+        .zip(&cuts.near)
+        .map(|(f, &near)| {
+            let edges = f.edges.iter().filter(|_| near);
+            edges
+                .flat_map(|&(e, _)| pieces[e].iter().map(|p| p.edge))
                 .collect()
         })
         .collect();
@@ -332,5 +344,6 @@ pub(crate) fn split(cx: &Cx, m: &mut Model, cuts: Cuts) -> Result<Graph, OpsErro
         coincident: cuts.coincident,
         contacts,
         touch,
+        near: cuts.near,
     })
 }

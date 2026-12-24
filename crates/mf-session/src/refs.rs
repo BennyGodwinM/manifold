@@ -1,5 +1,6 @@
 //! Sub-shape references given as command arguments.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{Document, NodeId};
 use mf_feat::{FeatureOutput, ParamSpec, ValueType, refs};
 use mf_math::Tol;
@@ -77,7 +78,7 @@ fn one(doc: &Document, home: NodeId, spec: &ParamSpec, value: &Json) -> Result<J
     if !named {
         return Ok(value.clone());
     }
-    let bad = |e: String| failed(format!("parameter '{}': {e}", spec.name));
+    let bad = |e: Msg| failed(msg!("session.parameter", name = &spec.name, cause = e));
     let parsed = refs::parse_reference(value);
     // A reference that is complete but unreadable is reported by the schema.
     if parsed.is_err() && object.contains_key("point") {
@@ -93,11 +94,17 @@ fn one(doc: &Document, home: NodeId, spec: &ParamSpec, value: &Json) -> Result<J
     if point.is_none() {
         let target = doc.get(node)?;
         let Some(FeatureOutput::Solid(body)) = doc.output_as::<FeatureOutput>(node) else {
-            return Err(bad(format!("'{}' has no solid", target.name)));
+            return Err(bad(msg!("session.no_solid", name = &target.name)));
         };
         let called = |id| doc.node(id).map(|n| n.name.clone());
-        let point = refs::pick_point(body, &name, &tol)
-            .map_err(|e| bad(format!("on '{}' {}", target.name, refs::named(&e, &called))))?;
+        let point = refs::pick_point(body, &name, &tol).map_err(|e| {
+            let cause = refs::named(&e, &called);
+            bad(msg!(
+                "session.on_target",
+                name = &target.name,
+                cause = cause
+            ))
+        })?;
         full.insert("point".to_owned(), json!(point));
     }
     if let Some(maker) = generator(doc, home, &name, &tol).filter(|&m| m != node) {

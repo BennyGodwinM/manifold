@@ -186,7 +186,7 @@
 <tr><td><code>sketch.check_formula</code></td><td><code>node</code>, <code>constraint</code>, <code>formula</code></td></tr>
 <tr><td><code>sketch.annotate</code></td><td><code>node</code>, <code>ops</code>, <code>place</code>, <code>clear_formulas</code></td></tr>
 <tr><td><code>feature.set_formula</code></td><td><code>node</code>, <code>name</code> or <code>param</code>, <code>formula</code></td></tr>
-<tr><td><code>feature.clear_formula</code></td><td><code>node</code>, <code>name</code> or <code>param</code></td></tr>
+<tr><td><code>feature.clear_formula</code></td><td><code>node</code>, <code>name</code> or <code>param</code>: the value stays as it was last computed</td></tr>
 <tr><td><code>feature.insert</code></td><td><code>kind</code>, <code>params</code>: see Part Design features below</td></tr>
 <tr><td><code>hole.create</code></td><td><code>support</code>, <code>at</code> or <code>point</code>, and the hole values</td></tr>
 <tr><td><code>param.create</code></td><td><code>name</code>, <code>type</code>, one of <code>value</code> or <code>formula</code>, optional <code>min</code>, <code>max</code>, <code>comment</code></td></tr>
@@ -198,25 +198,91 @@
 <tr><td><code>relations.list</code></td><td><code>part</code>: every formula with its owner, value and state</td></tr>
 </tbody></table></div>
 
+<h2>Changing the tree</h2>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>Arguments</th></tr></thead>
+<tbody>
+<tr><td><code>feature.set_param</code></td><td><code>node</code>, <code>name</code>, <code>value</code></td></tr>
+<tr><td><code>feature.set_params</code></td><td><code>node</code>, <code>params</code>: several values in one undo step</td></tr>
+<tr><td><code>feature.rename</code></td><td><code>node</code>, <code>name</code></td></tr>
+<tr><td><code>feature.suppress</code></td><td><code>node</code>, <code>suppressed</code> (true)</td></tr>
+<tr><td><code>feature.reorder</code></td><td><code>node</code>, <code>index</code>: the new place among the features of its body, counted from 0 (sketches count too). A feature cannot go before something it uses</td></tr>
+<tr><td><code>part.define_in_work</code></td><td><code>node</code>: a feature, to end the body's solid there, or the body, to put the last feature in work again</td></tr>
+<tr><td><code>feature.delete</code></td><td><code>node</code>, <code>dependents</code> (<code>refuse</code>): what happens to the nodes that use it. <code>refuse</code> deletes nothing and names them; <code>delete</code> deletes them too, in the same undo step; <code>keep</code> leaves them in error</td></tr>
+<tr><td><code>feature.delete_many</code></td><td><code>nodes</code>, <code>dependents</code> (<code>refuse</code>): as above for several nodes; uses among the listed nodes do not count</td></tr>
+<tr><td><code>node.set_visible</code></td><td><code>node</code>, <code>visible</code></td></tr>
+</tbody></table></div>
+<p>A script that does each of these (<code>tree.jsonl</code>). The first volume it reports is 47355.61 mm³, the one with the pad in work is 48000 mm³, and the last, after the hole and its sketch are gone, is 47958.80 mm³:</p>
+<pre><code>{"id":"doc.new_part","args":{"name":"Tree"}}
+{"id":"sketch.create","args":{"support":2}}
+{"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[80,0]},{"op":"add_point","at":[80,50]},{"op":"add_point","at":[0,50]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0}]}}
+{"id":"feature.insert","args":{"kind":"part.pad","params":{"profile":6,"length":10}}}
+{"id":"hole.create","args":{"support":{"node":7,"face":{"role":"end_cap"}},"at":[20,20],"diameter":10,"extent":"through_all"}}
+{"id":"feature.insert","args":{"kind":"part.fillet","params":{"radius":4,"edges":[{"node":7,"edge":{"faces":[{"role":"side","element":4},{"role":"side","element":5}]}}]}}}
+{"id":"feature.set_param","args":{"node":7,"name":"length","value":12}}
+{"id":"feature.set_params","args":{"node":9,"params":{"diameter":8}}}
+{"id":"feature.rename","args":{"node":10,"name":"Corner"}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"feature.reorder","args":{"node":10,"index":2}}
+{"id":"part.define_in_work","args":{"node":7}}
+{"id":"measure.mass_properties","args":{"node":5}}
+{"id":"part.define_in_work","args":{"node":5}}
+{"id":"feature.suppress","args":{"node":10}}
+{"id":"feature.suppress","args":{"node":10,"suppressed":false}}
+{"id":"node.set_visible","args":{"node":6,"visible":false}}
+{"id":"select.set","args":{"nodes":[7]}}
+{"id":"select.add","args":{"nodes":[9]}}
+{"id":"select.clear"}
+{"id":"feature.delete","args":{"node":6,"dependents":"keep"}}
+{"id":"edit.undo"}
+{"id":"feature.delete","args":{"node":6,"dependents":"delete"}}
+{"id":"edit.undo"}
+{"id":"feature.delete_many","args":{"nodes":[8,9]}}
+{"id":"measure.mass_properties","args":{"node":5}}</code></pre>
+
+<h2>Documents, history, selection and products</h2>
+<div class="scroll"><table>
+<thead><tr><th>Command</th><th>Arguments</th></tr></thead>
+<tbody>
+<tr><td><code>doc.new_part</code>, <code>doc.new_product</code></td><td><code>name</code> (optional)</td></tr>
+<tr><td><code>doc.open</code>, <code>doc.save_as</code></td><td><code>path</code></td></tr>
+<tr><td><code>doc.save</code></td><td>none</td></tr>
+<tr><td><code>doc.close</code></td><td><code>doc</code>, <code>discard</code> (false)</td></tr>
+<tr><td><code>doc.activate</code></td><td><code>doc</code></td></tr>
+<tr><td><code>doc.recover</code></td><td><code>path</code>, <code>journal</code> (one or both)</td></tr>
+<tr><td><code>edit.undo</code>, <code>edit.redo</code></td><td>none</td></tr>
+<tr><td><code>select.set</code>, <code>select.add</code></td><td><code>nodes</code></td></tr>
+<tr><td><code>select.clear</code></td><td>none</td></tr>
+<tr><td><code>product.insert_instance</code></td><td><code>definition</code> or <code>path</code> (relative to the product's folder), <code>placement</code>, <code>parent</code>, <code>name</code></td></tr>
+<tr><td><code>product.refresh</code></td><td>none</td></tr>
+<tr><td><code>measure.mass_properties</code></td><td><code>node</code></td></tr>
+</tbody></table></div>
+<p>These are described more fully under <a href="automation.html">Automation</a>.</p>
+
+<h2>Internal commands</h2>
+<p>The window uses these itself. They are in the command list and run from a script, but a design script rarely needs them: <code>sketch.frame</code> and <code>sketch.support_at</code> (the Sketcher asks for a sketch plane, or for the face under the pointer), <code>sketch.check_formula</code> and <code>sketch.annotate</code> (dimension editing and label placing), <code>doc.design_mode</code> (builds the geometry of a lightly opened file) and <code>debug.stress_product</code> (a large test product).</p>
+<p>The window also has commands of its own for views, panels, dialogs and the Sketcher tools. They need the window, so batch mode does not know them.</p>
+
 <h2>Part Design features</h2>
 <p><code>feature.insert</code> takes <code>kind</code> and <code>params</code>. A face is named as <code>{"node":7,"face":{"role":"end_cap"}}</code> (roles <code>start_cap</code>, <code>end_cap</code>, or <code>side</code> with the profile's <code>element</code> number). An edge is named by the two faces that meet there. Lengths are in millimetres and angles in radians. See <a href="part-design-features.html">Part Design features</a> for what each value means.</p>
 <div class="scroll"><table>
 <thead><tr><th><code>kind</code></th><th>Parameters (defaults)</th></tr></thead>
 <tbody>
+<tr><td><code>ref.plane</code></td><td>an offset plane: <code>reference</code> (a plane's node or a flat face), <code>offset</code> (along the reference's normal), <code>reverse</code>. Without <code>reference</code>: <code>origin</code>, <code>normal</code>, <code>x_direction</code></td></tr>
 <tr><td><code>part.pad</code>, <code>part.pocket</code></td><td><code>profile</code>, <code>loops</code>, <code>length</code> (10), <code>second_length</code> (0), <code>mirrored</code>, <code>draft</code>, <code>reverse</code>, <code>limit</code> (<code>dimension</code>, <code>up_to_last</code>, <code>up_to_next</code>, <code>up_to_plane</code>), <code>limit_plane</code>, <code>offset</code></td></tr>
 <tr><td><code>part.shaft</code>, <code>part.groove</code></td><td><code>profile</code>, <code>loops</code>, <code>axis</code> (the line's entity number in the sketch), <code>first_angle</code> (a full turn), <code>second_angle</code> (0)</td></tr>
 <tr><td><code>part.hole</code></td><td>use <code>hole.create</code>, below</td></tr>
 <tr><td><code>part.fillet</code></td><td><code>edges</code>, <code>radius</code> (2), <code>propagate</code> (true)</td></tr>
-<tr><td><code>part.chamfer</code></td><td><code>edges</code>, <code>mode</code> (<code>distance</code>, <code>two_distances</code>, <code>distance_angle</code>), <code>distance</code> (1), <code>second_distance</code> (1), <code>angle</code> (45Â°), <code>propagate</code> (true)</td></tr>
-<tr><td><code>part.draft</code></td><td><code>faces</code>, <code>angle</code> (5Â°), <code>neutral</code>, <code>pull</code>, <code>reverse</code></td></tr>
+<tr><td><code>part.chamfer</code></td><td><code>edges</code>, <code>mode</code> (<code>distance</code>, <code>two_distances</code>, <code>distance_angle</code>), <code>distance</code> (1), <code>second_distance</code> (1), <code>angle</code> (45°), <code>propagate</code> (true)</td></tr>
+<tr><td><code>part.draft</code></td><td><code>faces</code>, <code>angle</code> (5°), <code>neutral</code>, <code>pull</code>, <code>reverse</code></td></tr>
 <tr><td><code>part.shell</code></td><td><code>faces_to_remove</code> (optional), <code>thickness</code> (1), <code>outside_thickness</code> (0), <code>other_thickness</code></td></tr>
 <tr><td><code>part.thickness</code></td><td><code>faces</code>, <code>thickness</code> (1, may be negative), <code>other_thickness</code> (a list of <code>faces</code> with their <code>thickness</code>)</td></tr>
 <tr><td><code>part.rect_pattern</code></td><td><code>object</code>, <code>direction_1</code>, <code>instances_1</code> (2), <code>spacing_1</code>, <code>direction_2</code>, <code>instances_2</code> (1), <code>spacing_2</code>, <code>support</code>, <code>row_1</code>, <code>row_2</code>, <code>skip</code> (pairs such as <code>[[3,2]]</code>)</td></tr>
-<tr><td><code>part.circ_pattern</code></td><td><code>object</code>, <code>axis</code>, <code>point</code>, <code>instances</code> (4), <code>definition</code> (<code>angular_spacing</code>, <code>total_angle</code>, <code>complete_crown</code>), <code>angular_spacing</code> (90Â°), <code>total_angle</code> (180Â°), <code>circles</code> (1), <code>circle_spacing</code>, <code>skip</code></td></tr>
+<tr><td><code>part.circ_pattern</code></td><td><code>object</code>, <code>axis</code>, <code>point</code>, <code>instances</code> (4), <code>definition</code> (<code>angular_spacing</code>, <code>total_angle</code>, <code>complete_crown</code>), <code>angular_spacing</code> (90°), <code>total_angle</code> (180°), <code>circles</code> (1), <code>circle_spacing</code>, <code>skip</code></td></tr>
 <tr><td><code>part.mirror</code></td><td><code>object</code>, <code>plane</code></td></tr>
 </tbody></table></div>
 <p><code>hole.create</code> makes a hole and its positioning sketch in one undo step. It takes <code>support</code> (a flat face) and either <code>at</code> <code>[u, v]</code> on the face or <code>point</code> <code>[x, y, z]</code>, optionally <code>parent</code> and <code>name</code>, and the hole's own values: <code>type</code> (<code>simple</code>, <code>counterbored</code>, <code>countersunk</code>, <code>tapered</code>), <code>diameter</code>, <code>depth</code>, <code>extent</code> (<code>blind</code>, <code>through_all</code>, <code>up_to_last</code>, <code>up_to_next</code>), <code>bottom</code> (<code>flat</code>, <code>v_bottom</code>), <code>bottom_angle</code>, <code>counterbore_diameter</code>, <code>counterbore_depth</code>, <code>countersink_diameter</code>, <code>countersink_angle</code>, <code>taper_angle</code>, <code>direction</code> (<code>normal</code>, <code>reversed</code>). The report's <code>data.sketch</code> is the number of the sketch it made.</p>
-<p>This script (<code>plate.jsonl</code>) pads a plate, drills and patterns a hole, rounds and bevels edges, measures, and shows <code>param.clear_formula</code>: <code>Gap</code> keeps the value 20 mm after its formula is removed. The measured volume is 37635.09 mmÂ³.</p>
+<p>This script (<code>plate.jsonl</code>) pads a plate, drills and patterns a hole, rounds and bevels edges, measures, and shows <code>param.clear_formula</code>: <code>Gap</code> keeps the value 20 mm after its formula is removed. The measured volume is 37635.09 mm³.</p>
 <pre><code>{"id":"doc.new_part","args":{"name":"Plate"}}
 {"id":"sketch.create","args":{"support":2}}
 {"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[80,0]},{"op":"add_point","at":[80,50]},{"op":"add_point","at":[0,50]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0}]}}
@@ -230,7 +296,7 @@
 {"id":"param.create","args":{"name":"Gap","type":"length","formula":"Width / 4"}}
 {"id":"param.clear_formula","args":{"name":"Gap"}}
 {"id":"param.list"}</code></pre>
-<p>This one (<code>more.jsonl</code>) builds four small parts with the other kinds. The volumes it reports are 20994.23, 47249.55, 45238.93 and 5000 mmÂ³.</p>
+<p>This one (<code>more.jsonl</code>) builds four small parts with the other kinds. The volumes it reports are 20994.23, 47249.55, 45238.93 and 5000 mm³.</p>
 <pre><code>{"id":"doc.new_part","args":{"name":"Tray"}}
 {"id":"sketch.create","args":{"support":2}}
 {"id":"sketch.edit","args":{"node":6,"ops":[{"op":"add_point","at":[0,0]},{"op":"add_point","at":[80,0]},{"op":"add_point","at":[80,50]},{"op":"add_point","at":[0,50]},{"op":"add_line","start":0,"end":1},{"op":"add_line","start":1,"end":2},{"op":"add_line","start":2,"end":3},{"op":"add_line","start":3,"end":0}]}}

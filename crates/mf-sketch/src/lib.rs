@@ -21,6 +21,7 @@ pub mod crossing;
 mod edit;
 pub mod entity;
 pub mod error;
+mod extent;
 mod ops;
 pub mod profile;
 mod shape;

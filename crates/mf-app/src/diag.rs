@@ -66,7 +66,9 @@ pub fn start_logging(config: &Path, settings: &Settings) -> Option<LogHandle> {
     match logging::init(log) {
         Ok(handle) => Some(handle),
         Err(e) => {
-            eprintln!("manifold: no log file: {e}");
+            let reason = e.to_string();
+            let text = crate::strings::tr_args("app.error.no_log", &[("reason", &reason)]);
+            eprintln!("{text}");
             None
         }
     }

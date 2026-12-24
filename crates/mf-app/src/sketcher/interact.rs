@@ -84,7 +84,8 @@ fn operate_click(s: &mut AppState, at: DVec2) -> Result<Option<Command>, String>
         Outcome::Run(ops) => {
             // Tried first, so that the tool stays when the operation fails.
             let mut trial = k.model.sketch.clone();
-            mf_session::preview_sketch_ops(&mut trial, &ops, &c.tol, usize::MAX)?;
+            mf_session::preview_sketch_ops(&mut trial, &ops, &c.tol, usize::MAX)
+                .map_err(|e| e.to_string())?;
             let command = ("sketch.edit".to_owned(), edit_args(k.node, ops));
             let mut next = tool.clone();
             next.reset();

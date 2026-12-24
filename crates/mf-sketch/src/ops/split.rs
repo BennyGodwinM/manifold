@@ -45,10 +45,10 @@ impl Sketch {
             return Ok(());
         }
         let Some([start, end]) = g.end_points() else {
-            return Err(SketchError::Operation("the curve has no ends"));
+            return Err(SketchError::Operation("sketch.no_ends"));
         };
         if !(inside(shape.curve.eval(lo)) && inside(shape.curve.eval(hi))) {
-            return Err(SketchError::Operation("cannot break at an end"));
+            return Err(SketchError::Operation("sketch.break_at_end"));
         }
         let m = self.new_point(here)?;
         let first = piece(self, &g, &shape, lo, t, [start, m])?;
@@ -102,7 +102,7 @@ impl Sketch {
         if !matches!(g, Geometry::Line { .. } | Geometry::Arc { .. }) {
             return Err(SketchError::WrongKind {
                 id,
-                expected: "a line or arc",
+                expected: "sketch.kind.line_or_arc",
             });
         }
         let shape = shape_of(self, id, tol)?;
@@ -144,12 +144,12 @@ impl Sketch {
             ahead.into_iter().next_back()
         };
         let Some((t, target)) = found else {
-            return Err(SketchError::Operation("nothing to extend to"));
+            return Err(SketchError::Operation("sketch.nothing_to_extend"));
         };
         let to = shape.curve.eval(t);
         let which = usize::from(forward);
         let Some(old) = g.end_points().map(|e| e[which]) else {
-            return Err(SketchError::Operation("the curve has no ends"));
+            return Err(SketchError::Operation("sketch.no_ends"));
         };
         let movable = self.users(old) == [id] && !self.entity(old)?.reference;
         let point = if movable {

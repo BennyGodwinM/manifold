@@ -19,8 +19,9 @@ fn one_parameter_change_touches_the_features_from_there_on() {
         "feature.set_param",
         json!({"node": last, "name": "height", "value": 12}),
     );
-    // The last feature and the body; the features before it are kept.
-    assert_eq!(s.features().evaluation_count() - evaluations, 2);
+    // The last feature only: the body passes its solid on, and the features
+    // before it are kept.
+    assert_eq!(s.features().evaluation_count() - evaluations, 1);
     assert_eq!(s.active().unwrap().shapes().tessellations() - meshed, 1);
     let delta = s.scene_delta(first.revision).unwrap();
     assert!(!delta.full);
@@ -41,7 +42,7 @@ fn one_parameter_change_touches_the_features_from_there_on() {
         "feature.set_param",
         json!({"node": block, "name": "dx", "value": 12}),
     );
-    assert_eq!(s.features().evaluation_count() - evaluations, 7);
+    assert_eq!(s.features().evaluation_count() - evaluations, 6);
     let next = s.scene_delta(delta.revision).unwrap();
     assert_eq!(next.changed.len(), 1);
     assert_eq!(next.changed[0].node, block);

@@ -36,11 +36,23 @@ this version has not been released.
 - **Guide**: how-to pages for the Sketcher and Part Design with a step-by-step first part,
   and theory pages for the solver, intersections, booleans, persistent names, formulas and
   scripting.
+- **Large parts**: an operation costs time in proportion to the faces it touches, not to the
+  size of the solid; results of every feature are kept in a memory-bounded cache
+  (`model.result_cache_mb`), so undo, redo, setting a value back and un-suppressing recompute
+  nothing; inserting an instance or a parameter costs the same in a small and a large document.
+- **Modelling range**: a size or position beyond `model.range` (1,000,000 mm unless changed) is
+  reported as an error on the feature at once, when it is set and when a file is opened.
+  Display quality follows the size of the body (`tess.reference_size`,
+  `tess.max_points_per_face`).
 
 ### Changed
 
 - File format version 3. Files from 0.1.0 open unchanged: their solids stay separate, as they
   were when written. Features created now fuse with the solid before them.
+- A file that holds a field this version does not know is refused with a message naming the
+  field, instead of being opened with the field dropped.
+- Deleting a feature that others depend on asks whether to delete them too, keep them or cancel
+  (`edit.delete_default`).
 
 ### Known limitations so far
 
@@ -52,13 +64,11 @@ this version has not been released.
   together; a cylinder can be drafted only along its axis; cones cannot be drafted.
 - Pad and Pocket "up to" limits cannot be combined with draft, mirrored extent or a second
   length.
-- Edge fillets where slot corners meet a cylinder, and at the root of a rib that is flush
-  with a face, are refused.
+- A fillet whose corner lands exactly on the seam of a cylinder (four edges at one point), a
+  full-round fillet and chamfers that overlap are refused.
 - Subtracting one of two equal crossing cylinders from the other, and uniting or intersecting
   two equal crossed holes in a block, are declined.
 - A formula cannot drive one component of a direction or position; use an offset plane.
-- Deleting a feature that later features depend on leaves those features in error; there is
-  no offer to delete them together.
 - Patterns and Mirror take sketch-based features and holes as their object, not dress-up
   features or other patterns.
 - Draft on extrusions only for lines and arcs.

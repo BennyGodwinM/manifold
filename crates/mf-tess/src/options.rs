@@ -31,6 +31,40 @@ pub struct TessOptions {
     /// Cap on interior grid points of a face and on segments of an edge
     /// (16 to 4 000 000). Where it applies, the tolerances may not be met.
     pub max_points_per_face: usize,
+    /// The chord tolerance and edge length limit are as given for bodies up to
+    /// this size (mm, box diagonal) and grow in proportion beyond it, so that
+    /// the cost of a mesh does not grow with the absolute size of a body.
+    #[serde(
+        default = "default_reference_size",
+        skip_serializing_if = "is_default_reference_size"
+    )]
+    pub reference_size: f64,
+}
+
+/// Default of [`TessOptions::reference_size`] (mm).
+pub const DEFAULT_REFERENCE_SIZE: f64 = 2000.0;
+
+fn default_reference_size() -> f64 {
+    DEFAULT_REFERENCE_SIZE
+}
+
+// The default is not written, so that settings fingerprints made before the
+// field existed stay the same.
+#[allow(clippy::float_cmp)]
+fn is_default_reference_size(size: &f64) -> bool {
+    *size == DEFAULT_REFERENCE_SIZE
+}
+
+impl TessOptions {
+    /// These options for a body of this box diagonal.
+    pub(crate) fn scaled_to(&self, diagonal: f64) -> Self {
+        let by = (diagonal / self.reference_size).max(1.0);
+        Self {
+            chord_tol: self.chord_tol * by,
+            max_edge_len: self.max_edge_len.map(|l| l * by),
+            ..*self
+        }
+    }
 }
 
 impl Default for TessOptions {
@@ -41,6 +75,7 @@ impl Default for TessOptions {
             max_edge_len: None,
             min_segments_per_circle: 16,
             max_points_per_face: 200_000,
+            reference_size: DEFAULT_REFERENCE_SIZE,
         }
     }
 }
@@ -51,15 +86,17 @@ impl TessOptions {
         let positive = |x: f64| x.is_finite() && x > 0.0;
         let bad = |what| Err(TessError::InvalidOptions(what));
         if !positive(self.chord_tol) {
-            bad("chord_tol must be positive and finite")
+            bad("tess.option.chord_tol_must_be_positive_and_finite")
         } else if !positive(self.angle_tol) || self.angle_tol > std::f64::consts::PI {
-            bad("angle_tol must lie in (0, pi]")
+            bad("tess.option.angle_tol_must_lie_in_0_pi")
         } else if self.max_edge_len.is_some_and(|l| !positive(l)) {
-            bad("max_edge_len must be positive and finite")
+            bad("tess.option.max_edge_len_must_be_positive_and_finite")
         } else if !(3..=MAX_MIN_SEGMENTS).contains(&self.min_segments_per_circle) {
-            bad("min_segments_per_circle must lie in 3..=4096")
+            bad("tess.option.min_segments_per_circle_must_lie_in_3_40")
+        } else if !positive(self.reference_size) {
+            bad("tess.option.reference_size_must_be_positive_and_fini")
         } else if !(16..=MAX_FACE_POINTS).contains(&self.max_points_per_face) {
-            bad("max_points_per_face must lie in 16..=4000000")
+            bad("tess.option.max_points_per_face_must_lie_in_16_40000")
         } else {
             Ok(())
         }
@@ -80,13 +117,15 @@ impl LodSet {
     /// A set of valid levels whose chord tolerances do not decrease.
     pub fn new(levels: Vec<TessOptions>) -> Result<Self, TessError> {
         if levels.is_empty() {
-            return Err(TessError::InvalidOptions("a LOD set needs a level"));
+            return Err(TessError::InvalidOptions(
+                "tess.option.a_lod_set_needs_a_level",
+            ));
         }
         for level in &levels {
             level.validate()?;
         }
         if levels.windows(2).any(|w| w[0].chord_tol > w[1].chord_tol) {
-            return Err(TessError::InvalidOptions("LOD levels must be finest first"));
+            return Err(TessError::InvalidOptions("tess.option.levels_order"));
         }
         Ok(LodSet { levels })
     }

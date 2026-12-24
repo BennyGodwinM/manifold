@@ -18,7 +18,7 @@ mod table;
 use crate::document::{DocKind, Document, Tolerance};
 use crate::error::{DocError, Result};
 use crate::migrations::Migrations;
-use crate::node::{Node, NodeId};
+use crate::node::{Node, NodeId, NodeState};
 use crate::product::check_instance_path;
 use crate::sequence::{IN_WORK, Sequences};
 use crate::units::Units;

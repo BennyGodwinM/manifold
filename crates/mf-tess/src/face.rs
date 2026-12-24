@@ -16,6 +16,9 @@ use crate::error::TessError;
 use crate::options::TessOptions;
 use crate::to_f32;
 
+/// Round-off of a count of segments, not a tolerance on the model.
+const ROUND_OFF: f64 = 1e-9;
+
 /// Largest grid chord limit of a torus, as a share of its tube radius.
 const TORUS_CHORD: f64 = 0.25;
 /// Fewest grid cells round either way of a torus.
@@ -74,12 +77,12 @@ fn speeds(surface: &Surface, u: Interval, v: Interval) -> DVec2 {
 
 pub(crate) fn plan(body: &Body, id: FaceId, options: &TessOptions) -> Result<FacePlan, TessError> {
     let fail = |reason| TessError::Face { face: id, reason };
-    let face = body.face(id).ok_or(fail("unknown face"))?;
-    let outer = *face.loops.first().ok_or(fail("face has no loop"))?;
-    let (u, v) = loop_box(body, outer).ok_or(fail("face has no parameter extent"))?;
+    let face = body.face(id).ok_or(fail("tess.unknown_face"))?;
+    let outer = *face.loops.first().ok_or(fail("tess.face_has_no_loop"))?;
+    let (u, v) = loop_box(body, outer).ok_or(fail("tess.face_has_no_parameter_extent"))?;
     let extent = DVec2::new(u.length(), v.length());
     if !extent.is_finite() {
-        return Err(fail("face has an unbounded parameter range"));
+        return Err(fail("tess.face_has_an_unbounded_parameter_range"));
     }
     let surface = &face.surface;
     let flat = matches!(surface, Surface::Plane(_));
@@ -95,7 +98,7 @@ pub(crate) fn plan(body: &Body, id: FaceId, options: &TessOptions) -> Result<Fac
         surface.sample_counts(u, v, chord, options.angle_tol)
     };
     let turn_of = |segments: u32, sweep: f64| {
-        (f64::from(segments) * sweep / TAU * (1.0 - 1e-9)).ceil() as usize
+        (f64::from(segments) * sweep / TAU * (1.0 - ROUND_OFF)).ceil() as usize
     };
     let turn = |sweep: f64| turn_of(options.min_segments_per_circle, sweep);
     match surface {
@@ -144,7 +147,7 @@ pub(crate) fn mesh_face(
     options: &TessOptions,
 ) -> Result<FaceMesh, TessError> {
     let fail = |reason| TessError::Face { face: id, reason };
-    let face = body.face(id).ok_or(fail("unknown face"))?;
+    let face = body.face(id).ok_or(fail("tess.unknown_face"))?;
     let surface = &face.surface;
     let mut points = Points::default();
     let mut outer_centre = DVec2::ZERO;
@@ -152,7 +155,7 @@ pub(crate) fn mesh_face(
         let mut offset = DVec2::ZERO;
         if k > 0 {
             // Bring a hole into the same period as the outer loop.
-            let (u, v) = loop_box(body, l).ok_or(fail("loop has no parameter extent"))?;
+            let (u, v) = loop_box(body, l).ok_or(fail("tess.loop_has_no_parameter_extent"))?;
             let gap = outer_centre - DVec2::new(u.mid(), v.mid());
             let whole = |g: f64, p: Option<f64>| p.map_or(0.0, |p| (g / p).round() * p);
             offset = DVec2::new(
@@ -161,14 +164,14 @@ pub(crate) fn mesh_face(
             );
         }
         add_loop(body, l, offset, plan, samples, options, &mut points)
-            .ok_or(fail("loop refers to missing data"))?;
+            .ok_or(fail("tess.loop_refers_to_missing_data"))?;
         if k == 0 {
             outer_centre = centre(&points.uv);
         }
     }
     let boundary = points.uv.len();
     if points.uv.iter().any(|p| !p.is_finite()) {
-        return Err(fail("boundary is not finite"));
+        return Err(fail("tess.boundary_is_not_finite"));
     }
     let mut lo = DVec2::INFINITY;
     let mut hi = DVec2::NEG_INFINITY;
@@ -178,7 +181,7 @@ pub(crate) fn mesh_face(
     }
     let extent = hi - lo;
     if !(extent.x > 0.0 && extent.y > 0.0) {
-        return Err(fail("boundary encloses no area"));
+        return Err(fail("tess.boundary_encloses_no_area"));
     }
     // Cell units: one grid cell is a unit square, which is the metric in which
     // the approximation error is the same in all directions. Planes keep a
@@ -262,7 +265,7 @@ pub(crate) fn mesh_face(
         })
         .collect();
     if positions.iter().flatten().any(|x| !x.is_finite()) {
-        return Err(fail("surface point is not representable"));
+        return Err(fail("tess.surface_point_is_not_representable"));
     }
     Ok(FaceMesh {
         positions,
@@ -274,6 +277,7 @@ pub(crate) fn mesh_face(
 /// Mean of the limit normals round a collapsed side, each taken a hair inside
 /// the face.
 fn pole_normal(surface: &Surface, uvs: &[DVec2], inside: DVec2) -> DVec3 {
+    // A step off a pole in parameter space, just enough to have a normal.
     const NUDGE: f64 = 1e-6;
     uvs.iter()
         .map(|&p| {

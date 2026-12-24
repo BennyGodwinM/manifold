@@ -195,7 +195,7 @@ fn editor(ctx: &egui::Context, cx: &mut Ctx) {
             look.floating_frame().show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if driven {
-                        ui.label("f(x)");
+                        ui.label(tr("sketch.formula_mark"));
                     }
                     let field = TextEdit::singleline(&mut edit.text)
                         .id(id)

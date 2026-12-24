@@ -1,6 +1,7 @@
 //! Autosave and recovery.
 
 use super::*;
+use mf_diag::msg;
 
 impl Session {
     /// Writes a recovery journal for every changed document whose last
@@ -22,7 +23,7 @@ impl Session {
                 continue;
             }
             let key = format!("untitled-{}-{id}", std::process::id());
-            let written = journal(open, &dir, &key, retain);
+            let written = journal(open, &dir, &key, retain, &self.features);
             open.last_autosave = Some(now);
             match written {
                 Ok(journal) => {
@@ -95,14 +96,19 @@ impl Session {
     pub fn recover_journal(&mut self, path: &Path, journal: &Path) -> Result<Report, SessionError> {
         let path = std::path::absolute(path)?;
         if self.document_at(&path).is_some() {
-            return Err(failed("close the document before recovering it"));
+            return Err(failed(msg!("session.recover.close_first")));
         }
         let journal = std::path::absolute(journal)?;
         let found = self
             .recoveries(&path)?
             .into_iter()
             .find(|r| r.journal == journal)
-            .ok_or_else(|| failed(format!("not a journal of '{}'", path.display())))?;
+            .ok_or_else(|| {
+                failed(msg!(
+                    "session.recover.not_journal_of",
+                    path = path.display().to_string()
+                ))
+            })?;
         if found.kept.is_none() {
             return self.recover_from(found.journal, Some(path));
         }
@@ -123,11 +129,14 @@ impl Session {
     pub fn recover(&mut self, path: &Path) -> Result<Report, SessionError> {
         let path = std::path::absolute(path)?;
         if self.document_at(&path).is_some() {
-            return Err(failed("close the document before recovering it"));
+            return Err(failed(msg!("session.recover.close_first")));
         }
-        let journal = self
-            .recoverable(&path)?
-            .ok_or_else(|| failed(format!("nothing to recover for '{}'", path.display())))?;
+        let journal = self.recoverable(&path)?.ok_or_else(|| {
+            failed(msg!(
+                "session.recover.nothing",
+                path = path.display().to_string()
+            ))
+        })?;
         self.recover_from(journal, Some(path))
     }
 
@@ -138,7 +147,7 @@ impl Session {
     pub fn recover_unsaved(&mut self, journal: &Path) -> Result<Report, SessionError> {
         let known: BTreeSet<PathBuf> = self.recoverable_unsaved()?.into_iter().collect();
         if !known.contains(journal) {
-            return Err(DocError::InvalidDocument("not a recovery journal".into()).into());
+            return Err(DocError::InvalidDocument(msg!("session.recover.not_journal")).into());
         }
         self.recover_from(journal.to_path_buf(), None)
     }
@@ -149,7 +158,7 @@ impl Session {
         path: Option<PathBuf>,
     ) -> Result<Report, SessionError> {
         let owner = JournalOwner::claim(&journal)?
-            .ok_or_else(|| failed("another instance is editing this document"))?;
+            .ok_or_else(|| failed(msg!("session.recover.editing")))?;
         let loaded = load_document(&journal)?;
         let id = self.adopt_loaded(loaded)?;
         if let Some(open) = self.documents.get_mut(&id) {

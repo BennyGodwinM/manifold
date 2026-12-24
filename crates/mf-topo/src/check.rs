@@ -1,6 +1,5 @@
 //! The validity checker.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use mf_geom::{Curve2, ParamCurve, ParamSurface, Surface};
@@ -84,6 +83,13 @@ struct Checker<'a> {
     body: &'a Body,
     tol: &'a Tol,
     out: Vec<Defect>,
+    /// Faces known to pass the checks of a face on its own, and their edges.
+    /// Empty when nothing is known.
+    faces: &'a [bool],
+    edges: Vec<bool>,
+    /// Loops of other faces known to pass the checks of a loop on its own, and
+    /// of two such together.
+    loops: &'a [bool],
 }
 
 impl Checker<'_> {
@@ -98,6 +104,9 @@ impl Checker<'_> {
     fn edges(&mut self) {
         let d = &self.body.data;
         for (i, e) in d.edges.iter().enumerate() {
+            if self.edges.get(i) == Some(&true) {
+                continue;
+            }
             let at = Entity::Edge(EdgeId::from_index(i));
             for (v, t) in [(e.start, e.range.lo), (e.end, e.range.hi)] {
                 let gap = e.curve.eval(t).distance(d.vertices[v.index()].point);
@@ -218,14 +227,16 @@ impl Checker<'_> {
             return;
         }
         for (rank, &l) in face.loops.iter().enumerate() {
-            self.loop_(face, l, rank);
+            if self.loops.get(l.index()) != Some(&true) {
+                self.loop_(face, l, rank);
+            }
         }
         self.placement(face, (u, v));
     }
 
     /// How the loops of a face lie in parameter space.
     fn placement(&mut self, face: &Face, bounds: (Interval, Interval)) {
-        for fault in face_loops(self.body, face, bounds, self.tol.linear) {
+        for fault in face_loops(self.body, face, bounds, self.tol.linear, self.loops) {
             let (id, kind, reason) = match fault {
                 LoopFault::SelfIntersection(l, x) => (
                     l,
@@ -248,23 +259,29 @@ impl Checker<'_> {
     }
 
     fn names(&mut self) {
-        let mut seen = BTreeSet::new();
-        for (i, f) in self.body.data.faces.iter().enumerate() {
-            if let Some(n) = f.name
-                && !seen.insert(n)
-            {
-                let at = Entity::Face(FaceId::from_index(i));
-                self.add(
-                    at,
-                    DefectKind::DuplicateName,
-                    format!("name {n:?} is taken"),
-                );
-            }
+        let faces = self.body.data.faces.iter().enumerate();
+        let mut named: Vec<_> = faces.filter_map(|(i, f)| f.name.map(|n| (n, i))).collect();
+        named.sort_unstable();
+        // Every holder of a name but its first.
+        let mut taken: Vec<_> = named
+            .windows(2)
+            .filter(|w| w[0].0 == w[1].0)
+            .map(|w| (w[1].1, w[1].0))
+            .collect();
+        taken.sort_unstable();
+        for (i, n) in taken {
+            let at = Entity::Face(FaceId::from_index(i));
+            self.add(
+                at,
+                DefectKind::DuplicateName,
+                format!("name {n:?} is taken"),
+            );
         }
     }
 
-    fn vertices(&mut self) {
-        for (v, fans) in split_vertices(self.body) {
+    /// Looks at the vertices marked in `only`, or at all of them.
+    fn vertices(&mut self, only: Option<&[bool]>) {
+        for (v, fans) in split_vertices(self.body, only) {
             self.add(
                 Entity::Vertex(v),
                 DefectKind::NonManifoldVertex,
@@ -396,41 +413,71 @@ impl Checker<'_> {
 
     fn shells(&mut self) {
         let body = self.body;
+        let d = &body.data;
+        // The last shell to have met each face, vertex and edge.
+        let mut seen = vec![0u32; d.faces.len()];
+        let mut vertex = vec![0u32; d.vertices.len()];
+        let mut edge = vec![0u32; d.edges.len()];
+        let mut stack = Vec::new();
         for s in body.shell_ids() {
+            let stamp = s.index() as u32 + 1;
             let faces = body.faces_of_shell(s);
-            let mut seen = vec![false; body.data.faces.len()];
-            let mut stack = vec![faces[0]];
-            seen[faces[0].index()] = true;
+            seen[faces[0].index()] = stamp;
+            stack.push(faces[0]);
+            let mut reached = 1;
             while let Some(f) = stack.pop() {
                 for &l in body.loops_of_face(f) {
                     for c in body.coedges_of_loop(l) {
-                        let mate = body.data.coedges[c.index()].mate;
+                        let mate = d.coedges[c.index()].mate;
                         if let Some(g) = mate.and_then(|m| body.face_of_coedge(m))
-                            && !seen[g.index()]
+                            && seen[g.index()] != stamp
                         {
-                            seen[g.index()] = true;
+                            seen[g.index()] = stamp;
+                            reached += 1;
                             stack.push(g);
                         }
                     }
                 }
             }
             let at = Entity::Shell(s);
-            let reached = seen.iter().filter(|&&x| x).count();
-            if reached != faces.len() || faces.iter().any(|f| !seen[f.index()]) {
+            if reached != faces.len() || faces.iter().any(|f| seen[f.index()] != stamp) {
                 self.add(
                     at,
                     DefectKind::ShellNotConnected,
                     "faces are not edge-connected",
                 );
             }
-            if body.kind() == BodyKind::Solid && body.shell_genus(s).is_none() {
+            if body.kind() != BodyKind::Solid {
+                continue;
+            }
+            // V - E + 2F - L, counting each vertex and edge once.
+            let mut euler = 2 * faces.len() as i64;
+            for &f in faces {
+                for &l in body.loops_of_face(f) {
+                    euler -= 1;
+                    for c in body.coedges_of_loop(l) {
+                        if let Some((a, b)) = body.coedge_vertices(c) {
+                            for v in [a, b] {
+                                if vertex[v.index()] != stamp {
+                                    vertex[v.index()] = stamp;
+                                    euler += 1;
+                                }
+                            }
+                        }
+                        if let Some(e) = d.coedges[c.index()].edge
+                            && edge[e.index()] != stamp
+                        {
+                            edge[e.index()] = stamp;
+                            euler -= 1;
+                        }
+                    }
+                }
+            }
+            if euler > 2 || euler % 2 != 0 {
                 self.add(
                     at,
                     DefectKind::EulerPoincare,
-                    format!(
-                        "V - E + 2F - L = {} is not 2 - 2 * genus",
-                        body.shell_euler(s)
-                    ),
+                    format!("V - E + 2F - L = {euler} is not 2 - 2 * genus"),
                 );
             }
         }
@@ -445,7 +492,12 @@ impl Checker<'_> {
         for &(s, b) in &boxes {
             let at = Entity::Shell(s);
             let void = body.data.shells[s.index()].void;
-            match signed_volume(body, s) {
+            // Only the sign matters; the sum of the faces' integrals will do
+            // where it is clear of nothing.
+            let quick = (!self.faces.is_empty())
+                .then(|| body.summed_shell_volume(s))
+                .flatten();
+            match quick.map_or_else(|| signed_volume(body, s), Ok) {
                 Err(e) => self.add(at, DefectKind::Integration, e.to_string()),
                 Ok(v) if (void && v < 0.0) || (!void && v > 0.0) => {}
                 Ok(v) => self.add(
@@ -454,12 +506,14 @@ impl Checker<'_> {
                     format!("signed volume {v:e} contradicts void = {void}"),
                 ),
             }
-            let enclosed = boxes.iter().any(|&(o, outer)| {
-                !body.data.shells[o.index()].void
-                    && outer.inflate(self.tol.linear).contains(b.min)
-                    && outer.inflate(self.tol.linear).contains(b.max)
-            });
-            if void && !enclosed {
+            let enclosed = || {
+                boxes.iter().any(|&(o, outer)| {
+                    !body.data.shells[o.index()].void
+                        && outer.inflate(self.tol.linear).contains(b.min)
+                        && outer.inflate(self.tol.linear).contains(b.max)
+                })
+            };
+            if void && !enclosed() {
                 self.add(
                     at,
                     DefectKind::ShellOrientation,
@@ -550,25 +604,73 @@ impl Body {
     /// Every broken rule of topology and geometry; empty for a valid body.
     /// Self-intersection between faces is not examined.
     pub fn check(&self, tol: &Tol) -> Vec<Defect> {
+        let out = self.check_trusting(tol, &[], &[], None);
+        if out.is_empty() {
+            self.set_checked(tol);
+        }
+        out
+    }
+
+    /// [`check`](Self::check), taking the faces marked in `faces` (unchanged
+    /// from a checked body, see [`crate::carry`]) to pass the checks of a face
+    /// and its edges on their own. With no marks this is the whole check.
+    pub(crate) fn check_trusting(
+        &self,
+        tol: &Tol,
+        faces: &[bool],
+        loops: &[bool],
+        fans: Option<&[bool]>,
+    ) -> Vec<Defect> {
+        let mut edges = vec![false; self.data.edges.len()];
+        for (f, _) in faces.iter().enumerate().filter(|f| *f.1) {
+            for &l in &self.data.faces[f].loops {
+                for c in self.coedges_of_loop(l) {
+                    if let Some(e) = self.data.coedges[c.index()].edge {
+                        edges[e.index()] = true;
+                    }
+                }
+            }
+        }
+        for (l, _) in loops.iter().enumerate().filter(|l| *l.1) {
+            for c in self.coedges_of_loop(LoopId::from_index(l)) {
+                if let Some(e) = self.data.coedges[c.index()].edge {
+                    edges[e.index()] = true;
+                }
+            }
+        }
         let mut c = Checker {
             body: self,
             tol,
             out: Vec::new(),
+            faces,
+            edges,
+            loops,
         };
         if self.data.faces.is_empty() {
             c.add(Entity::Body, DefectKind::Empty, "body has no faces");
         }
+        let t = crate::timing::scope("check a edges");
         c.edges();
         c.mates();
         c.names();
+        drop(t);
+        let t = crate::timing::scope("check b faces");
         for f in self.face_ids() {
-            c.face(f);
+            if c.faces.get(f.index()) != Some(&true) {
+                c.face(f);
+            }
         }
+        drop(t);
+        let t = crate::timing::scope("check c shells");
         c.shells();
+        drop(t);
         if self.kind() == BodyKind::Solid {
-            c.vertices();
+            let t = crate::timing::scope("check d vertices");
+            c.vertices(fans);
+            drop(t);
             // Volumes mean nothing unless the boundary itself is sound.
             if c.out.is_empty() {
+                let _t = crate::timing::scope("check e orientation");
                 c.orientation();
             }
             if !self.data.faces.is_empty() && self.data.shells.iter().all(|s| s.void) {

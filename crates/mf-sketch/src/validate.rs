@@ -18,13 +18,13 @@ impl Sketch {
                 Err(SketchError::WrongKind { id, expected })
             }
         };
-        let point = |id| want(id, |g| matches!(g, G::Point { .. }), "a point");
-        let line = |id| want(id, |g| matches!(g, G::Line { .. }), "a line");
+        let point = |id| want(id, |g| matches!(g, G::Point { .. }), "sketch.kind.point");
+        let line = |id| want(id, |g| matches!(g, G::Line { .. }), "sketch.kind.line");
         let round = |id| {
             want(
                 id,
                 |g| matches!(g, G::Circle { .. } | G::Arc { .. }),
-                "a circle or arc",
+                "sketch.kind.circle_or_arc",
             )
         };
         let centred = |id| {
@@ -36,21 +36,21 @@ impl Sketch {
                         G::Circle { .. } | G::Arc { .. } | G::Ellipse { .. } | G::EllipseArc { .. }
                     )
                 },
-                "a circle, arc or ellipse",
+                "sketch.kind.centred",
             )
         };
         let length = |v: f64| {
             if v >= 0.0 && v.is_finite() {
                 Ok(())
             } else {
-                Err(SketchError::Invalid("dimension must be finite and >= 0"))
+                Err(SketchError::Invalid("sketch.dimension_value"))
             }
         };
         let distinct = |a: EntityId, b: EntityId| {
             if a != b {
                 Ok(())
             } else {
-                Err(SketchError::Invalid("constraint needs two entities"))
+                Err(SketchError::Invalid("sketch.two_entities"))
             }
         };
         match *kind {
@@ -65,7 +65,7 @@ impl Sketch {
                 want(
                     other,
                     |g| !matches!(g, G::Spline { .. } | G::ControlSpline { .. }),
-                    "a point, line, circle, arc or ellipse",
+                    "sketch.kind.tangent_target",
                 )
             }
             K::Horizontal { line: l } | K::Vertical { line: l } => line(l),
@@ -84,7 +84,7 @@ impl Sketch {
                 if value.is_finite() {
                     Ok(())
                 } else {
-                    Err(SketchError::Invalid("angle is not finite"))
+                    Err(SketchError::Invalid("sketch.angle_not_finite"))
                 }
             }
             K::Tangent { a, b } => {
@@ -120,9 +120,9 @@ impl Sketch {
             }
             K::Fix { entity, ref values } => {
                 if values.len() != self.held_values(entity)?.len() {
-                    Err(SketchError::Invalid("wrong number of fixed values"))
+                    Err(SketchError::Invalid("sketch.fixed_count"))
                 } else if values.iter().any(|v| !v.is_finite()) {
-                    Err(SketchError::Invalid("fixed value is not finite"))
+                    Err(SketchError::Invalid("sketch.fixed_not_finite"))
                 } else {
                     Ok(())
                 }
@@ -156,7 +156,7 @@ impl Sketch {
                 want(
                     curve,
                     |g| matches!(g, G::Ellipse { .. } | G::EllipseArc { .. }),
-                    "an ellipse",
+                    "sketch.kind.ellipse",
                 )?;
                 positive(value)
             }

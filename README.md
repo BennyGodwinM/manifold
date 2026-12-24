@@ -16,11 +16,11 @@ Manifold is an independent project and is not affiliated with Dassault Systèmes
 
 ## Status
 
-**Early development: stage 1 of 8.** Version 0.1.0 is the first release: a Windows zip on the
-[releases page](https://github.com/BennyGodwinM/manifold/releases). You cannot design a real
-engineering part with it yet. Windows comes first; the code is kept portable.
+**Released: 0.1.0 (stage 1 of 8). In development: 0.2.0 (stage 2), not released.** The release is
+a Windows zip on the [releases page](https://github.com/BennyGodwinM/manifold/releases). The code
+on `main` is 0.2.0-dev. Windows comes first; the code is kept portable.
 
-### What works today
+### In the released version (0.1.0)
 
 - Parts built from primitive solids (block, cylinder, cone, sphere, torus, extruded prism) and
   reference planes, with a live-preview panel for new and existing features
@@ -32,11 +32,39 @@ engineering part with it yet. Windows comes first; the code is kept portable.
   settings and key bindings editable in Preferences
 - Command search, scripts, windowless batch mode and macro recording
 
-### What does not work yet
+It has no sketcher, pad or pocket, and no booleans.
 
-There is no sketcher, pad or pocket, no booleans, fillets or chamfers (solids in one body are
-not merged), no assembly constraints or mechanisms, no drawings, and no import or export of STEP,
-IGES, STL or any other format. There is no installer.
+### Added in the development version (0.2.0, build from source)
+
+- Sketcher: points, lines, circles, arcs, ellipses and splines; geometric and dimensional
+  constraints with a solver; snapping, typed coordinates and sketch operations
+- Pad, Pocket, Shaft, Groove, Hole, Edge Fillet, Chamfer, Draft Angle, Shell, Thickness,
+  Rectangular and Circular Pattern, Mirror and offset planes, with live-preview panels
+- Boolean operations between solids; references to faces, edges and vertices that survive edits
+- Parameters and formulas
+
+0.2.0 is held back until three rows of the quality bar are met: large parts are slow (200
+features: 35 s to change the first one, 22 s to undo), huge sizes make the program hang, and the
+status pages had to be brought up to date. See the
+[stage 2 audit](docs/audits/stage2-audit.md).
+
+### Known limits of the development version
+
+- Booleans decline surfaces that cross where they are tangent, and walls of zero thickness
+- Fillets and chamfers cover straight and circular edges between planes, cylinders, cones and
+  spheres; free-form blends and full-round fillets are refused
+- Shell, Thickness and Draft move smoothly meeting faces together; cones cannot be drafted
+- "Up to" limits of Pad and Pocket cannot be combined with draft, mirrored extent or a second
+  length
+- Patterns and Mirror take sketch-based features and holes, not dress-up features or patterns
+- A formula cannot drive one component of a direction or position
+
+The full list is in [CHANGELOG.md](CHANGELOG.md).
+
+### Not started
+
+Stages 3 to 8 below: there are no surfaces, assembly constraints, mechanisms or drawings, and no
+import or export of STEP, IGES, STL or any other format. There is no installer.
 
 The [guide](docs/index.html) covers use and theory.
 
@@ -44,8 +72,8 @@ The [guide](docs/index.html) covers use and theory.
 
 | # | Stage | Main contents | Status |
 |---|---|---|---|
-| 1 | Foundation | Maths, geometry, B-rep, primitives, tessellation, document model with undo and autosave, 3-D viewport, application shell | In progress |
-| 2 | Sketcher and Part Design | Constraint solver, pad, pocket, shaft, hole, booleans, fillet, chamfer, draft, shell, patterns, formulas | Not started |
+| 1 | Foundation | Maths, geometry, B-rep, primitives, tessellation, document model with undo and autosave, 3-D viewport, application shell | Released as 0.1.0 |
+| 2 | Sketcher and Part Design | Constraint solver, pad, pocket, shaft, hole, booleans, fillet, chamfer, draft, shell, patterns, formulas | In development, not released |
 | 3 | Generative Shape Design | Wireframe, swept, multi-section and blend surfaces, trim, split, join, intersections, surface analysis | Not started |
 | 4 | Assembly and Mechanisms | Product structure, constraints, clash, bill of materials, joints and motion playback | Not started |
 | 5 | Drafting | Projected, section and detail views, dimensions, GD&T, PDF and DXF output | Not started |
@@ -87,7 +115,7 @@ script without a window and prints a JSON report.
 
 ## Tests
 
-Tests passing on 2026-12-23 on Windows (`cargo test -p <crate>`):
+Counts for the released 0.1.0, on Windows (`cargo test -p <crate>`). The development version has more: at the stage 2 audit, 503 tests passed in `mf-doc`, `mf-session`, `mf-sketch`, `mf-expr` and `mf-feat` together, and `mf-app` now has 179.
 
 | Crate | Tests | Crate | Tests |
 |---|---|---|---|
@@ -124,6 +152,8 @@ Measured in release builds on the development PC (frame figures at 1920x1080, gr
 | `crates/mf-ops` | Modelling operations and mass properties |
 | `crates/mf-tess` | Display meshes from solid bodies |
 | `crates/mf-doc` | Document model, parameters, undo, file format, autosave |
+| `crates/mf-sketch` | Sketch geometry, constraints and solver |
+| `crates/mf-expr` | Formulas and units |
 | `crates/mf-cmd` | Commands, settings, key bindings |
 | `crates/mf-diag` | Log file, crash reports, string table |
 | `crates/mf-feat` | Feature kinds linking the document to modelling operations; shape and display cache |

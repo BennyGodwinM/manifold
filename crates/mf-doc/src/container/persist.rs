@@ -1,6 +1,8 @@
 //! Documents to and from containers.
 
 use super::*;
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 
 // ---- documents ------------------------------------------------------------
 
@@ -30,9 +32,12 @@ struct TreeOut<'a> {
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     migration_log: &'a [String],
     nodes: Vec<&'a Node>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    messages: BTreeMap<NodeId, &'a Msg>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct TreeIn {
     name: String,
     root: NodeId,
@@ -44,6 +49,10 @@ struct TreeIn {
     #[serde(default)]
     migration_log: Vec<String>,
     nodes: Vec<Node>,
+    /// The message each node's error text was made from. Read one by one, so
+    /// that a record from another build does not spoil the file.
+    #[serde(default)]
+    messages: BTreeMap<NodeId, Json>,
 }
 
 /// Result of loading a document.
@@ -73,6 +82,7 @@ fn document_sections(doc: &Document) -> Result<[Section; 2]> {
         sequences: &doc.sequences,
         migration_log: &doc.migration_log,
         nodes: doc.nodes.values().collect(),
+        messages: doc.error_messages(),
     };
     Ok([
         Section::new(MANIFEST_TAG, Codec::Raw, &serde_json::to_vec(&manifest)?),
@@ -138,7 +148,7 @@ pub fn load_document_with(path: &Path, migrations: &Migrations) -> Result<Loaded
         .get("schema_version")
         .and_then(Json::as_u64)
         .and_then(|v| u32::try_from(v).ok())
-        .ok_or_else(|| DocError::InvalidDocument("manifest has no schema_version".into()))?;
+        .ok_or_else(|| DocError::InvalidDocument(msg!("doc.file.no_schema")))?;
     // A newer file may not even parse, so check the version first.
     if version > migrations.target() {
         return Err(DocError::NewerSchema {
@@ -150,19 +160,19 @@ pub fn load_document_with(path: &Path, migrations: &Migrations) -> Result<Loaded
     let tree: TreeIn = if version == migrations.target() {
         // Parsed straight into the typed form: a generic JSON tree would
         // take many times the memory.
-        serde_json::from_slice(&tree_bytes)?
+        serde_json::from_slice(&tree_bytes).map_err(unknown_field)?
     } else {
         let mut data = serde_json::Map::new();
         data.insert("manifest".into(), manifest);
         data.insert("tree".into(), serde_json::from_slice(&tree_bytes)?);
         let mut data = migrations.apply(version, Json::Object(data))?;
         let mut take = |key: &str| {
-            data.get_mut(key)
-                .map(Json::take)
-                .ok_or_else(|| DocError::InvalidDocument(format!("migration dropped '{key}'")))
+            data.get_mut(key).map(Json::take).ok_or_else(|| {
+                DocError::InvalidDocument(msg!("doc.file.migration_dropped", key = key))
+            })
         };
         manifest = take("manifest")?;
-        serde_json::from_value(take("tree")?)?
+        serde_json::from_value(take("tree")?).map_err(unknown_field)?
     };
     if let Some(m) = manifest.as_object_mut() {
         m.insert("schema_version".into(), migrations.target().into());
@@ -181,25 +191,40 @@ pub fn load_document_with(path: &Path, migrations: &Migrations) -> Result<Loaded
     })
 }
 
+/// A field this build does not know would be lost on the next save, so a file
+/// holding one is refused, naming it.
+fn unknown_field(error: serde_json::Error) -> DocError {
+    let text = error.to_string();
+    let field = text
+        .strip_prefix("unknown field `")
+        .and_then(|rest| rest.split_once('`'));
+    match field {
+        Some((field, _)) => {
+            DocError::InvalidDocument(msg!("doc.file.unknown_field", field = field))
+        }
+        None => error.into(),
+    }
+}
+
 /// Checks every structural rule before building the document.
 fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
-    let bad = |m: String| DocError::InvalidDocument(m);
+    let bad = DocError::InvalidDocument;
     manifest.tolerance.validate()?;
     if tree.next_id > MAX_NEXT_ID {
-        return Err(bad(format!("next_id {} is out of range", tree.next_id)));
+        return Err(bad(msg!("doc.file.next_id", value = tree.next_id)));
     }
     let mut nodes = BTreeMap::new();
     for node in tree.nodes {
         let id = node.id;
         if nodes.insert(id, node).is_some() {
-            return Err(bad(format!("node {id} appears twice")));
+            return Err(bad(msg!("doc.file.twice", node = id.to_string())));
         }
     }
     if nodes.get(&tree.root).is_none_or(|n| n.parent.is_some()) {
-        return Err(bad("root is missing or has a parent".into()));
+        return Err(bad(msg!("doc.file.root")));
     }
     if nodes[&tree.root].is_suppressed() {
-        return Err(bad("root is suppressed".into()));
+        return Err(bad(msg!("doc.file.root_suppressed")));
     }
     let mut reached = HashSet::from([tree.root]);
     let mut stack = vec![tree.root];
@@ -207,22 +232,33 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
         for child in &nodes[&id].children {
             let ok = nodes.get(child).is_some_and(|c| c.parent == Some(id));
             if !ok || !reached.insert(*child) {
-                return Err(bad(format!("node {child} is not a proper child of {id}")));
+                return Err(bad(msg!(
+                    "doc.file.child",
+                    child = child.to_string(),
+                    parent = id.to_string()
+                )));
             }
             stack.push(*child);
         }
     }
     if reached.len() != nodes.len() {
-        return Err(bad("some nodes are not part of the tree".into()));
+        return Err(bad(msg!("doc.file.orphans")));
     }
     for node in nodes.values() {
         if node.id.0 >= tree.next_id {
-            return Err(bad(format!("next_id does not exceed node {}", node.id)));
+            return Err(bad(msg!(
+                "doc.file.id_past_next",
+                node = node.id.to_string()
+            )));
         }
         let mut names = HashSet::new();
         for (name, param) in node.params.iter() {
             if !names.insert(name) {
-                return Err(bad(format!("node {} repeats parameter '{name}'", node.id)));
+                return Err(bad(msg!(
+                    "doc.file.repeated_param",
+                    node = node.id.to_string(),
+                    name = name
+                )));
             }
             param.validate()?;
             check_instance_path(&node.kind, name, &param.value, Some(node.id))?;
@@ -235,11 +271,27 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
             // handed out twice), but never one that cannot have existed.
             let gone = |r: &&NodeId| !nodes.contains_key(r) && r.0 >= tree.next_id;
             if let Some(r) = param.value.refs().iter().find(gone) {
-                return Err(bad(format!("node {} references missing {r}", node.id)));
+                return Err(bad(msg!(
+                    "doc.file.missing_ref",
+                    node = node.id.to_string(),
+                    target = r.to_string()
+                )));
             }
         }
     }
     let count = nodes.len();
+    // The states are reset below, so the error texts are taken first.
+    let errors: Vec<(NodeId, String, Msg)> = tree
+        .messages
+        .into_iter()
+        .filter_map(|(id, record)| {
+            let message = serde_json::from_value(record).ok()?;
+            match &nodes.get(&id)?.state {
+                NodeState::Error(text) => Some((id, text.clone(), message)),
+                _ => None,
+            }
+        })
+        .collect();
     let mut doc = Document::from_parts(
         manifest.kind,
         tree.name,
@@ -253,8 +305,9 @@ fn assemble(manifest: &Manifest, tree: TreeIn) -> Result<Document> {
     );
     doc.migration_log = tree.migration_log;
     if doc.topological_order().len() != count {
-        return Err(bad("dependencies contain a cycle".into()));
+        return Err(bad(msg!("doc.file.cycle")));
     }
+    doc.restore_errors(errors);
     // Formula states are not stored; values are kept as they were saved.
     doc.check_formulas();
     Ok(doc)

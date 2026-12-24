@@ -1,7 +1,6 @@
 //! Inserting a feature.
 
-use std::collections::HashSet;
-
+use mf_diag::msg;
 use mf_doc::product::{DEFINITIONS_KIND, INSTANCE_KIND};
 use mf_doc::{Document, IN_WORK, NodeId, NodeSpec, Transaction, Value};
 use mf_feat::sweeps::profile_of;
@@ -10,6 +9,7 @@ use serde_json::{Map, Value as Json};
 
 use crate::edit::{check_name, get};
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::part::set_in_work;
 use crate::refs;
 use crate::session::{Report, Session};
@@ -45,7 +45,7 @@ pub(crate) fn parent_for(
             match body {
                 Some(body) => body,
                 None if produces == Produces::Sketch => doc.root(),
-                None => return Err(failed("there is no body; give a parent")),
+                None => return Err(failed(msg!("session.no_body"))),
             }
         }
         None => doc.root(),
@@ -54,7 +54,7 @@ pub(crate) fn parent_for(
     let allowed = parent == doc.root()
         || [kinds::PART_BODY, kinds::GROUP, DEFINITIONS_KIND].contains(&container.kind.as_str());
     if !allowed {
-        return Err(failed(format!("'{}' cannot hold features", container.name)));
+        return Err(failed(msg!("session.no_features", name = &container.name)));
     }
     Ok(parent)
 }
@@ -112,15 +112,6 @@ fn position_of(params: &mf_doc::ParamMap) -> Option<NodeId> {
     }
 }
 
-/// `base.n` with the smallest unused `n`.
-pub(crate) fn unique_name(doc: &Document, base: &str) -> String {
-    let taken: HashSet<&str> = doc.nodes().map(|n| n.name.as_str()).collect();
-    (1..)
-        .map(|n| format!("{base}.{n}"))
-        .find(|name| !taken.contains(name.as_str()))
-        .unwrap_or_else(|| base.to_owned())
-}
-
 impl Session {
     /// Inserts a feature. Parameters not given take the schema defaults.
     ///
@@ -137,24 +128,28 @@ impl Session {
             .features
             .schema(kind)
             .cloned()
-            .ok_or_else(|| failed(format!("unknown feature kind '{kind}'")))?;
+            .ok_or_else(|| failed(msg!("session.unknown_kind", kind = kind)))?;
         if kind == INSTANCE_KIND {
-            return Err(failed("use product.insert_instance to add instances"));
+            return Err(failed(msg!("session.use_insert_instance")));
         }
         if kind == mf_doc::PARAMETERS_KIND {
-            return Err(failed("use param.create to add parameters"));
+            return Err(failed(msg!("session.use_param_create")));
         }
         let doc = &self.open_ref()?.document;
         let parent = parent_for(doc, schema.produces, parent)?;
         if let Some(unknown) = params.keys().find(|k| schema.param(k).is_none()) {
-            return Err(failed(format!("{kind} has no parameter '{unknown}'")));
+            return Err(failed(msg!(
+                "session.no_parameter",
+                kind = kind,
+                name = unknown
+            )));
         }
         let name = match name {
             Some(n) => {
                 check_name(n)?;
                 n.to_owned()
             }
-            None => unique_name(doc, &mf_diag::i18n::tr(&schema.label_key)),
+            None => doc.unique_name(&mf_diag::i18n::tr(&schema.label_key)),
         };
         if params
             .keys()
@@ -171,16 +166,16 @@ impl Session {
             {
                 Some(json) => p
                     .parse_json(&refs::complete(doc, parent, p, json)?)
-                    .map_err(|e| failed(format!("parameter '{}': {e}", p.name)))?,
+                    .map_err(|e| failed(msg!("session.parameter", name = &p.name, cause = e)))?,
                 None if p.is_required() => {
-                    return Err(failed(format!("parameter '{}' is required", p.name)));
+                    return Err(failed(msg!("session.parameter_required", name = &p.name)));
                 }
                 None => p.default.clone(),
             };
             spec = spec.with_param(p.name.clone(), value);
         }
         let solid = matches!(schema.produces, Produces::Solid | Produces::Body);
-        let node = self.apply("insert", None, true, |tx, _| {
+        let node = self.apply("insert", Patch::Rebuild, true, |tx, _| {
             add_feature(tx, parent, spec, solid)
         })?;
         Ok(Report {

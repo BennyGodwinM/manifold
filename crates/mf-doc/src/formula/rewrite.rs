@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use mf_diag::msg;
 use mf_expr::{Expr, Options, parse};
 
 use super::index::Rebound;
@@ -37,10 +38,10 @@ impl Document {
                     .name(form)
                     .filter(|n| !n.chars().any(|c| c == '`' || c.is_control()))
                     .ok_or_else(|| {
-                        DocError::InvalidValue(format!(
-                            "the formula of {} could not name '{written}' any more; names used \
-                             in formulas must be unique and without backquotes",
-                            self.parameter_path(owner.node, &owner.key)
+                        DocError::InvalidValue(msg!(
+                            "doc.value.formula_name",
+                            path = self.parameter_path(owner.node, &owner.key),
+                            name = written
                         ))
                     })?;
                 if &name != written {
@@ -56,9 +57,7 @@ impl Document {
             replace(&mut expr, &changes);
             let text = expr.to_string();
             if text.len() > options.max_len {
-                return Err(DocError::InvalidValue(
-                    "a formula would become too long".to_owned(),
-                ));
+                return Err(DocError::InvalidValue(msg!("doc.value.formula_long")));
             }
             let mut param = param.clone();
             param.expr = Some(text);

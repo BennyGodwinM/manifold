@@ -88,6 +88,11 @@ impl<'a> InstanceIter<'a> {
         self
     }
 
+    /// Steps taken so far, counted against the limit.
+    pub fn steps(&self) -> usize {
+        self.steps
+    }
+
     fn step(&mut self) -> Result<()> {
         self.steps += 1;
         if self.steps > self.limit {

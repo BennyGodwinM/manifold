@@ -26,7 +26,7 @@ pub struct Built {
     pub s: Session,
     /// The solid features in the order they were made.
     pub made: Vec<u64>,
-    name: String,
+    pub name: String,
 }
 
 /// A folder for this run's files, under `target/tmp`.

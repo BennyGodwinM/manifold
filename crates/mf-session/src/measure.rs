@@ -1,6 +1,7 @@
 //! Mass properties of a node: a feature, body, instance, definition or the
 //! whole product, at unit density.
 
+use mf_diag::msg;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -68,7 +69,7 @@ fn definition_shapes(
     while let Some((id, mut at)) = stack.pop() {
         steps += 1;
         if steps > limit {
-            return Err(failed("the definition is too large to measure"));
+            return Err(failed(msg!("session.measure.too_large")));
         }
         let Some(node) = doc.node(id).filter(|n| !n.is_suppressed()) else {
             continue;
@@ -77,7 +78,9 @@ fn definition_shapes(
             at *= DMat4::from_cols_array(&placement_of(node));
             match node.params.value(SOURCE_NODE) {
                 Some(Value::Ref(target)) => stack.push((*target, at)),
-                _ => return Err(failed(format!("measure '{}' in its own file", node.name))),
+                _ => {
+                    return Err(failed(msg!("session.measure.own_file", name = &node.name)));
+                }
             }
         }
         if let Some(&key) = solids.get(&id) {
@@ -177,7 +180,7 @@ impl Session {
             .map(|(key, m)| {
                 let body = bodies
                     .get(&key)
-                    .ok_or_else(|| failed("a referenced shape could not be built"))?;
+                    .ok_or_else(|| failed(msg!("session.measure.shape")))?;
                 Ok((body.clone(), key, m))
             })
             .collect()
@@ -191,7 +194,7 @@ impl Session {
         let solids = self.solids_of(node)?;
         let name = self.open_ref()?.document.get(node)?.name.clone();
         if solids.is_empty() {
-            return Err(failed(format!("'{name}' has no solid to measure")));
+            return Err(failed(msg!("session.measure.no_solid", name = name)));
         }
         let t = self.open_ref()?.document.tolerance();
         let tol = Tol {
@@ -202,13 +205,18 @@ impl Session {
         let mut parts = Vec::with_capacity(solids.len());
         for (body, key, m) in solids {
             if !Transform::from_mat4(m, &tol).is_ok_and(|t| t.is_rigid(&tol)) {
-                return Err(failed(format!("'{name}': a placement is not rigid")));
+                return Err(failed(msg!("session.measure.placement", name = &name)));
             }
             let props = match known.get(&key) {
                 Some(p) => *p,
                 None => {
-                    let p = mass_properties(&body, self.options.mass_accuracy)
-                        .map_err(|e| failed(format!("'{name}': {e}")))?;
+                    let p = mass_properties(&body, self.options.mass_accuracy).map_err(|e| {
+                        failed(msg!(
+                            "session.measure.failed",
+                            name = &name,
+                            reason = e.to_string()
+                        ))
+                    })?;
                     known.insert(key, p);
                     p
                 }

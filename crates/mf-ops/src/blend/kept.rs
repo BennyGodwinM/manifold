@@ -3,9 +3,9 @@
 
 use mf_geom::{ParamCurve, Surface};
 use mf_math::Interval;
-use mf_topo::{CoedgeSpec, EdgeId, FaceId, VertexId};
+use mf_topo::{Carried, CoedgeSpec, EdgeId, FaceId, VertexId};
 
-use super::build::Build;
+use super::build::{Build, New, Sink};
 use crate::error::OpsError;
 use crate::primitives::{degenerate, use_edge};
 
@@ -20,8 +20,45 @@ struct Use {
 }
 
 impl Build<'_> {
+    /// The faces the blend changes: those with an edge that goes or is
+    /// shortened, a vertex that goes, or a curve put across a corner.
+    fn touched(&self) -> Vec<bool> {
+        let d = self.body.data();
+        let mut edges = vec![false; d.edges.len()];
+        let chosen = self.strips.iter().map(|s| s.edge);
+        let moved = self.plan.moved.keys().map(|k| k.0);
+        for e in chosen.chain(moved) {
+            edges[e.index()] = true;
+        }
+        let mut faces = vec![false; d.faces.len()];
+        for c in &d.coedges {
+            if c.edge.is_some_and(|e| edges[e.index()])
+                || c.vertex.is_some_and(|v| self.removed.contains(&v))
+                // There and back along one edge: a face that counts as used up.
+                || (c.next == c.prev && d.coedges[c.next.index()].edge == c.edge)
+            {
+                faces[d.loops[c.loop_.index()].face.index()] = true;
+            }
+        }
+        for &(f, _, _) in &self.plan.trims {
+            faces[f.index()] = true;
+        }
+        faces
+    }
+
     pub(super) fn old_faces(&mut self) -> Result<(), OpsError> {
+        let touched = match self.b {
+            Sink::Whole(_) => Vec::new(),
+            Sink::Local(_) => self.touched(),
+        };
         for fid in self.body.face_ids() {
+            if let Sink::Local(s) = &mut self.b
+                && !touched[fid.index()]
+            {
+                // Its edges are kept as they are and taken already.
+                s.keep_face(fid, &|_, _| None);
+                continue;
+            }
             let face = self
                 .body
                 .face(fid)
@@ -46,6 +83,11 @@ impl Build<'_> {
                 continue;
             }
             let new = self.b.face(face.surface.clone(), face.reversed, face.name);
+            self.carried.push(Carried {
+                face: new,
+                source: 0,
+                from: fid,
+            });
             for chain in loops {
                 self.b
                     .add_loop(new, chain.into_iter().filter_map(|u| u.spec).collect());
@@ -54,7 +96,7 @@ impl Build<'_> {
         Ok(())
     }
 
-    fn old_use(&self, surface: &Surface, id: mf_topo::CoedgeId) -> Result<Use, OpsError> {
+    fn old_use(&mut self, surface: &Surface, id: mf_topo::CoedgeId) -> Result<Use, OpsError> {
         let c = self
             .body
             .coedge(id)
@@ -97,8 +139,24 @@ impl Build<'_> {
                 old_end,
             });
         }
-        let e = self.kept.get(&edge).ok_or_else(|| self.cx.no_edge(edge))?;
         let old = self.body.edge(edge).ok_or_else(|| self.cx.no_edge(edge))?;
+        let e = match self.kept.get(&edge) {
+            Some(e) => e.clone(),
+            // In a splice, an edge that does not move is taken as it is.
+            None => {
+                let Sink::Local(s) = &mut self.b else {
+                    return Err(self.cx.no_edge(edge));
+                };
+                let ends = [s.keep_vertex(old.start), s.keep_vertex(old.end)];
+                New {
+                    id: s.keep_edge(edge),
+                    curve: old.curve.clone(),
+                    range: old.range,
+                    ends,
+                }
+            }
+        };
+        let e = &e;
         // Parameters correspond by fraction, so a shortened edge needs only the
         // matching part of its pcurve.
         let at = |t: f64| (t - old.range.lo) / old.range.length();

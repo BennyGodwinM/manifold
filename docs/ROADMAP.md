@@ -160,49 +160,66 @@ volumes, to 1e-8 relative.
     - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
       `crates/mf-ops/tests/blend_review.rs`).
     - Nine guide theory pages ("Coming in 0.2.0" tag).
-  - STATE 2026-12-24. Stage 2 is functionally complete and committed; 0.2.0 is NOT released because
-    the stage 2 audit found three Enterprise-bar rows not met. Full audit:
-    `docs/audits/stage2-audit.md` (copied from the auditor's report); audit tests
-    `crates/mf-session/tests/audit_*.rs` (ignored ones carry "AUDIT n").
-    Committed since faa4566 (CI green on Windows and Linux; `stress.yml` 30 of 30 on Linux, so the
-    Linux GPU-test crash is fixed: shared locked device per test process, `MF_GPU_TESTS=require`):
-    Hole, Edge Fillet, Chamfer, Draft, Shell, Thickness, Rectangular / Circular Pattern, Mirror,
-    offset planes, Pad / Pocket limits; Part Design panels (schema-driven, `shown_when`),
-    sub-element picking by mouse and keyboard, formulas in fields, Parameters / Relations in the
-    tree; references resolve by generating feature in the consumer's incoming solid; delete with
-    dependents (`dependents: refuse | delete | keep`); ambiguous-reference errors; acceptance suite
-    (six parts, eight findings all fixed and un-ignored); guide how-to pages with 44 program-made
-    pictures; modules split under 400 lines (one icon table left at 415).
-    Kernel limits still declined, each with an ignored test: Steinmetz subtract by default,
-    union / intersection of equal crossed holes, fillet corner on a cylinder seam (4 edges at a
-    vertex), full-round fillets, overlapping chamfers.
-  - RELEASE BLOCKERS for 0.2.0 (from the audit; each row must become "met"):
-    1. Performance. Cost per feature grows with the whole solid: 200-feature part = 0.78 s per
-       feature at the end, change at the start 35 s, UNDO 22 s (undo recomputes instead of
-       restoring), 30 x 30 hole pattern 5.1 s. One-command-per-instance insert is quadratic
-       (9,520 instances 240 s). No stage 2 budgets recorded. Fix: local booleans with a face
-       bounding-box tree (cost proportional to touched faces), evaluation cache so undo / redo /
-       unchanged inputs never recompute, incremental display rebuild, O(1) amortised instance
-       insert; then record budgets in this file and keep `audit_perf` as the measurement.
-       Target budgets (lead's proposal): feature edit at the end of a 200-feature part under
-       100 ms, at the start under 2 s, undo / redo under 50 ms, 30 x 30 pattern under 1 s,
-       10,000 instances inserted by script under 10 s.
-    2. Hostile input. Huge sizes hang (flange Height 1e6 mm: over 400 s; cylinder radius 1e9:
-       5.7 s) because sampling / tessellation use a fixed absolute step; sketch scaling can push
-       coordinates past the limit (area 5e55). Fix: chord tolerance relative to size with caps, a
-       settable modelling range enforced with node errors, coordinate validation after every
-       sketch op and on load.
-    3. Honest status. README, `docs/index.html`, `docs/quality.html` still describe stage 1;
-       one false sentence in `docs/guide/sketcher.html` about the origin.
-    4. Nothing hard-wired. About 370 literal user-facing messages in mf-expr, mf-sketch, mf-ops,
-       mf-feat and literal tolerances in mf-ops (audit appendices A and B). Fix: error codes with
-       arguments rendered through the string table; tolerances from `Tol` / option structs.
-    Should fix with them: panel macro that clears a formula does not replay (AUDIT 3); unknown
-    fields in a schema-3 tree are dropped silently; accessibility walk test covers only stage 1
-    controls; `feature.reorder` and `part.define_in_work` missing from the scripting page.
-  - THEN: a hand-driven session in the real window (never done yet for stage 2), re-run the audit
-    rows that were not met, version `0.2.0`, dated changelog, tag `v0.2.0`, check the published
-    release, update `docs/quality.html` with the stage 2 results.
+  - STATE 2026-12-24, later. 0.2.0 still NOT released. Last commit on main: 964a15e (gated, CI
+    green). Everything below it is UNCOMMITTED in the working folder and not yet through the
+    whole-workspace gate (fmt, clippy -D warnings, `cargo test --workspace --no-fail-fast`, no
+    golden modified, the lead's scripts `target\tmp\lead-*.jsonl` re-run in the release app):
+    a. Status pages (README, site, quality page with audit verdicts), guide corrections, scripting
+       page (40 of 46 command ids documented, 6 internal), macro replay order, accessibility walk
+       over every stage 2 surface from the feature registry. ACCEPTED.
+    b. Session scale: result cache keyed by hash of settings, node and input stamps (LRU,
+       `model.result_cache_mb`, default 512), so undo / redo / set-back / un-suppress evaluate
+       nothing (2.4 ms on a 200-feature part, was 22 s); instance and parameter insert are
+       amortised constant (10,000 instances one command each: 1.7 s, was 240 s); modelling range
+       `model.range` (default 1e6 mm) raised as a node error before kernel work and on open;
+       unknown tree fields refused with a message; size-relative tessellation
+       (`tess.reference_size`, `tess.max_points_per_face`). ACCEPTED after the lead's check in the
+       app (flange at 2e6 mm: range error in 66 ms; at 9e5 mm: volume = hand value).
+    c. Kernel pass 1 and 2: cached face trees, geometry and volume terms; checks skip carried
+       faces; size hang fixed (subdivision only for periodic pcurves). Pad on a 50-feature body
+       147 -> 4 ms, on an 800-feature body 812 -> 65 ms; 30 x 30 holes as one pattern 3.4 -> 0.5 s;
+       shell of 144 bosses 25 -> 0.36 s. NOT enough: every boolean stage still walks every face
+       (about 17 microseconds per face per operation).
+    RUNNING when this was written (workers; results not yet seen or checked):
+    d. Kernel local operations by splice (lead's design): active faces = those whose box meets the
+       other operand's box; the pipeline runs on a sub-model; edges to carried faces are frozen;
+       result = base body with carried entities copied in bulk + new pieces; names must equal the
+       full path's. Targets: pad on 800-feature body under 10 ms, fillet under 8 ms, 30 x 30
+       holes one at a time under 3 s, at most 0.5 microseconds per carried face. Same splice for
+       fillet, chamfer, thickness, draft. Equality test local versus full path in
+       `crates/mf-ops/tests/incremental.rs`.
+    e. Messages and constants (audit gaps 8 and 9) outside the kernel crates: every user-visible
+       message a key plus arguments through the string table, stable `code` in batch output,
+       kernel errors mapped to user wording, scan tests against new literals; kernel inventory
+       written to `target\tmp\kernel-hardwired.md` (kernel crates to be converted after d).
+  - STAGE 2 BUDGETS (release build; harness `cargo test --release -p mf-session --test
+    audit_perf -- --ignored --nocapture --test-threads=1` and `crates/mf-ops/tests/perf_scale.rs`).
+    Reached so far, worker-measured on a loaded machine, to be re-measured by the lead at the gate:
+    undo / redo / set-back under 50 ms (2.4 ms); change the last of 200 features under 100 ms
+    (172 ms: NOT met, most of it is display work, not kernel); change the first of 200 under 2 s
+    (1.09 s); 30 x 30 hole pattern create under 1 s (2.7 s: NOT met, kernel part is 0.5 s);
+    10,000 instances one command each under 10 s (1.7 s); one more instance under 5 ms (32
+    microseconds); 10,000 parameters under 60 s (0.17 s).
+  - NEXT, in order:
+    1. Check d and e when they report (re-run the lead scripts: volumes must be exactly
+       46190.44263153227 / 92380.885263064.. / 93285.663947298.., 47752.20833456487, 8472.0 /
+       26906.66666666667 / 30430.226666666673 / 8960.168307972834, 23785.398163397447 /
+       23282.743338823082 / 23141.37166941154 / 35141.37166941154, and the lead-refs four).
+    2. Non-kernel time per command: find why "change last" costs 172 ms and the 30 x 30 pattern
+       2.7 s when the kernel needs about 15 ms and 0.5 s (tessellation of carried faces should be
+       reused per face; scene update incremental). One follow-up to the session-scale work.
+    3. Convert kernel crates' free-text errors and literal tolerances from the inventory (after d).
+    4. Whole-workspace gate, commit, push, CI, `gh workflow run stress.yml -f iterations=30`.
+    5. Re-audit only the rows that were not met (Performance, Hostile input, Honest status,
+       Nothing hard-wired) with a fresh worker and the same method as
+       `docs/audits/stage2-audit.md`; put the result in `docs/quality.html`.
+    6. A hand-driven session in the real window (never done yet for stage 2).
+    7. Release: version `0.2.0`, dated changelog heading, `Cargo.lock`, tag `v0.2.0`, check the
+       published zip, update README / site status from "in development" to released.
+  - Known and accepted for 0.2.0: entity-level structural sharing between versions of a solid is
+    not done (needs `Body::data()` to stop returning flat owned arenas); history memory is
+    bounded by the result cache instead (a 200-feature part holds about 490 MB at the default
+    512 MB cap). Schedule the sharing with the stage 3 kernel work.
   - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
     (not pushed; can be deleted now that the work is on `main`).
 - FIRST JOBS FOR SESSION 2, in order:

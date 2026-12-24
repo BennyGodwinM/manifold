@@ -1,6 +1,7 @@
 //! What formulas need from the feature layer: the node that holds user
 //! parameters, and the dimensions inside sketches.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{FormulaHost, MEMBER_NAME_PREFIX, MEMBER_PREFIX, Member, Node, Tolerance, Value};
 use mf_math::Tol;
 use mf_sketch::{ConstraintId, ConstraintKind, Sketch, SolverOptions};
@@ -36,14 +37,16 @@ fn sketch_of(node: &Node) -> Option<Sketch> {
     read_sketch(node.params.value("sketch")?).ok()
 }
 
-fn put(sketch: &mut Sketch, key: &str, value: &Value) -> Result<(), String> {
-    let id = constraint_of(key).ok_or("not a sketch dimension")?;
-    let constraint = sketch.constraint(id).map_err(|e| e.to_string())?;
+fn put(sketch: &mut Sketch, key: &str, value: &Value) -> Result<(), Msg> {
+    let id = constraint_of(key).ok_or_else(|| msg!("feat.sketch.not_dimension"))?;
+    let constraint = sketch.constraint(id).map_err(|e| e.msg())?;
     if !constraint.driving {
-        return Err("a reference dimension cannot be driven".to_owned());
+        return Err(msg!("feat.sketch.reference_driven"));
     }
-    let number = value.as_number().ok_or("a dimension needs a number")?;
-    sketch.set_value(id, number).map_err(|e| e.to_string())
+    let number = value
+        .as_number()
+        .ok_or_else(|| msg!("feat.sketch.needs_number"))?;
+    sketch.set_value(id, number).map_err(|e| e.msg())
 }
 
 /// Sketch dimensions as formula quantities.
@@ -77,8 +80,8 @@ impl FormulaHost for SketchDimensions {
             .collect()
     }
 
-    fn check(&self, node: &Node, key: &str, value: &Value) -> Result<(), String> {
-        let mut sketch = sketch_of(node).ok_or("the sketch cannot be read")?;
+    fn check(&self, node: &Node, key: &str, value: &Value) -> Result<(), Msg> {
+        let mut sketch = sketch_of(node).ok_or_else(|| msg!("feat.sketch.unreadable"))?;
         put(&mut sketch, key, value)
     }
 
@@ -87,7 +90,7 @@ impl FormulaHost for SketchDimensions {
         node: &Node,
         values: &[(String, Value)],
         tolerance: Tolerance,
-    ) -> Result<Vec<(String, Value)>, String> {
+    ) -> Result<Vec<(String, Value)>, Msg> {
         let Some(mut sketch) = sketch_of(node) else {
             return Ok(Vec::new());
         };
@@ -111,7 +114,7 @@ impl FormulaHost for SketchDimensions {
         // An unsolvable sketch is stored as edited; the node then reports it.
         sketch
             .solve(&tol, &SolverOptions::default())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.msg())?;
         let stored = sketch_value(&sketch)?;
         read_sketch(&stored)?;
         Ok(vec![("sketch".to_owned(), stored)])

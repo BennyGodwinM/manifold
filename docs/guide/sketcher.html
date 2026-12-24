@@ -108,7 +108,7 @@
 </figure>
 
 <h2>Snapping and detected constraints</h2>
-<p>Near something useful, the pointer jumps to it and a yellow mark shows what was found: a ring for an end point, a triangle with <em>M</em> for a midpoint, a dotted line with <em>H</em> or <em>V</em> for horizontal or vertical. Snaps also exist for the grid, centres, curves, intersections, alignment, parallel, perpendicular and tangent. The sketch origin and the H and V axes snap too: a point put on the origin stays there, and a point put on an axis stays on it. Each can be switched off in Preferences. Hold <kbd>Shift</kbd> to suspend snapping.</p>
+<p>Near something useful, the pointer jumps to it and a yellow mark shows what was found: a ring for an end point, a triangle with <em>M</em> for a midpoint, a dotted line with <em>H</em> or <em>V</em> for horizontal or vertical. Snaps also exist for the grid, centres, curves, intersections, alignment, parallel, perpendicular and tangent. The sketch origin and the H and V axes snap too: a point put on the origin stays there, and a point put on an axis stays on it. This holds for a typed value as well: a centre typed as 0, 0 is held on the origin. Each can be switched off in Preferences. Hold <kbd>Shift</kbd> to suspend snapping.</p>
 <p>When you click on a snap, the matching constraint is added (setting <em>Create detected constraints</em>).</p>
 <figure>
 <img src="../assets/guide/sketch-snap-endpoint.png" width="1100" height="650" alt="The pointer snapped to the upper end of a line, marked by a yellow ring." />
@@ -123,8 +123,6 @@
 <figcaption>Horizontal detection while drawing a line.</figcaption>
 </figure>
 
-<h3>The origin is not tied automatically</h3>
-<p>Unlike what you may expect from CATIA, clicking the centre of a circle or of a centred rectangle on the sketch origin, or typing <code>0</code>, <code>0</code>, does not tie it to the origin. The sketch keeps two degrees of freedom. To hold the centre, select the centre point and press <strong>Fix</strong>.</p>
 
 <h2>Constraints and dimensions</h2>
 <p>A <em>constraint</em> is a rule, such as "these two lines are parallel". A <em>dimension</em> is a constraint with a value.</p>

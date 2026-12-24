@@ -46,7 +46,7 @@ fn element(s: &Sketch, id: EntityId, key: usize) -> Result<Elem, SketchError> {
         _ => {
             return Err(SketchError::WrongKind {
                 id,
-                expected: "a line or arc",
+                expected: "sketch.kind.line_or_arc",
             });
         }
     };
@@ -73,17 +73,17 @@ pub(super) fn chain(
     for (i, &id) in ids.iter().enumerate() {
         let e = element(s, id, i)?;
         if e.length() <= tol.linear || ids[..i].contains(&id) {
-            return Err(SketchError::Operation("degenerate or repeated entity"));
+            return Err(SketchError::Operation("sketch.degenerate_entity"));
         }
         rest.push(e);
     }
     if rest.is_empty() {
-        return Err(SketchError::Operation("nothing is selected"));
+        return Err(SketchError::Operation("sketch.nothing_selected"));
     }
     let ends: Vec<DVec2> = rest.iter().flat_map(Elem::ends).collect();
     let joins = |p: DVec2| ends.iter().filter(|q| q.distance(p) <= tol.linear).count();
     if ends.iter().any(|&p| joins(p) > 2) {
-        return Err(SketchError::Operation("the chain branches"));
+        return Err(SketchError::Operation("sketch.chain_branches"));
     }
     let mut out = vec![rest.remove(0)];
     // Grow forward from the tail, then backward from the head.
@@ -112,7 +112,7 @@ pub(super) fn chain(
         }
     }
     if !rest.is_empty() {
-        return Err(SketchError::Operation("the chain is not connected"));
+        return Err(SketchError::Operation("sketch.chain_not_connected"));
     }
     let closed = match (out.first(), out.last()) {
         (Some(a), Some(b)) => a.ends()[0].distance(b.ends()[1]) <= tol.linear,
@@ -181,7 +181,7 @@ fn joined(
     tol: &Tol,
     o: &EditOptions,
 ) -> Result<Vec<Elem>, SketchError> {
-    let collapse = SketchError::Operation("the offset collapses");
+    let collapse = SketchError::Operation("sketch.offset_collapses");
     let mut kept: Vec<(usize, Elem)> = list
         .iter()
         .enumerate()
@@ -276,7 +276,7 @@ pub(super) fn offset_open(
             _ => false,
         };
         if turned || e.length() <= tol.linear {
-            return Err(SketchError::Operation("the offset collapses"));
+            return Err(SketchError::Operation("sketch.offset_collapses"));
         }
     }
     Ok(out)
@@ -406,7 +406,7 @@ pub(super) fn offset_closed(
         }
     }
     if loops.is_empty() {
-        return Err(SketchError::Operation("the offset collapses"));
+        return Err(SketchError::Operation("sketch.offset_collapses"));
     }
     Ok(loops)
 }

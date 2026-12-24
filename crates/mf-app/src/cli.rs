@@ -6,6 +6,7 @@ use mf_cmd::Args;
 use mf_render::StandardView;
 
 use crate::script::Step;
+use crate::strings::tr_args;
 
 pub const HELP: &str = "\
 Usage: manifold [options]
@@ -28,11 +29,11 @@ Usage: manifold [options]
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum CliError {
-    #[error("unknown option '{0}'")]
+    #[error("{}", tr_args("cli.error.unknown", &[("option", .0)]))]
     Unknown(String),
-    #[error("option '{0}' needs a value")]
+    #[error("{}", tr_args("cli.error.missing", &[("option", .0)]))]
     Missing(String),
-    #[error("bad value '{value}' for {option}")]
+    #[error("{}", tr_args("cli.error.bad", &[("value", .value), ("option", .option)]))]
     Bad { option: String, value: String },
 }
 

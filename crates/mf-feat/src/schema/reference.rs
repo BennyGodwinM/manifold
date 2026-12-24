@@ -1,6 +1,7 @@
 //! References to sub-shapes as parameter values, read from and written to
 //! JSON.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{NodeId, SubList, SubRef, Value};
 use serde_json::{Value as Json, json};
 
@@ -15,37 +16,39 @@ pub(super) fn reference_json(r: &SubRef) -> Json {
 }
 
 /// Most edges one fillet or chamfer may list.
+/// Most edge or face references one parameter takes; a guard against hostile
+/// input, far above what a part holds.
 pub const MAX_EDGES: usize = 2000;
 
 /// A list of edge references from JSON.
-pub(super) fn edge_list(json: &Json) -> Result<Value, String> {
+pub(super) fn edge_list(json: &Json) -> Result<Value, Msg> {
     let list = json
         .as_array()
         .filter(|a| (1..=MAX_EDGES).contains(&a.len()))
-        .ok_or_else(|| format!("expected a list of 1 to {MAX_EDGES} edge references"))?;
+        .ok_or_else(|| msg!("feat.expected.edge_list", limit = MAX_EDGES))?;
     let items = list
         .iter()
         .map(|item| listed(item, "edge"))
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, Msg>>()?;
     sub_list(items).map(Value::SubShapes)
 }
 
 /// A list of face references from JSON.
-pub(super) fn face_list(json: &Json) -> Result<Value, String> {
+pub(super) fn face_list(json: &Json) -> Result<Value, Msg> {
     let list = json
         .as_array()
         .filter(|a| (1..=MAX_EDGES).contains(&a.len()))
-        .ok_or_else(|| format!("expected a list of 1 to {MAX_EDGES} face references"))?;
+        .ok_or_else(|| msg!("feat.expected.face_list", limit = MAX_EDGES))?;
     let items = list
         .iter()
         .map(|item| listed(item, "face"))
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, Msg>>()?;
     sub_list(items).map(Value::SubShapes)
 }
 
 /// `[{"faces": [reference, ...], "thickness": t}, ...]`.
-pub(super) fn thickness_groups(json: &Json) -> Result<Value, String> {
-    let wrong = || r#"expected a list of {"faces": [...], "thickness": t}"#.to_owned();
+pub(super) fn thickness_groups(json: &Json) -> Result<Value, Msg> {
+    let wrong = || msg!("feat.expected.thickness_groups");
     let groups = json
         .as_array()
         .filter(|a| (1..=MAX_EDGES).contains(&a.len()))
@@ -62,7 +65,7 @@ pub(super) fn thickness_groups(json: &Json) -> Result<Value, String> {
             return Err(wrong());
         };
         if faces.is_empty() || faces.len() > MAX_EDGES - items.len() {
-            return Err(format!("expected 1 to {MAX_EDGES} face references"));
+            return Err(msg!("feat.expected.face_count", limit = MAX_EDGES));
         }
         for face in faces {
             items.push(listed(face, "face")?);
@@ -89,7 +92,7 @@ pub(super) fn thickness_json(list: &SubList, values: &[f64]) -> Json {
 }
 
 /// One reference of a list, to a sub-shape of the wanted type.
-fn listed(item: &Json, what: &str) -> Result<SubRef, String> {
+fn listed(item: &Json, what: &str) -> Result<SubRef, Msg> {
     let (node, name, point) = refs::parse_reference(item)?;
     let right = match name {
         mf_topo::SubShapeName::Edge(_) => what == "edge",
@@ -97,37 +100,40 @@ fn listed(item: &Json, what: &str) -> Result<SubRef, String> {
         mf_topo::SubShapeName::Vertex(_) => false,
     };
     if !right {
-        let article = if what == "edge" { "an" } else { "a" };
-        return Err(format!("every reference must be {article} {what}"));
+        return Err(Msg::new(if what == "edge" {
+            "feat.reference.every_edge"
+        } else {
+            "feat.reference.every_face"
+        }));
     }
     Ok(SubRef {
         node,
         name: refs::name_text(&name)?,
-        hint: point.ok_or("the reference needs a 'point'")?,
+        hint: point.ok_or_else(|| msg!("feat.reference.needs_point"))?,
     })
 }
 
-fn sub_list(items: Vec<SubRef>) -> Result<SubList, String> {
-    SubList::try_from(items).map_err(|e| e.to_string())
+fn sub_list(items: Vec<SubRef>) -> Result<SubList, Msg> {
+    SubList::try_from(items).map_err(|e| e.msg())
 }
 
 /// A sub-shape reference from JSON. The point is required here: only the
 /// session can take it from the model.
-pub(super) fn sub_shape(json: &Json) -> Result<Value, String> {
+pub(super) fn sub_shape(json: &Json) -> Result<Value, Msg> {
     let (node, name, point) = refs::parse_reference(json)?;
     Ok(Value::SubShape(SubRef {
         node,
         name: refs::name_text(&name)?,
-        hint: point.ok_or("the reference needs a 'point'")?,
+        hint: point.ok_or_else(|| msg!("feat.reference.needs_point"))?,
     }))
 }
 
-pub(super) fn axis_value(json: &Json) -> Result<Value, String> {
+pub(super) fn axis_value(json: &Json) -> Result<Value, Msg> {
     let entity = |v: &Json| {
         v.as_i64()
             .filter(|&v| v >= 0)
             .map(Value::Int)
-            .ok_or_else(|| "expected the id of a sketch line".to_owned())
+            .ok_or_else(|| msg!("feat.expected.line"))
     };
     let Some(object) = json.as_object() else {
         return entity(json);
@@ -137,7 +143,7 @@ pub(super) fn axis_value(json: &Json) -> Result<Value, String> {
         (1, None, Some(n)) => n
             .as_u64()
             .map(|n| Value::Ref(NodeId(n)))
-            .ok_or_else(|| "expected a node id".to_owned()),
+            .ok_or_else(|| msg!("feat.expected.node")),
         _ => sub_shape(json),
     }
 }

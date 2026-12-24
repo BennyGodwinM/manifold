@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -77,7 +77,7 @@
 <p>A node has a never-reused 64-bit id, a kind (a string such as <code>prim.block</code>), a name, ordered parameters, a parent and children, a state (up to date, dirty, error or suppressed) and a visibility flag. Parameter values are typed: length (mm), angle (rad), real, integer, boolean, text, point, vector, rigid transform, 2-D and 3-D point lists, a reference to a node or a list of references.</p>
 
 <h2>The feature graph</h2>
-<p>A node depends on the nodes it references, and, for order-dependent kinds, on its predecessor among its siblings (none of the stage 1 kinds is order-dependent). The graph must be acyclic: a change that would create a cycle is refused. Nodes are ordered topologically; among nodes that are ready, the smallest id goes first, so the order is always the same.</p>
+<p>A node depends on the nodes it references, and, for order-dependent kinds, on its predecessor among its siblings (the features of a body in the development version are; the primitives of 0.1.0 are not). The graph must be acyclic: a change that would create a cycle is refused. Nodes are ordered topologically; among nodes that are ready, the smallest id goes first, so the order is always the same.</p>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 150" role="img" aria-label="Changing one primitive re-evaluates it and its body; other primitives are untouched.">
 <rect class="fill" x="40" y="15" width="130" height="34" rx="6" /><rect class="fill" x="40" y="65" width="130" height="34" rx="6" style="stroke:var(--accent);stroke-width:3" /><rect class="fill" x="40" y="112" width="130" height="34" rx="6" />

@@ -9,14 +9,15 @@
 //! that of the copy at the lowest place. A larger pattern only adds larger
 //! places, so the name does not change with the number of instances.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mf_geom::{ParamSurface, Surface};
 use mf_math::{DVec2, DVec3, Tol};
+use mf_topo::Face;
 
 use super::Cx;
 use super::arrange::Half;
-use super::assemble::Kept;
+use super::assemble::{Kept, Slot};
 use super::cuts::surface_params;
 use super::input::Model;
 use super::pcurve::{in_window, pcurve, reversed};
@@ -64,6 +65,33 @@ fn one_surface(a: &Surface, b: &Surface, tol: &Tol) -> bool {
                 && (a.half_angle().abs() - b.half_angle().abs()).abs() <= tol.angular
         }
         _ => false,
+    }
+}
+
+/// Whether [`joinable`] could accept results made of two faces of one body:
+/// the same origin, as it sees it, on surfaces of one kind, planes in one
+/// plane.
+pub(super) fn may_join(cx: &Cx, a: &Face, b: &Face) -> bool {
+    let instances = cx.opts.merge_instances;
+    let (x, y) = (a.name.map(|n| n.origin), b.name.map(|n| n.origin));
+    let copies = x.map(|o| o.instance) != y.map(|o| o.instance);
+    let plain = |o: Option<mf_topo::Origin>| {
+        o.map(|mut o| {
+            if instances {
+                o.instance = 0;
+            }
+            o
+        })
+    };
+    if plain(x) != plain(y) || !(cx.opts.merge_faces || copies) {
+        return false;
+    }
+    match (&a.surface, &b.surface) {
+        (Surface::Plane(p), Surface::Plane(q)) => {
+            let (f, g) = (p.frame(), q.frame());
+            cx.tol.parallel(f.z, g.z) && (g.origin - f.origin).dot(f.z).abs() <= 4.0 * cx.tol.linear
+        }
+        (s, t) => std::mem::discriminant(s) == std::mem::discriminant(t),
     }
 }
 
@@ -203,6 +231,53 @@ fn join(
     Ok((face.len() == 1).then(|| face.remove(0)))
 }
 
+/// The order of the loops of a joined face as tracing all loops of its parts
+/// together would give it: the outer one, then by the first place each has
+/// among the loops of the parts, those left out included.
+fn order_of(a: &Kept, b: &Kept, loops: &[Vec<Half>]) -> Vec<Slot> {
+    if a.left_out.is_empty() && b.left_out.is_empty() {
+        return Vec::new();
+    }
+    let mut places = BTreeMap::new();
+    let mut rest = Vec::new();
+    let mut n = 0;
+    for part in [a, b] {
+        let plain: Vec<Slot> = (0..part.loops.len()).map(Slot::Loop).collect();
+        let slots = if part.order.is_empty() {
+            &plain
+        } else {
+            &part.order
+        };
+        for &slot in slots {
+            match slot {
+                Slot::Loop(i) => {
+                    for e in part.loops[i].iter().filter_map(|h| h.edge) {
+                        places.entry(e).or_insert(n);
+                    }
+                }
+                Slot::LeftOut(..) => rest.push((n, slot)),
+            }
+            n += 1;
+        }
+    }
+    let mut out = Vec::with_capacity(loops.len() + rest.len());
+    let mut rest = rest.into_iter().peekable();
+    out.push(Slot::Loop(0));
+    for (i, l) in loops.iter().enumerate().skip(1) {
+        let place = l
+            .iter()
+            .filter_map(|h| places.get(&h.edge?).copied())
+            .min()
+            .unwrap_or(0);
+        while let Some((_, slot)) = rest.next_if(|x| x.0 < place) {
+            out.push(slot);
+        }
+        out.push(Slot::Loop(i));
+    }
+    out.extend(rest.map(|x| x.1));
+    out
+}
+
 /// The faces with every joinable pair made one, and the vertices of the faces
 /// joined.
 pub(crate) fn merge(
@@ -213,45 +288,93 @@ pub(crate) fn merge(
 ) -> Result<(Vec<Kept>, BTreeSet<usize>), OpsError> {
     let marker = |k: &Kept| k.name.map_or(0, |n| n.origin.instance);
     let mut freed = BTreeSet::new();
+    // Only faces sharing an edge can be joined, so each face is tried against
+    // its neighbours, in the order of the list. A joined face leaves its place
+    // empty.
+    let edges_of = |k: &Kept| -> Vec<usize> {
+        let halves = k.loops.iter().flatten();
+        halves.filter_map(|h| h.edge).collect()
+    };
+    let mut at: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for (i, f) in faces.iter().enumerate() {
+        for e in edges_of(f) {
+            at.entry(e).or_default().insert(i);
+        }
+    }
+    let mut faces: Vec<Option<Kept>> = faces.drain(..).map(Some).collect();
+    // The neighbours of face `i` further on in the list.
+    let beyond = |faces: &[Option<Kept>], at: &BTreeMap<usize, BTreeSet<usize>>, i: usize| {
+        let mut out = BTreeSet::new();
+        for e in faces[i].iter().flat_map(&edges_of) {
+            out.extend(at.get(&e).into_iter().flat_map(|l| l.range(i + 1..)));
+        }
+        out
+    };
     let mut i = 0;
     while i < faces.len() {
-        let mut j = i + 1;
-        while j < faces.len() {
-            if !joinable(cx, m, &faces[i], &faces[j]) {
-                j += 1;
+        let mut queue: BTreeSet<usize> = beyond(&faces, &at, i);
+        while let Some(j) = queue.pop_first() {
+            let (Some(first), Some(second)) = (faces[i].as_ref(), faces[j].as_ref()) else {
+                continue;
+            };
+            if !joinable(cx, m, first, second) {
                 continue;
             }
-            let copies = marker(&faces[i]) != marker(&faces[j]);
-            let swap = marker(&faces[j]) < marker(&faces[i]);
-            if swap {
-                faces.swap(i, j);
-            }
-            let found = match join(cx, m, g, &faces[i], &faces[j]) {
+            let copies = marker(first) != marker(second);
+            let swap = marker(second) < marker(first);
+            let (a, b) = if swap {
+                (second, first)
+            } else {
+                (first, second)
+            };
+            let found = match join(cx, m, g, a, b) {
                 // Copies that cannot be traced as one face stay two.
                 Err(_) if copies => None,
                 other => other?,
             };
-            let Some(loops) = found else {
-                if swap {
-                    faces.swap(i, j);
-                }
-                j += 1;
-                continue;
-            };
+            let Some(loops) = found else { continue };
             // Every vertex of a joined face may now divide an edge in two for
             // nothing.
-            let around = loops
-                .iter()
-                .flatten()
-                .chain(faces[i].loops.iter().flatten());
-            for h in around.chain(faces[j].loops.iter().flatten()) {
+            let around = loops.iter().flatten().chain(a.loops.iter().flatten());
+            for h in around.chain(b.loops.iter().flatten()) {
                 freed.extend(h.ends);
             }
-            faces[i].loops = loops;
-            faces.remove(j);
-            j = i + 1;
+            for k in [i, j] {
+                for e in faces[k].iter().flat_map(&edges_of) {
+                    if let Some(list) = at.get_mut(&e) {
+                        list.remove(&k);
+                    }
+                }
+            }
+            if swap {
+                faces.swap(i, j);
+                // The places stay where they were.
+                let at = faces[i].as_ref().zip(faces[j].as_ref());
+                if let Some((x, y)) = at.map(|(x, y)| (x.at, y.at)) {
+                    for (k, at) in [(i, y), (j, x)] {
+                        faces[k].iter_mut().for_each(|f| f.at = at);
+                    }
+                }
+            }
+            let (mut order, mut left_out) = (Vec::new(), Vec::new());
+            if let (Some(x), Some(y)) = (faces[i].as_ref(), faces[j].as_ref()) {
+                // Any swap has put the parts in the order `join` traced them.
+                order = order_of(x, y, &loops);
+                left_out = [x.left_out.as_slice(), &y.left_out].concat();
+            }
+            faces[j] = None;
+            if let Some(joined) = faces[i].as_mut() {
+                joined.loops = loops;
+                joined.joined = true;
+                joined.order = order;
+                joined.left_out = left_out;
+                for e in edges_of(joined) {
+                    at.entry(e).or_default().insert(i);
+                }
+            }
+            queue = beyond(&faces, &at, i);
         }
         i += 1;
     }
-    Ok((faces, freed))
+    Ok((faces.into_iter().flatten().collect(), freed))
 }

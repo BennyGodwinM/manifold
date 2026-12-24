@@ -1,6 +1,6 @@
 //! The elements of blend and corner names.
 
-use mf_topo::{Body, EdgeId, FaceId, FaceName, NameIndex, Role, VertexId};
+use mf_topo::{Body, EdgeId, EdgeName, FaceId, FaceName, Role, VertexId, VertexName};
 
 /// FNV-1a, which does not change between builds.
 fn hash(words: impl IntoIterator<Item = u64>) -> u64 {
@@ -31,12 +31,12 @@ fn words(n: &FaceName) -> Vec<u64> {
 }
 
 pub(super) fn edge_element(
-    names: &NameIndex,
+    name: Option<EdgeName>,
     edge: EdgeId,
     faces: [FaceId; 2],
     body: &Body,
 ) -> u64 {
-    match names.name_of_edge(edge) {
+    match name {
         Some(n) => hash(n.faces.iter().flat_map(words).chain([u64::from(n.piece)])),
         // Unnamed input: the ids are all there is.
         None => hash(
@@ -48,8 +48,8 @@ pub(super) fn edge_element(
     }
 }
 
-pub(super) fn vertex_element(names: &NameIndex, v: VertexId) -> u64 {
-    match names.name_of_vertex(v) {
+pub(super) fn vertex_element(name: Option<VertexName>, v: VertexId) -> u64 {
+    match name {
         Some(n) => hash(
             n.faces
                 .iter()

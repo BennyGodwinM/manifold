@@ -4,6 +4,7 @@ use mf_geom::{ParamCurve, ParamSurface, Surface};
 use mf_math::{Aabb3, DVec2, Interval, Tol};
 use serde::{Deserialize, Serialize};
 
+use crate::cache::Cache;
 use crate::entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
@@ -35,6 +36,7 @@ pub struct BodyData {
 #[serde(try_from = "BodyData", into = "BodyData")]
 pub struct Body {
     pub(crate) data: BodyData,
+    pub(crate) cache: Cache,
 }
 
 impl From<Body> for BodyData {
@@ -47,7 +49,10 @@ impl TryFrom<BodyData> for Body {
     type Error = TopoError;
     fn try_from(data: BodyData) -> Result<Self, TopoError> {
         validate(&data)?;
-        Ok(Body { data })
+        Ok(Body {
+            data,
+            cache: Cache::default(),
+        })
     }
 }
 
@@ -267,43 +272,20 @@ impl Body {
 
     /// Faces using an edge, one entry per use (a seam lists its face twice).
     pub fn faces_of_edge(&self, id: EdgeId) -> Vec<FaceId> {
-        self.data
-            .coedges
-            .iter()
-            .filter(|c| c.edge == Some(id))
-            .map(|c| self.data.loops[c.loop_.index()].face)
-            .collect()
+        let uses = self.incidence().edge_faces.get(id.index());
+        uses.cloned().unwrap_or_default()
     }
 
     /// Edges starting or ending at a vertex.
     pub fn edges_at_vertex(&self, id: VertexId) -> Vec<EdgeId> {
-        self.edge_ids()
-            .filter(|e| {
-                let e = &self.data.edges[e.index()];
-                e.start == id || e.end == id
-            })
-            .collect()
+        let at = self.incidence().vertex_edges.get(id.index());
+        at.cloned().unwrap_or_default()
     }
 
     /// Distinct faces touching a vertex, in id order.
     pub fn faces_at_vertex(&self, id: VertexId) -> Vec<FaceId> {
-        let touches = |c: &Coedge| {
-            c.vertex == Some(id)
-                || c.edge.is_some_and(|e| {
-                    let e = &self.data.edges[e.index()];
-                    e.start == id || e.end == id
-                })
-        };
-        let mut out: Vec<FaceId> = self
-            .data
-            .coedges
-            .iter()
-            .filter(|c| touches(c))
-            .map(|c| self.data.loops[c.loop_.index()].face)
-            .collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+        let at = self.incidence().vertex_faces.get(id.index());
+        at.cloned().unwrap_or_default()
     }
 
     /// Start and end vertex of a coedge, in the coedge direction.
@@ -378,23 +360,41 @@ impl Body {
     /// curved face the box of its whole parameter rectangle is used.
     pub fn bounding_box(&self) -> Aabb3 {
         let mut b = Aabb3::from_points(self.data.vertices.iter().map(|v| v.point));
-        for e in &self.data.edges {
-            if let Ok(eb) = e.curve.bounding_box(e.range) {
-                b = b.union(&eb);
+        // Every edge of a checked body bounds a face, whose box is kept.
+        let used = self.cache.checked().is_some();
+        if !used {
+            for e in self.edge_ids() {
+                if let Some(eb) = self.edge_bounds(e) {
+                    b = b.union(&eb);
+                }
             }
         }
         for f in self.face_ids() {
-            let surface = &self.data.faces[f.index()].surface;
-            if matches!(surface, Surface::Plane(_)) {
+            if used && let Some(g) = self.face_geometry(f) {
+                b = b.union(&g.edges);
+            }
+            if matches!(self.data.faces[f.index()].surface, Surface::Plane(_)) {
                 continue;
             }
-            if let Some((u, v)) = self.face_param_bounds(f)
-                && let Ok(fb) = surface.bounding_box(u, v)
-            {
+            if let Some(fb) = self.curved_bounds(f) {
                 b = b.union(&fb);
             }
         }
         b
+    }
+
+    /// Box of a curved face's surface over the parameter rectangle of all its
+    /// pcurves. For a face of one loop this is what is kept with the body.
+    fn curved_bounds(&self, f: FaceId) -> Option<Aabb3> {
+        let face = &self.data.faces[f.index()];
+        let kept = self.face_geometry(f)?;
+        if face.loops.len() == 1 {
+            return kept.surface;
+        }
+        *kept.curved.get_or_init(|| {
+            let (u, v) = self.face_param_bounds(f)?;
+            face.surface.bounding_box(u, v).ok()
+        })
     }
 
     /// Box holding one shell, as [`bounding_box`](Self::bounding_box) does for
@@ -402,16 +402,11 @@ impl Body {
     pub fn shell_bounding_box(&self, id: ShellId) -> Aabb3 {
         let mut b = Aabb3::EMPTY;
         for &f in self.faces_of_shell(id) {
-            for e in self.edges_of_face(f) {
-                let e = &self.data.edges[e.index()];
-                if let Ok(eb) = e.curve.bounding_box(e.range) {
-                    b = b.union(&eb);
-                }
+            if let Some(g) = self.face_geometry(f) {
+                b = b.union(&g.edges);
             }
-            let surface = &self.data.faces[f.index()].surface;
-            if !matches!(surface, Surface::Plane(_))
-                && let Some((u, v)) = self.face_param_bounds(f)
-                && let Ok(fb) = surface.bounding_box(u, v)
+            if !matches!(self.data.faces[f.index()].surface, Surface::Plane(_))
+                && let Some(fb) = self.curved_bounds(f)
             {
                 b = b.union(&fb);
             }

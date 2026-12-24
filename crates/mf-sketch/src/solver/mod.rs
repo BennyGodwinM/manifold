@@ -71,28 +71,35 @@ pub struct SolverOptions {
     pub drag_step: f64,
 }
 
+/// The numerics of the Levenberg-Marquardt iteration and its rank test, set from
+/// the measured behaviour of the solver on the test sketches. They concern the
+/// algorithm and not the model, whose accuracy is the document tolerance passed
+/// to `solve`, so no user or document could want other values; a caller of the
+/// library may still change them.
+const DEFAULTS: SolverOptions = SolverOptions {
+    max_iterations: 100,
+    initial_damping: 1e-8,
+    min_damping: 1e-10,
+    max_damping: 1e12,
+    polish: 1e-3,
+    refine_steps: 2,
+    stall: 1e-4,
+    stall_limit: 8,
+    rank_tolerance: 1e-7,
+    zero_gradient: 1e-12,
+    dependency_tolerance: 1e-6,
+    rank_margin: 1e3,
+    reference_limit: 400,
+    probe_step: 1e-2,
+    drag_iterations: 40,
+    drag_pull: 1e3,
+    drag_damping: 1e-8,
+    drag_step: 0.25,
+};
+
 impl Default for SolverOptions {
     fn default() -> Self {
-        SolverOptions {
-            max_iterations: 100,
-            initial_damping: 1e-8,
-            min_damping: 1e-10,
-            max_damping: 1e12,
-            polish: 1e-3,
-            refine_steps: 2,
-            stall: 1e-4,
-            stall_limit: 8,
-            rank_tolerance: 1e-7,
-            zero_gradient: 1e-12,
-            dependency_tolerance: 1e-6,
-            rank_margin: 1e3,
-            reference_limit: 400,
-            probe_step: 1e-2,
-            drag_iterations: 40,
-            drag_pull: 1e3,
-            drag_damping: 1e-8,
-            drag_step: 0.25,
-        }
+        DEFAULTS
     }
 }
 
@@ -149,7 +156,7 @@ pub struct SolveReport {
 }
 
 fn singular(_: mf_math::LinAlgError) -> SketchError {
-    SketchError::Invalid("linear system could not be set up")
+    SketchError::Invalid("sketch.linear_system")
 }
 
 /// Larger side of the box around a cluster's parameters.

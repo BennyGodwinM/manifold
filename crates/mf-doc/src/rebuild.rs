@@ -1,15 +1,22 @@
 //! Incremental rebuild of dirty nodes.
 
 use crate::document::{Document, Tolerance};
+use crate::memo::Cached;
 use crate::node::{Node, NodeId, NodeState};
 use crate::units::Units;
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-/// Start of the message of a node blocked by a failed input.
-const BLOCKED: &str = "depends on failed node";
+mod key;
+pub(crate) use key::KeyParts;
+pub use key::{Cause, Evaluation};
+
+/// Code of the message of a node blocked by a failed input.
+const BLOCKED: &str = "doc.blocked.failed";
 
 /// Immutable result of evaluating a node.
 pub type Output = Arc<dyn Any + Send + Sync>;
@@ -108,13 +115,25 @@ pub trait Evaluator: Send + Sync {
     ///
     /// # Errors
     /// A message shown on the node in the tree.
-    fn evaluate(&self, node: &Node, inputs: &Inputs) -> Result<Output, String>;
+    fn evaluate(&self, node: &Node, inputs: &Inputs) -> Result<Output, Msg>;
+
+    /// The input whose result is this node's result unchanged, if that is so:
+    /// a container that has nothing to compute. Such a node is not evaluated.
+    fn forwards(&self, _node: &Node, _inputs: &Inputs) -> Option<NodeId> {
+        None
+    }
+
+    /// About how many bytes a result holds, for the bound of the cache.
+    fn weight(&self, _output: &Output) -> usize {
+        1024
+    }
 }
 
 /// Evaluators by kind key.
 #[derive(Clone, Default)]
 pub struct EvaluatorRegistry {
     map: HashMap<String, Arc<dyn Evaluator>>,
+    salt: Option<u128>,
 }
 
 impl fmt::Debug for EvaluatorRegistry {
@@ -127,6 +146,13 @@ impl EvaluatorRegistry {
     /// An empty registry.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Declares the evaluators pure: each result follows from the node and its
+    /// [`Inputs`] alone, and results may be cached and reused. `salt` stands
+    /// for every setting outside them; a new value retires what was cached.
+    pub fn set_pure(&mut self, salt: u128) {
+        self.salt = Some(salt);
     }
 
     /// Registers the evaluator of a kind, replacing any earlier one.
@@ -149,85 +175,117 @@ pub struct RebuildReport {
     pub failed: usize,
     /// Nodes not evaluated because an input failed or is suppressed.
     pub skipped: usize,
-    /// Nodes of kinds without an evaluator (containers, unknown plug-ins).
+    /// Nodes of kinds without an evaluator (containers, unknown plug-ins) and
+    /// containers that forward a result.
     pub passive: usize,
+    /// Nodes whose result was found in the cache.
+    pub reused: usize,
 }
 
 impl Document {
     /// Evaluates the dirty nodes in dependency order.
     pub fn rebuild(&mut self, registry: &EvaluatorRegistry) -> RebuildReport {
         let mut report = RebuildReport::default();
+        self.evaluations.clear();
         for id in self.graph.order(self.dirty.iter().copied()) {
             let Some(node) = self.nodes.get(&id) else {
                 continue;
             };
-            let deps = self.graph.deps(id);
-            let mut inputs = Inputs {
-                entries: Vec::new(),
-                soft: deps.map_or_else(Vec::new, |d| d.soft.to_vec()),
-                members: Vec::new(),
-                previous: deps.and_then(|d| d.previous),
-                result: deps.and_then(|d| d.result),
-                tolerance: self.tolerance,
-                units: self.units,
-            };
-            if !inputs.soft.is_empty() {
-                let mut stack: Vec<NodeId> = node.parent.into_iter().collect();
-                while let Some(n) = stack.pop().and_then(|x| self.nodes.get(&x)) {
-                    stack.extend(n.children.iter().copied());
-                    let member = (n.id, n.name.clone(), n.is_suppressed());
-                    inputs.members.push(member);
-                }
-            }
+            let mut inputs = self.inputs_for(node);
+            let all = std::mem::take(&mut inputs.entries);
             let mut blocked = None;
             for &input in self.graph.inputs(id) {
                 let Some(source) = self.nodes.get(&input) else {
-                    blocked = Some(format!("depends on missing node {input}"));
+                    blocked = Some(msg!("doc.blocked.missing", node = input.to_string()));
                     break;
                 };
                 match &source.state {
                     // Along a feature chain the message keeps naming the
                     // feature that failed first.
                     NodeState::Error(cause)
-                        if cause.starts_with(BLOCKED)
+                        if self.message_of(cause).is_some_and(|m| m.code() == BLOCKED)
                             && (inputs.previous == Some(input) || inputs.result == Some(input)) =>
                     {
-                        blocked = Some(cause.clone());
+                        blocked = self.message_of(cause).cloned();
                     }
                     NodeState::Error(_) => {
-                        blocked = Some(format!("{BLOCKED} '{}'", source.name));
+                        let name = Arg::node(input.0, &source.name);
+                        blocked = Some(msg!("doc.blocked.failed", name = name));
                     }
                     NodeState::Suppressed => {
-                        blocked = Some(format!("depends on suppressed node '{}'", source.name));
+                        let name = Arg::node(input.0, &source.name);
+                        blocked = Some(msg!("doc.blocked.suppressed", name = name));
                     }
-                    _ => inputs.entries.push((
-                        input,
-                        source.name.clone(),
-                        self.outputs.get(&input).cloned(),
-                    )),
+                    _ => inputs
+                        .entries
+                        .extend(all.iter().find(|e| e.0 == input).cloned()),
                 }
                 if blocked.is_some() {
                     break;
                 }
             }
+            let mut parts = None;
             let (state, output) = if let Some(message) = blocked {
                 report.skipped += 1;
-                (NodeState::Error(message), None)
+                (NodeState::Error(self.say(&message)), None)
             } else if let Some(evaluator) = registry.get(&node.kind) {
-                match evaluator.evaluate(node, &inputs) {
-                    Ok(output) => {
-                        report.evaluated += 1;
-                        (NodeState::UpToDate, Some(output))
-                    }
-                    Err(message) => {
-                        log::warn!("rebuild of '{}' failed: {message}", node.name);
-                        report.failed += 1;
-                        (NodeState::Error(message), None)
+                if let Some(source) = evaluator.forwards(node, &inputs) {
+                    report.passive += 1;
+                    parts = self.keys.get(&source).cloned();
+                    (NodeState::UpToDate, inputs.get(source).cloned())
+                } else {
+                    parts = self.key_parts(registry.salt, node, &inputs);
+                    let key = parts.as_ref().and_then(KeyParts::key);
+                    let found = key.and_then(|k| self.memo.get(k));
+                    let result = match found {
+                        Some(found) => {
+                            report.reused += 1;
+                            if let Some(parts) = &mut parts {
+                                parts.stamp = found.stamp;
+                            }
+                            found.result
+                        }
+                        None => {
+                            let cause = parts
+                                .as_ref()
+                                .map_or(Cause::Uncached, |p| p.cause(self.keys.get(&id)));
+                            log::debug!("evaluating '{}': {cause:?}", node.name);
+                            self.evaluations.push(Evaluation { node: id, cause });
+                            let result = evaluator.evaluate(node, &inputs);
+                            match &result {
+                                Ok(_) => report.evaluated += 1,
+                                Err(message) => {
+                                    log::warn!("rebuild of '{}' failed: {message}", node.name);
+                                    report.failed += 1;
+                                }
+                            }
+                            if let (Some(key), Some(parts)) = (key, &mut parts) {
+                                parts.stamp = key;
+                                let weight = match &result {
+                                    Ok(output) => evaluator.weight(output),
+                                    Err(message) => message.to_string().len(),
+                                };
+                                let cached = Cached {
+                                    result: result.clone(),
+                                    stamp: key,
+                                };
+                                self.memo.put(key, cached, weight);
+                            }
+                            result
+                        }
+                    };
+                    match result {
+                        Ok(output) => (NodeState::UpToDate, Some(output)),
+                        Err(message) => (NodeState::Error(self.say(&message)), None),
                     }
                 }
             } else {
                 report.passive += 1;
                 (NodeState::UpToDate, None)
+            };
+            match parts {
+                Some(parts) => self.keys.insert(id, parts),
+                None => self.keys.remove(&id),
             };
             match output {
                 Some(o) => self.outputs.insert(id, o),

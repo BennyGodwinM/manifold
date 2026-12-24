@@ -308,7 +308,10 @@ fn thickness_of_a_fillet_face_reports_the_kernel() {
     );
     let why = error_of(&r, 9);
     println!("{why}");
-    assert!(why.starts_with("Thickness.1: thickness"), "{why}");
+    assert!(
+        why.starts_with("Thickness.1: the faces cannot be moved"),
+        "{why}"
+    );
     volume(&mut s, rounded);
 }
 

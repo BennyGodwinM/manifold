@@ -8,11 +8,12 @@
 
 use std::sync::OnceLock;
 
-use mf_geom::{ParamCurve, ParamSurface, Surface, SurfaceDerivs};
+use mf_geom::{Curve2, ParamCurve, ParamSurface, Surface, SurfaceDerivs};
 use mf_math::quad::gauss_legendre_rule;
-use mf_math::{DVec2, Interval};
+use mf_math::{DVec2, DVec3, Interval};
 
 use crate::body::{Body, periods};
+use crate::cache::Flux;
 use crate::entity::Coedge;
 use crate::error::TopoError;
 use crate::ids::{Entity, FaceId, ShellId};
@@ -241,6 +242,113 @@ pub fn integrate_face<const N: usize>(
     // clockwise in parameter space.
     let sense = if data.reversed { -1.0 } else { 1.0 };
     Ok(total.map(|x| x * sense))
+}
+
+/// The flux and vector area of a face about the middle of its box; see
+/// [`Flux`]. Kept with the body.
+pub(crate) fn face_flux(body: &Body, id: FaceId) -> Option<Flux> {
+    let kept = body.face_geometry(id)?;
+    *kept.flux.get_or_init(|| {
+        let b = kept.bounds();
+        let centre = b.center();
+        let size = b.diagonal().length().max(f64::MIN_POSITIVE);
+        if let Some(flux) = flat_flux(body, id, centre) {
+            return Some(flux);
+        }
+        let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+        let (l2, l3) = (size * size, size * size * size);
+        let [flux, x, y, z] = integrate_face(
+            body,
+            id,
+            SHELL_ACCURACY.max(noise),
+            [l3, l2, l2, l2],
+            &|d| {
+                let n = d.du.cross(d.dv);
+                [(d.p - centre).dot(n) / 3.0, n.x, n.y, n.z]
+            },
+        )
+        .ok()?;
+        Some(Flux {
+            centre,
+            flux,
+            area: DVec3::new(x, y, z),
+        })
+    })
+}
+
+/// A plane bounded by straight and circular pcurves, where the integrands are
+/// constant and the area follows from the ends and turns of the pcurves. `None`
+/// for any other face.
+fn flat_flux(body: &Body, id: FaceId, centre: DVec3) -> Option<Flux> {
+    let face = body.face(id)?;
+    let Surface::Plane(_) = face.surface else {
+        return None;
+    };
+    let origin = face.surface.derivs(0.0, 0.0);
+    // Twice the signed area, about the first point to stay well conditioned.
+    let mut twice = 0.0;
+    let mut base = None;
+    for &l in &face.loops {
+        for c in body.coedges_of_loop(l) {
+            let c = body.coedge(c)?;
+            let a = c.pcurve.eval(c.pcurve_range.lo);
+            let z = c.pcurve.eval(c.pcurve_range.hi);
+            let base = *base.get_or_insert(a);
+            // Twice the area swept from `base`: the line integral of Green.
+            twice += match &c.pcurve {
+                Curve2::Line(_) => (a - base).perp_dot(z - base),
+                Curve2::Circle(o) => {
+                    let turn = if o.clockwise() { -1.0 } else { 1.0 };
+                    (o.center() - base).perp_dot(z - a)
+                        + o.radius() * o.radius() * turn * c.pcurve_range.length()
+                }
+                _ => return None,
+            };
+        }
+    }
+    // Loops of a reversed face run clockwise in parameter space.
+    let sense = if face.reversed { -1.0 } else { 1.0 };
+    let area = origin.du.cross(origin.dv) * (sense * twice / 2.0);
+    Some(Flux {
+        centre,
+        flux: (origin.p - centre).dot(area) / 3.0,
+        area,
+    })
+}
+
+/// Part of the sum of the terms below which a volume is too close to nothing
+/// for its sign or size to be taken from the faces' own integrals.
+const LOST: f64 = 1e-6;
+
+/// Signed volume of the given faces about `centre`, from the integrals kept
+/// per face, or `None` where they cannot say: a face that cannot be integrated,
+/// or a volume lost in cancellation.
+fn summed(body: &Body, faces: impl Iterator<Item = FaceId>, centre: DVec3) -> Option<f64> {
+    let (mut volume, mut size) = (0.0, 0.0);
+    for f in faces {
+        let x = face_flux(body, f)?;
+        let term = x.flux + (x.centre - centre).dot(x.area) / 3.0;
+        let reversed = body.face(f).is_some_and(|f| f.reversed);
+        volume += if reversed { -term } else { term };
+        size += term.abs();
+    }
+    (volume.is_finite() && volume.abs() > LOST * size).then_some(volume)
+}
+
+impl Body {
+    /// Signed volume of one shell from the integrals kept per face, for sanity
+    /// checks: as [`shell_volume`], but only the faces not yet integrated cost
+    /// anything but an addition. `None` where those integrals cannot say.
+    pub fn summed_shell_volume(&self, shell: ShellId) -> Option<f64> {
+        let centre = self.shell_bounding_box(shell).center();
+        summed(self, self.faces_of_shell(shell).iter().copied(), centre)
+    }
+
+    /// The same for all faces of the body.
+    pub fn summed_volume(&self) -> Option<f64> {
+        let centre = self.bounding_box().center();
+        summed(self, self.face_ids(), centre)
+    }
 }
 
 /// Signed volume enclosed by a shell: positive when the face normals point away

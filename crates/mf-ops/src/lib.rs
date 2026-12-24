@@ -10,6 +10,8 @@ mod error;
 pub mod mass;
 pub mod offset;
 pub mod primitives;
+#[doc(hidden)]
+pub mod route;
 pub mod sweep;
 
 pub use blend::{BlendOptions, ChamferSpec, chamfer_edges, fillet_edges, tangent_chain};

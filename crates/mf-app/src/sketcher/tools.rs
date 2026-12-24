@@ -13,6 +13,12 @@ use super::model::Model;
 use super::snap::Snap;
 use super::typed::{Field, Locks};
 
+/// The sine below which two directions are parallel: round-off.
+const PARALLEL_SINE: f64 = 1e-12;
+/// The same for an arc through three picked points, which a pointer cannot
+/// place closer to a straight line than this and still mean an arc.
+const STRAIGHT_ARC: f64 = 1e-9;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     Point,
@@ -96,7 +102,7 @@ pub struct Outcome {
 pub fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
     let (u, v) = (b - a, c - a);
     let d = 2.0 * u.perp_dot(v);
-    if d.abs() <= 1e-12 * u.length() * v.length() {
+    if d.abs() <= PARALLEL_SINE * u.length() * v.length() {
         return None;
     }
     let x = (v.y * u.length_squared() - u.y * v.length_squared()) / d;
@@ -134,7 +140,7 @@ fn tangent_arc(from: DVec2, tangent: DVec2, to: DVec2) -> Option<(DVec2, bool)> 
     let normal = tangent.perp();
     let chord = to - from;
     let across = normal.dot(chord);
-    if across.abs() <= 1e-9 * chord.length() {
+    if across.abs() <= STRAIGHT_ARC * chord.length() {
         return None;
     }
     let radius = chord.length_squared() / (2.0 * across);

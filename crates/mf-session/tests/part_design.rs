@@ -284,13 +284,14 @@ fn only_what_follows_an_edit_is_evaluated() {
         );
         s.features().evaluation_count() - before
     };
-    assert_eq!(edit(&mut s, sphere, "radius", 6.0), 2);
-    assert_eq!(edit(&mut s, cylinder, "radius", 6.0), 3);
-    assert_eq!(edit(&mut s, block, "dx", 6.0), 4);
-    // Moving the in-work object evaluates the body alone.
+    assert_eq!(edit(&mut s, sphere, "radius", 6.0), 1);
+    assert_eq!(edit(&mut s, cylinder, "radius", 6.0), 2);
+    assert_eq!(edit(&mut s, block, "dx", 6.0), 3);
+    // Moving the in-work object computes nothing: the body passes on that
+    // feature's solid.
     let before = s.features().evaluation_count();
     run(&mut s, "part.define_in_work", json!({ "node": block }));
-    assert_eq!(s.features().evaluation_count() - before, 1);
+    assert_eq!(s.features().evaluation_count() - before, 0);
     // Reordering the last two leaves the first alone.
     run(&mut s, "edit.undo", json!({}));
     let before = s.features().evaluation_count();
@@ -299,7 +300,7 @@ fn only_what_follows_an_edit_is_evaluated() {
         "feature.reorder",
         json!({"node": sphere, "index": 1}),
     );
-    assert_eq!(s.features().evaluation_count() - before, 3);
+    assert_eq!(s.features().evaluation_count() - before, 2);
 }
 
 /// The triangles of a mesh as sorted bit patterns.

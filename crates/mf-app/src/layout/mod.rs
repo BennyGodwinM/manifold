@@ -71,7 +71,14 @@ fn next_step(state: &AppState, command: &str) -> Option<String> {
         "edit.redo" => doc.redo_stack_names(),
         _ => return None,
     };
-    steps.first().map(|s| (*s).to_owned())
+    steps.first().map(|s| step_name(s))
+}
+
+/// The words for a step of the history, which keeps English names.
+fn step_name(step: &str) -> String {
+    let key = format!("undo.{}", step.replace(' ', "_"));
+    let words = mf_diag::i18n::tr(&key);
+    if words == key { step.to_owned() } else { words }
 }
 
 /// Whether a command has something to act on now; buttons without are dim.

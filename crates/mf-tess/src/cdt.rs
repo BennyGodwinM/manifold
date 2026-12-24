@@ -17,19 +17,19 @@ const NONE: u32 = u32::MAX;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CdtError {
     /// A coordinate is NaN or infinite.
-    #[error("point coordinates must be finite")]
+    #[error("{}", mf_diag::msg!("tess.cdt.not_finite"))]
     NotFinite,
     /// A constraint names a point that does not exist.
-    #[error("constraint index out of range")]
+    #[error("{}", mf_diag::msg!("tess.cdt.bad_index"))]
     BadIndex,
     /// Two constraint segments cross.
-    #[error("constraint segments cross each other")]
+    #[error("{}", mf_diag::msg!("tess.cdt.crossing"))]
     CrossingConstraints,
     /// Too many points for 32-bit indices.
-    #[error("too many points")]
+    #[error("{}", mf_diag::msg!("tess.cdt.too_large"))]
     TooLarge,
     /// An internal invariant failed.
-    #[error("triangulation failed to converge")]
+    #[error("{}", mf_diag::msg!("tess.cdt.failed"))]
     Failed,
 }
 

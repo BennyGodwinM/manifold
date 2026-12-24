@@ -5,7 +5,7 @@
 //! share is shown by its feature, so that picking and highlighting work on
 //! features. A solid feature outside a body shows its own solid.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use mf_doc::{Document, IN_WORK, Node, NodeId, NodeState, Output, ParamMap, Value};
@@ -166,26 +166,54 @@ fn split_body(doc: &Document, node: &Node, old: Option<&Shown>, cache: &mut Shap
     }
 }
 
-/// Brings `old`, what the nodes showed, in line with the results of the last
-/// rebuild, tessellating bodies that are new.
+/// The outermost body a node is in, or is.
+fn body_of(doc: &Document, features: &FeatureRegistry, id: NodeId) -> Option<NodeId> {
+    enclosing_body(doc, features, id)
+        .or_else(|| doc.node(id).filter(|n| is_body(features, n)).map(|n| n.id))
+}
+
+/// Every key a node shows.
+fn keys_of(shown: Option<&Shown>) -> Vec<ShapeKey> {
+    shown.map_or_else(Vec::new, |s| {
+        let groups = s.groups.iter().map(|g| g.1);
+        s.entry.keys.iter().copied().chain(groups).collect()
+    })
+}
+
+/// Brings `shown`, what the nodes show, in line with the results of the last
+/// rebuild for the `touched` nodes and the bodies holding them, tessellating
+/// bodies that are new; `errors` follows the nodes whose entry has an error.
+/// The cost is that of what was touched, not of the document. Returns whether
+/// any node shows other shapes than before.
 pub(crate) fn refresh(
     doc: &Document,
     features: &FeatureRegistry,
     cache: &mut ShapeCache,
-    mut old: BTreeMap<NodeId, Shown>,
-) -> BTreeMap<NodeId, Shown> {
+    shown: &mut BTreeMap<NodeId, Shown>,
+    errors: &mut BTreeSet<NodeId>,
+    touched: &BTreeSet<NodeId>,
+) -> bool {
     let tolerance = doc.tolerance();
     let tol = mf_math::Tol {
         linear: tolerance.linear,
         angular: tolerance.angular,
     };
+    // A body is divided among its features, so it is looked at whole.
+    let bodies_touched: BTreeSet<NodeId> = touched
+        .iter()
+        .filter_map(|&id| body_of(doc, features, id))
+        .collect();
+    let mut set = touched.clone();
+    let mut stack: Vec<NodeId> = bodies_touched.iter().copied().collect();
+    while let Some(id) = stack.pop() {
+        set.insert(id);
+        stack.extend(doc.node(id).into_iter().flat_map(|n| &n.children));
+    }
+    let before: Vec<Vec<ShapeKey>> = set.iter().map(|id| keys_of(shown.get(id))).collect();
     let mut splits: BTreeMap<NodeId, Split> = BTreeMap::new();
-    for node in doc.nodes() {
-        if !node.is_suppressed()
-            && is_body(features, node)
-            && enclosing_body(doc, features, node.id).is_none()
-        {
-            let split = split_body(doc, node, old.get(&node.id), cache);
+    for node in bodies_touched.iter().filter_map(|&id| doc.node(id)) {
+        if !node.is_suppressed() {
+            let split = split_body(doc, node, shown.get(&node.id), cache);
             splits.insert(node.id, split);
         }
     }
@@ -193,13 +221,13 @@ pub(crate) fn refresh(
         .values()
         .flat_map(|s| s.groups.iter().copied())
         .collect();
-    let mut shown = BTreeMap::new();
     let mut fresh = Vec::new();
     let mut bodies = Vec::new();
-    for node in doc.nodes() {
-        if node.is_suppressed() {
+    for &id in &set {
+        let old = shown.remove(&id);
+        let Some(node) = doc.node(id).filter(|n| !n.is_suppressed()) else {
             continue;
-        }
+        };
         let fingerprint = || node_fingerprint(node, tolerance).unwrap_or_default();
         let error = match &node.state {
             NodeState::Error(e) => Some(e.clone()),
@@ -208,7 +236,7 @@ pub(crate) fn refresh(
         if produces(features, node) == Some(Produces::Sketch) {
             let mut next = Shown {
                 entry: NodeDisplay {
-                    fingerprint: fingerprint(),
+                    fingerprint: 0,
                     keys: Vec::new(),
                     error,
                 },
@@ -218,7 +246,7 @@ pub(crate) fn refresh(
             if let Some(FeatureOutput::Sketch(sketch)) =
                 output.and_then(|o| o.downcast_ref::<FeatureOutput>())
             {
-                if let Some(s) = old.remove(&node.id)
+                if let Some(s) = old
                     && same(s.source.as_ref(), output)
                 {
                     shown.insert(node.id, s);
@@ -230,12 +258,13 @@ pub(crate) fn refresh(
                     Err(e) => next.entry.error = Some(format!("{}: {e}", node.name)),
                 }
             }
+            next.entry.fingerprint = fingerprint();
             shown.insert(node.id, next);
             continue;
         }
         let Some(kind) = produces(features, node) else {
             // A plug-in kind that is not loaded keeps its cached shapes.
-            if let Some(s) = old.remove(&node.id)
+            if let Some(s) = old
                 && s.entry.fingerprint == fingerprint()
             {
                 shown.insert(node.id, s);
@@ -248,35 +277,39 @@ pub(crate) fn refresh(
         }
         let mut next = Shown {
             entry: NodeDisplay {
-                fingerprint: fingerprint(),
+                fingerprint: 0,
                 keys: Vec::new(),
                 error,
             },
             ..Shown::default()
         };
         if kind == Produces::Body {
-            next.entry.fingerprint = body_fingerprint(doc, node.id);
+            // The fingerprint of a body covers its features; it is computed
+            // when the file is written.
             if let Some(split) = splits.remove(&node.id) {
                 next.entry.error = next.entry.error.or(split.error);
                 next.source = split.source;
                 next.groups = split.groups;
             }
-        } else if enclosing_body(doc, features, node.id).is_some() {
-            next.entry.keys.extend(share.get(&node.id));
-        } else if kind == Produces::Solid {
-            let output = doc.output(node.id);
-            if let Some(s) = old.remove(&node.id)
-                && output.is_some()
-                && same(s.source.as_ref(), output)
-            {
-                shown.insert(node.id, s);
-                continue;
-            }
-            next.source = output.cloned();
-            let solids = solid_output(doc, node.id).map(|(_, b)| b.clone());
-            if let Some(body) = solids {
-                fresh.push(node.id);
-                bodies.push(body);
+        } else {
+            next.entry.fingerprint = fingerprint();
+            if enclosing_body(doc, features, node.id).is_some() {
+                next.entry.keys.extend(share.get(&node.id));
+            } else if kind == Produces::Solid {
+                let output = doc.output(node.id);
+                if let Some(s) = old
+                    && output.is_some()
+                    && same(s.source.as_ref(), output)
+                {
+                    shown.insert(node.id, s);
+                    continue;
+                }
+                next.source = output.cloned();
+                let solids = solid_output(doc, node.id).map(|(_, b)| b.clone());
+                if let Some(body) = solids {
+                    fresh.push(node.id);
+                    bodies.push(body);
+                }
             }
         }
         shown.insert(node.id, next);
@@ -293,6 +326,28 @@ pub(crate) fn refresh(
             }
         }
     }
+    let mut changed = false;
+    for (id, before) in set.iter().zip(before) {
+        let now = shown.get(id);
+        changed |= keys_of(now) != before;
+        if now.is_some_and(|s| s.entry.error.is_some()) {
+            errors.insert(*id);
+        } else {
+            errors.remove(id);
+        }
+    }
+    changed
+}
+
+/// What every node of a rebuilt document shows.
+pub(crate) fn shown_of(
+    doc: &Document,
+    features: &FeatureRegistry,
+    cache: &mut ShapeCache,
+) -> BTreeMap<NodeId, Shown> {
+    let mut shown = BTreeMap::new();
+    let all = doc.nodes().map(|n| n.id).collect();
+    refresh(doc, features, cache, &mut shown, &mut BTreeSet::new(), &all);
     shown
 }
 

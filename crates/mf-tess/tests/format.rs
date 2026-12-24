@@ -63,7 +63,7 @@ fn other_versions_are_refused() {
     bytes[3] = FORMAT_VERSION + 1;
     assert_eq!(
         Mesh::from_bytes(&bytes),
-        Err(TessError::Decode("unsupported version"))
+        Err(TessError::Decode("tess.data.unsupported_version"))
     );
 }
 

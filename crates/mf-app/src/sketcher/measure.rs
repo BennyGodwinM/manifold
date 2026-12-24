@@ -6,6 +6,12 @@ use std::f64::consts::PI;
 use mf_math::{DVec2, Tol};
 use mf_sketch::{ConstraintKind, EntityId, Geometry, Sketch};
 
+/// The sine below which two measured lines are parallel: round-off.
+const PARALLEL_SINE: f64 = 1e-9;
+/// The sine below which two picked lines are measured as parallel, loose
+/// enough for lines a solve has made parallel.
+const MEASURED_PARALLEL: f64 = 1e-6;
+
 /// How a distance is measured, or a circle dimensioned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Measure {
@@ -72,7 +78,7 @@ fn foot(p: DVec2, a: DVec2, b: DVec2) -> DVec2 {
 /// Where the two lines meet.
 pub fn vertex(p: DVec2, u: DVec2, r: DVec2, v: DVec2) -> Option<DVec2> {
     let d = u.perp_dot(v);
-    (d.abs() > 1e-9 * u.length() * v.length()).then(|| p + u * ((r - p).perp_dot(v) / d))
+    (d.abs() > PARALLEL_SINE * u.length() * v.length()).then(|| p + u * ((r - p).perp_dot(v) / d))
 }
 
 fn line_of(sketch: &Sketch, id: EntityId) -> Option<(DVec2, DVec2)> {
@@ -315,7 +321,7 @@ pub fn propose(
             (Item::Line(a, _, _, p, q), Item::Line(b, start, _, r, s)) => {
                 let (u, v) = (q - p, s - r);
                 let cross = u.perp_dot(v);
-                if cross.abs() <= 1e-6 * u.length() * v.length() {
+                if cross.abs() <= MEASURED_PARALLEL * u.length() * v.length() {
                     return Some(Proposal {
                         kind: K::PointLineDistance {
                             point: start,

@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
+use mf_diag::msg;
+use mf_diag::msg::Msg;
 use mf_doc::{Inputs, NodeId, Value};
 use mf_math::{DVec3, Tol};
 use mf_ops::BooleanOptions;
@@ -14,7 +16,8 @@ use super::apply::apply;
 use super::layout::{self, Instance};
 use super::reference::{self, Target};
 use crate::combine::CombineMode;
-use crate::kinds::{Function, Kind, Params, solid_of};
+use crate::kernel;
+use crate::kinds::{Function, Kind, Params, at_param, expected, solid_of};
 use crate::registry::FeatureOutput;
 use crate::schema::{MAX_COORDINATE, ParamSpec, Produces, UnitKind, ValueType};
 use crate::schema::{angle, choice, offset, optional, point, support};
@@ -55,10 +58,10 @@ pub(crate) fn param_label(name: &str) -> Option<&'static str> {
     })
 }
 
-fn count(p: &Params<'_>, name: &str) -> Result<i64, String> {
+fn count(p: &Params<'_>, name: &str) -> Result<i64, Msg> {
     match p.value(name)? {
         Value::Int(v) => Ok(*v),
-        _ => Err(format!("{name}: expected a whole number")),
+        _ => Err(expected(name, "feat.expected.whole")),
     }
 }
 
@@ -68,11 +71,10 @@ fn count(p: &Params<'_>, name: &str) -> Result<i64, String> {
 fn objects(
     p: &Params<'_>,
     inputs: &Inputs,
-) -> Result<(Arc<Body>, Vec<(Arc<Body>, CombineMode)>), String> {
-    let solid =
-        solid_of(inputs, inputs.previous())?.ok_or("there is no solid before this feature")?;
+) -> Result<(Arc<Body>, Vec<(Arc<Body>, CombineMode)>), Msg> {
+    let solid = solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.pattern.nothing"))?;
     let Value::RefList(ids) = p.value("object")? else {
-        return Err("object: expected a list of features".to_owned());
+        return Err(expected("object", "feat.expected.features"));
     };
     if ids.is_empty() {
         let tools = vec![(solid.clone(), CombineMode::Add)];
@@ -86,17 +88,10 @@ fn objects(
     Ok((solid, tools))
 }
 
-fn tool_of(
-    p: &Params<'_>,
-    inputs: &Inputs,
-    id: NodeId,
-) -> Result<(Arc<Body>, CombineMode), String> {
+fn tool_of(p: &Params<'_>, inputs: &Inputs, id: NodeId) -> Result<(Arc<Body>, CombineMode), Msg> {
     let refused = || {
-        format!(
-            "feature {id} cannot be copied: only features with a solid of their own can (Pad, \
-             Pocket, Shaft, Groove, Hole); fillets, chamfers and other dress-up features and \
-             patterns cannot. Leave the object empty to copy the whole solid"
-        )
+        let feature = msg!("ref.feature", number = id.0);
+        msg!("feat.pattern.cannot_copy", feature = feature)
     };
     match inputs.get_as::<FeatureOutput>(id) {
         Some(FeatureOutput::Solid(result)) => p.context.tools.find(result, id).ok_or_else(refused),
@@ -110,7 +105,7 @@ fn join(
     mut solid: Arc<Body>,
     tools: &[(Arc<Body>, CombineMode)],
     instances: &[Instance],
-) -> Result<FeatureOutput, String> {
+) -> Result<FeatureOutput, Msg> {
     // Faces and edges the copies only divide are one again.
     let options = BooleanOptions {
         merge_instances: true,
@@ -122,20 +117,20 @@ fn join(
     Ok(FeatureOutput::Solid(solid))
 }
 
-fn rectangular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn rectangular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let (solid, tools) = objects(p, inputs)?;
     let counts = (count(p, "instances_1")?, count(p, "instances_2")?);
     let original = (count(p, "row_1")?, count(p, "row_2")?);
     let max = p.context.max_instances();
     let places = layout::places(counts, original, p.value("skip")?, max)?;
-    let direction = |name: &str| -> Result<DVec3, String> {
+    let direction = |name: &str| -> Result<DVec3, Msg> {
         match reference::target(p.value(name)?, inputs, p.margin, tol)? {
             Target::Direction(d) | Target::Line(_, d) => Ok(d),
         }
     };
-    let first = direction("direction_1").map_err(|e| format!("direction_1: {e}"))?;
+    let first = direction("direction_1").map_err(|e| at_param("direction_1", e))?;
     let second = if *p.value("direction_2")? != Value::Bool(false) {
-        direction("direction_2").map_err(|e| format!("direction_2: {e}"))?
+        direction("direction_2").map_err(|e| at_param("direction_2", e))?
     } else {
         // Across the first direction, in the support.
         let normal = match p.value("support")? {
@@ -145,12 +140,12 @@ fn rectangular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutp
         normal.cross(first).normalize_or_zero()
     };
     if counts.1 > 1 && first.cross(second).length() <= tol.angular {
-        return Err("give a direction_2 that is not parallel to direction_1".to_owned());
+        return Err(msg!("feat.pattern.parallel"));
     }
     let spacing = |name: &str, n: i64| {
         let v = p.number(name)?;
         if n > 1 && v.abs() <= tol.linear {
-            Err(format!("{name} must not be zero"))
+            Err(msg!("feat.not_zero", name = name))
         } else {
             Ok(v)
         }
@@ -164,16 +159,16 @@ fn rectangular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutp
     join(p, tol, solid, &tools, &instances)
 }
 
-fn circular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn circular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let (solid, tools) = objects(p, inputs)?;
     let counts = (count(p, "instances")?, count(p, "circles")?);
     let max = p.context.max_instances();
     let places = layout::places(counts, (1, 1), p.value("skip")?, max)?;
     let Value::Point(through) = p.value("point")? else {
-        return Err("point: expected three numbers".to_owned());
+        return Err(expected("point", "feat.expected.triple"));
     };
     let (point, axis) = match reference::target(p.value("axis")?, inputs, p.margin, tol)
-        .map_err(|e| format!("axis: {e}"))?
+        .map_err(|e| at_param("axis", e))?
     {
         Target::Direction(d) => (DVec3::from_array(*through), d),
         Target::Line(at, d) => (at, d),
@@ -196,10 +191,10 @@ fn circular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput,
         let off = (bounds.min + bounds.max) / 2.0 - point;
         let off = off - axis * off.dot(axis);
         if off.length() <= tol.linear {
-            return Err("circles need an object that is not centred on the axis".to_owned());
+            return Err(msg!("feat.pattern.centred"));
         }
         if spacing.abs() <= tol.linear {
-            return Err("circle_spacing must not be zero".to_owned());
+            return Err(msg!("feat.not_zero", name = "circle_spacing"));
         }
         radial = off.normalize() * spacing;
     }
@@ -207,13 +202,13 @@ fn circular(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput,
     join(p, tol, solid, &tools, &instances)
 }
 
-fn mirror(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn mirror(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     let (solid, tools) = objects(p, inputs)?;
     let plane = reference::plane(p.value("plane")?, inputs, p.margin, tol)
-        .map_err(|e| format!("plane: {e}"))?;
+        .map_err(|e| at_param("plane", e))?;
     let image = Instance {
         at: (0, 1),
-        transform: reflection(plane.point, plane.normal, tol).map_err(|e| e.to_string())?,
+        transform: reflection(plane.point, plane.normal, tol).map_err(|e| kernel::topo(&e))?,
     };
     join(p, tol, solid, &tools, &[image])
 }

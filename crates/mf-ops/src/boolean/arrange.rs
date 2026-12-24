@@ -63,6 +63,9 @@ pub(crate) struct SubFace {
     /// Input face it came from.
     pub face: usize,
     pub loops: Vec<Vec<Half>>,
+    /// Loops of the input face that were left out of the model and lie in this
+    /// piece, by their places among its loops.
+    pub left_out: Vec<u32>,
 }
 
 /// The boundary half-edges of a face and which of them are imprinted.
@@ -79,13 +82,31 @@ fn no_pcurve(cx: &Cx, face: &FaceIn) -> OpsError {
     ))
 }
 
-/// The split boundary of one coedge, in loop order.
+/// Whether each coedge of a face, loop by loop, follows its own edge.
+fn own_pcurves(cx: &Cx, m: &Model, face: &FaceIn) -> Vec<bool> {
+    let uses = face.loops.iter().flatten();
+    uses.map(|u| {
+        u.edge.is_some_and(|e| {
+            let e = &m.edges[e];
+            let pc = (u.pcurve.clone(), u.range);
+            let forward = if u.reversed { reversed(&pc) } else { pc };
+            follows(&face.surface, &forward, &e.curve, e.range, cx.tol)
+        })
+    })
+    .collect()
+}
+
+/// The split boundary of one coedge, in loop order. `own` says whether it
+/// follows its edge as that was before splitting.
+#[allow(clippy::too_many_arguments)]
 fn boundary(
     cx: &Cx,
+    m: &Model,
     g: &Graph,
     face: &FaceIn,
     u: &Use,
     edge: usize,
+    own: bool,
     out: &mut Vec<Half>,
 ) -> Result<(), OpsError> {
     let mut pieces = g.pieces[edge].clone();
@@ -107,8 +128,18 @@ fn boundary(
         let mut pc: Pcurve = (u.pcurve.clone(), range);
         let mut shift = u.shift;
         // A merged edge may be parametrised differently from this one.
-        let forward = if against { reversed(&pc) } else { pc.clone() };
-        if !follows(&face.surface, &forward, &ge.curve, ge.range, cx.tol) {
+        // Where nothing was split or merged the answer is the kept one.
+        let was = &m.edges[edge];
+        let untouched = p.from == 0.0
+            && p.to == 1.0
+            && !p.flipped
+            && ge.range == was.range
+            && ge.curve == was.curve;
+        let holds = (own && untouched) || {
+            let forward = if against { reversed(&pc) } else { pc.clone() };
+            follows(&face.surface, &forward, &ge.curve, ge.range, cx.tol)
+        };
+        if !holds {
             let found = pcurve(&face.surface, &ge.curve, ge.range, cx.tol)
                 .and_then(|x| in_window(&face.surface, face.window, x, cx.tol))
                 .ok_or_else(|| no_pcurve(cx, face))?;
@@ -161,21 +192,44 @@ fn degenerate(
     stops.dedup_by(|x, y| (*x - *y).abs() * (b.x - a.x).abs() <= eps.x);
     for w in stops.windows(2) {
         let (p, q) = (a.lerp(b, w[0]), a.lerp(b, w[1]));
-        let line = Line2::through(p - u.shift, q - u.shift)
-            .map_err(|_| cx.unsupported("a degenerate side cannot be split"))?;
+        let (pcurve, range) = line_piece(p, q, u.shift)
+            .ok_or_else(|| cx.unsupported("a degenerate side cannot be split"))?;
         out.push(Half {
             edge: None,
             reversed: false,
-            pcurve: Curve2::Line(line),
-            range: Interval {
-                lo: 0.0,
-                hi: p.distance(q),
-            },
+            pcurve,
+            range,
             shift: u.shift,
             ends: [u.vertex, u.vertex],
         });
     }
     Ok(())
+}
+
+/// The pcurve of the stretch from `p` to `q` of a degenerate side drawn at
+/// `shift`.
+fn line_piece(p: DVec2, q: DVec2, shift: DVec2) -> Option<(Curve2, Interval)> {
+    let line = Line2::through(p - shift, q - shift).ok()?;
+    let range = Interval {
+        lo: 0.0,
+        hi: p.distance(q),
+    };
+    Some((Curve2::Line(line), range))
+}
+
+/// The pcurve [`degenerate`] writes for a side that nothing divides.
+pub(crate) fn degenerate_side(
+    pcurve: &Curve2,
+    range: Interval,
+    shift: DVec2,
+    eps: DVec2,
+) -> Option<(Curve2, Interval)> {
+    let a = pcurve.eval(range.lo) + shift;
+    let b = pcurve.eval(range.hi) + shift;
+    if (b.x - a.x).abs() <= eps.x {
+        return None;
+    }
+    line_piece(a.lerp(b, 0.0), a.lerp(b, 1.0), shift)
 }
 
 fn plan(cx: &Cx, m: &Model, g: &Graph, f: usize, eps: DVec2) -> Result<Plan, OpsError> {
@@ -193,10 +247,21 @@ fn plan(cx: &Cx, m: &Model, g: &Graph, f: usize, eps: DVec2) -> Result<Plan, Ops
             ends: e.ends,
         });
     }
+    // Loops are left out only of checked bodies, whose pcurves follow, and
+    // what is kept with the face counts every loop.
+    let own = if face.left_out.is_empty() {
+        face.geometry
+            .follows(cx.tol.linear, || own_pcurves(cx, m, face))
+    } else {
+        vec![true; face.loops.iter().map(Vec::len).sum()].into()
+    };
     let mut halves = Vec::new();
-    for u in face.loops.iter().flatten() {
+    for (n, u) in face.loops.iter().flatten().enumerate() {
         match u.edge {
-            Some(e) => boundary(cx, g, face, u, e, &mut halves)?,
+            Some(e) => {
+                let own = own.get(n) == Some(&true);
+                boundary(cx, m, g, face, u, e, own, &mut halves)?;
+            }
             None => {
                 let arrivals: Vec<DVec2> = imprinted
                     .iter()
@@ -236,11 +301,19 @@ pub(crate) fn faces(cx: &Cx, m: &Model, g: &Graph) -> Result<Vec<SubFace>, OpsEr
                     .sum();
                 loops.push(rest.by_ref().take(n).collect());
             }
-            out.push(SubFace { face: f, loops });
+            out.push(SubFace {
+                face: f,
+                loops,
+                left_out: Vec::new(),
+            });
             continue;
         }
         for loops in trace(cx, face, false, p.halves, p.twin)? {
-            out.push(SubFace { face: f, loops });
+            out.push(SubFace {
+                face: f,
+                loops,
+                left_out: Vec::new(),
+            });
         }
     }
     Ok(out)

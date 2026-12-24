@@ -1,9 +1,11 @@
 //! Which features made the faces of a name.
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{Document, Inputs, Node, NodeId, Value};
 use mf_topo::{FaceName, SubShapeName};
 
-use super::{describe, parse_name};
+use super::parse_name;
+use super::words::in_words;
 
 /// For each face of a name, the feature that the face first exists after: the
 /// one that made it, or for a copy the pattern or mirror that copied it.
@@ -45,7 +47,7 @@ pub fn maker(doc: &Document, name: &SubShapeName) -> Option<NodeId> {
 
 /// Why references of `node` into its body cannot be found, when it is because
 /// a feature that made them is suppressed or gone.
-pub(crate) fn missing_maker(node: &Node, inputs: &Inputs) -> Option<String> {
+pub(crate) fn missing_maker(node: &Node, inputs: &Inputs) -> Option<Msg> {
     let references = node.params.iter().flat_map(|(_, p)| match &p.value {
         Value::SubShape(r) => std::slice::from_ref(r),
         Value::SubShapes(list) | Value::ValuedSubShapes { list, .. } => list.items(),
@@ -58,12 +60,13 @@ pub(crate) fn missing_maker(node: &Node, inputs: &Inputs) -> Option<String> {
         let why = makers(&name)
             .into_iter()
             .find_map(|id| match inputs.member(id) {
-                None => Some(format!("feature #{} was deleted", id.0)),
-                Some((made_by, true)) => Some(format!("feature '{made_by}' is suppressed")),
+                None => Some(msg!("ref.deleted", number = id.0)),
+                Some((made_by, true)) => Some(msg!("ref.suppressed", name = made_by)),
                 Some(_) => None,
             });
         if let Some(why) = why {
-            return Some(format!("{} is missing: {why}", describe(&name)));
+            let what = in_words(&name, &|_| None);
+            return Some(msg!("ref.missing", what = what, why = why));
         }
     }
     None

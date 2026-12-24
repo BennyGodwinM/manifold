@@ -26,8 +26,9 @@ impl Transaction<'_> {
             return Ok(());
         }
         if node.params.get(new).is_some() {
-            return Err(DocError::InvalidValue(format!(
-                "a parameter named '{new}' already exists"
+            return Err(DocError::InvalidValue(mf_diag::msg!(
+                "doc.value.name_taken",
+                name = new
             )));
         }
         self.keeping_names(Some((id, old, new)), |tx| {
@@ -96,7 +97,10 @@ impl Transaction<'_> {
             }
             done.extend(solved.formulas);
             self.doc.sync_formulas();
-            self.doc.formulas.errors.extend(refused);
+            for (at, why) in refused {
+                let text = self.doc.say(&why);
+                self.doc.formulas.errors.insert(at, text);
+            }
             if !self.doc.has_pending_formulas(&done) {
                 break;
             }

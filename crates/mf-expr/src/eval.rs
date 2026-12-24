@@ -8,6 +8,7 @@ use crate::infer::branches;
 use crate::options::Options;
 use crate::units::Unit;
 use crate::value::{INTEGER_LIMIT, Kind, Value};
+use mf_diag::msg;
 
 /// Evaluates with default options; `lookup` supplies parameter values.
 pub fn evaluate(expr: &Expr, lookup: &dyn Fn(&str) -> Option<Value>) -> Result<Value, EvalError> {
@@ -61,7 +62,7 @@ pub(crate) fn need_number(op: &str, value: &Value) -> Result<(), EvalError> {
     }
     Err(EvalError::Type {
         op: op.to_owned(),
-        detail: format!("needs a number, not {}", value.describe()),
+        detail: msg!("expr.eval.needs_number", found = value.describe()),
     })
 }
 
@@ -71,7 +72,7 @@ pub(crate) fn need_boolean(op: &str, value: &Value) -> Result<bool, EvalError> {
     }
     Err(EvalError::Type {
         op: op.to_owned(),
-        detail: format!("needs a true/false value, not {}", value.describe()),
+        detail: msg!("expr.eval.needs_boolean", found = value.describe()),
     })
 }
 
@@ -84,10 +85,10 @@ pub(crate) fn same_dimension(op: &str, a: &Value, b: &Value) -> Result<(), EvalE
     }
     Err(EvalError::Dimension {
         op: op.to_owned(),
-        detail: format!(
-            "cannot combine {} and {}",
-            a.dimension.describe(),
-            b.dimension.describe()
+        detail: msg!(
+            "expr.eval.combine",
+            first = a.dimension.describe(),
+            second = b.dimension.describe()
         ),
     })
 }
@@ -158,7 +159,7 @@ impl Evaluator<'_> {
         let [condition, yes, no] = args else {
             return Err(EvalError::Type {
                 op: "if".to_owned(),
-                detail: "takes 3 arguments".to_owned(),
+                detail: msg!("expr.eval.if_arguments"),
             });
         };
         let chosen = need_boolean("if", &self.eval(condition, depth)?)?;
@@ -212,7 +213,7 @@ impl Evaluator<'_> {
                 };
                 let dimension = dimension.ok_or_else(|| EvalError::Dimension {
                     op: name.to_owned(),
-                    detail: "the dimension is out of range".to_owned(),
+                    detail: msg!("expr.eval.dimension_range"),
                 })?;
                 let number = if multiply {
                     a.number * b.number
@@ -233,10 +234,7 @@ impl Evaluator<'_> {
         if !b.dimension.is_none() {
             return Err(EvalError::Dimension {
                 op: op(),
-                detail: format!(
-                    "the exponent must be a number, not {}",
-                    b.dimension.describe()
-                ),
+                detail: msg!("expr.eval.exponent", found = b.dimension.describe()),
             });
         }
         if a.number == 0.0 && b.number < 0.0 {
@@ -245,7 +243,7 @@ impl Evaluator<'_> {
         if a.number < 0.0 && b.number.fract() != 0.0 {
             return Err(EvalError::Domain {
                 op: op(),
-                detail: "a negative number cannot take a fractional power".to_owned(),
+                detail: msg!("expr.eval.fractional_power"),
             });
         }
         let dimension = a
@@ -253,10 +251,10 @@ impl Evaluator<'_> {
             .power(b.number, self.options.equality_rel)
             .ok_or_else(|| EvalError::Dimension {
                 op: op(),
-                detail: format!(
-                    "{} to the power {} has no whole-number dimension",
-                    a.dimension.describe(),
-                    b.number
+                detail: msg!(
+                    "expr.eval.power_dimension",
+                    base = a.dimension.describe(),
+                    power = b.number
                 ),
             })?;
         let integer = a.kind == Kind::Integer && b.kind == Kind::Integer && b.number >= 0.0;
@@ -274,7 +272,11 @@ impl Evaluator<'_> {
         } else {
             return Err(EvalError::Type {
                 op: name.to_owned(),
-                detail: format!("cannot compare {} with {}", a.describe(), b.describe()),
+                detail: msg!(
+                    "expr.eval.compare",
+                    first = a.describe(),
+                    second = b.describe()
+                ),
             });
         };
         let less = !equal && a.number < b.number;

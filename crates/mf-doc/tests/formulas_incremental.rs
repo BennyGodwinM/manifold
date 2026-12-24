@@ -20,7 +20,7 @@ impl FormulaHost for NoMembers {
     fn members(&self, _: &Node) -> Vec<Member> {
         Vec::new()
     }
-    fn check(&self, _: &Node, _: &str, _: &Value) -> Result<(), String> {
+    fn check(&self, _: &Node, _: &str, _: &Value) -> Result<(), mf_diag::msg::Msg> {
         Ok(())
     }
     fn write(
@@ -28,7 +28,7 @@ impl FormulaHost for NoMembers {
         _: &Node,
         _: &[(String, Value)],
         _: Tolerance,
-    ) -> Result<Vec<(String, Value)>, String> {
+    ) -> Result<Vec<(String, Value)>, mf_diag::msg::Msg> {
         Ok(Vec::new())
     }
 }

@@ -1,6 +1,8 @@
 //! Sketch-based features: Pad and Pocket (extrusion), Shaft and Groove
 //! (revolution).
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{Inputs, NodeId, Value};
 use mf_geom::Curve3;
 use mf_math::{DVec2, DVec3, Tol};
@@ -11,6 +13,7 @@ use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 use crate::combine::CombineMode;
+use crate::kernel;
 use crate::kinds::{Kind, Params, combined};
 use crate::limits;
 use crate::refs;
@@ -28,24 +31,33 @@ pub const SHAFT: &str = "part.shaft";
 /// Revolution removing material.
 pub const GROOVE: &str = "part.groove";
 
-/// Largest draft angle offered (radians).
+/// Largest draft angle offered (radians): a property of the geometry, since at
+/// a right angle the side would lie flat in the sketch plane.
 const MAX_DRAFT: f64 = FRAC_PI_2 - 0.01;
 
-fn profile_sketch<'a>(p: &Params<'_>, inputs: &'a Inputs) -> Result<&'a SketchOutput, String> {
+fn profile_sketch<'a>(p: &Params<'_>, inputs: &'a Inputs) -> Result<&'a SketchOutput, Msg> {
     let Value::Ref(id) = p.value("profile")? else {
-        return Err("profile: expected a sketch".into());
+        return Err(msg!(
+            "feat.at_param",
+            param = "profile",
+            cause = msg!("feat.expected.sketch")
+        ));
     };
     match inputs.get_as::<FeatureOutput>(*id) {
         Some(FeatureOutput::Sketch(sketch)) => Ok(sketch),
-        _ => Err(format!("the profile {id} is not a sketch")),
+        _ => Err(msg!("feat.sweep.profile_not_sketch", id = id.to_string())),
     }
 }
 
 /// The regions the feature sweeps: all of them, or those with one of the
 /// chosen curves on their boundary.
-fn regions(p: &Params<'_>, sketch: &SketchOutput) -> Result<Vec<Profile>, String> {
+fn regions(p: &Params<'_>, sketch: &SketchOutput) -> Result<Vec<Profile>, Msg> {
     let Value::Data(list) = p.value("loops")? else {
-        return Err("loops: expected a list of entity ids".into());
+        return Err(msg!(
+            "feat.at_param",
+            param = "loops",
+            cause = msg!("feat.expected.entities")
+        ));
     };
     let chosen: BTreeSet<u64> = list
         .as_array()
@@ -82,7 +94,7 @@ fn regions(p: &Params<'_>, sketch: &SketchOutput) -> Result<Vec<Profile>, String
         }
     }
     if let Some(e) = unused.first() {
-        return Err(format!("entity #{e} is not part of a closed profile"));
+        return Err(msg!("feat.sweep.not_on_profile", id = *e));
     }
     if out.is_empty() {
         let problems = sketch.profiles.diagnostics.len();
@@ -90,8 +102,7 @@ fn regions(p: &Params<'_>, sketch: &SketchOutput) -> Result<Vec<Profile>, String
             1 => "feat.error.no_profile_one",
             _ => "feat.error.no_profile_many",
         };
-        let count = problems.to_string();
-        return Err(mf_diag::i18n::tr_args(key, &[("count", &count)]));
+        return Err(msg!(key, count = problems));
     }
     Ok(out)
 }
@@ -102,19 +113,19 @@ fn tool(
     tol: &Tol,
     regions: &[Profile],
     sweep: impl Fn(&Profile) -> Result<Body, mf_ops::OpsError>,
-) -> Result<Body, String> {
+) -> Result<Body, Msg> {
     let mut bodies = regions
         .iter()
         .map(|r| {
             sweep(r)
                 .map(|b| b.with_feature(p.node.id.0))
-                .map_err(|e| e.to_string())
+                .map_err(|e| kernel::ops(&e))
         })
         .collect::<Result<Vec<_>, _>>()?;
     if bodies.len() == 1 {
-        return bodies.pop().ok_or_else(|| "no solid".to_owned());
+        return bodies.pop().ok_or_else(|| msg!("feat.sweep.no_solid"));
     }
-    Body::merge(&bodies, tol).map_err(|e| e.to_string())
+    Body::merge(&bodies, tol).map_err(|e| kernel::topo(&e))
 }
 
 fn linear(
@@ -122,7 +133,7 @@ fn linear(
     inputs: &Inputs,
     tol: &Tol,
     mode: CombineMode,
-) -> Result<FeatureOutput, String> {
+) -> Result<FeatureOutput, Msg> {
     let sketch = profile_sketch(p, inputs)?;
     let regions = regions(p, sketch)?;
     let length = p.number("length")?;
@@ -137,9 +148,7 @@ fn linear(
     let limit = p.text("limit")?;
     if limit != limits::DIMENSION {
         if draft != 0.0 || second != 0.0 || p.flag("mirrored")? {
-            return Err(format!(
-                "'{limit}' cannot be combined with a draft, a second length or a mirrored extent"
-            ));
+            return Err(msg!("feat.sweep.limit_with", limit = limit));
         }
         let limit = limits::Limit::of(p, inputs, tol, limit)?;
         let mut bodies = Vec::with_capacity(regions.len());
@@ -148,7 +157,7 @@ fn linear(
                 let (from, to) = if along { (from, to) } else { (-to, -from) };
                 extrude(region, sketch.frame, from, to, None, 0.0, tol)
                     .map(|b| b.with_feature(p.node.id.0))
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| kernel::ops(&e))
             };
             let sweep = limits::Sweep {
                 origin: sketch.frame.origin,
@@ -165,13 +174,20 @@ fn linear(
         return combined(p, inputs, tol, body, mode);
     }
     if p.number("offset")? != 0.0 {
-        return Err("an offset applies to 'up_to_plane' only".into());
+        return Err(msg!("feat.sweep.offset_only"));
     }
     let (start, end, draft) = if along {
         (-second, length, draft)
     } else {
         (-length, second, -draft)
     };
+    if end - start <= tol.linear {
+        return Err(msg!(
+            "feat.sweep.no_depth",
+            length = Arg::Length(length),
+            second = Arg::Length(second)
+        ));
+    }
     let body = tool(p, tol, &regions, |r| {
         extrude(r, sketch.frame, start, end, None, draft, tol)
     })?;
@@ -184,35 +200,35 @@ fn axis_of(
     inputs: &Inputs,
     tol: &Tol,
     sketch: &SketchOutput,
-) -> Result<(DVec2, DVec2), String> {
+) -> Result<(DVec2, DVec2), Msg> {
     let in_plane = |a: DVec3, d: DVec3| {
         let (a, d) = (
             sketch.frame.point_to_local(a),
             sketch.frame.vector_to_local(d),
         );
         if a.z.abs() > tol.linear || d.z.abs() > tol.linear {
-            return Err("the axis does not lie in the sketch plane".to_owned());
+            return Err(msg!("feat.axis.not_in_plane"));
         }
         Ok((a.truncate(), d.truncate()))
     };
     match p.value("axis")? {
         Value::Int(id) => {
-            let id = u64::try_from(*id).map_err(|_| "give an axis")?;
-            let geometry = |e: u64| sketch.sketch.entity(EntityId(e)).map_err(|e| e.to_string());
+            let id = u64::try_from(*id).map_err(|_| msg!("feat.axis.missing"))?;
+            let geometry = |e: u64| sketch.sketch.entity(EntityId(e)).map_err(|e| e.msg());
             let Geometry::Line { start, end } = geometry(id)?.geometry else {
-                return Err(format!("the axis entity #{id} is not a line"));
+                return Err(msg!("feat.axis.not_a_line", id = id));
             };
-            let point = |e| sketch.sketch.point(e).map_err(|e| e.to_string());
+            let point = |e| sketch.sketch.point(e).map_err(|e| e.msg());
             let a = point(start)?;
             Ok((a, point(end)? - a))
         }
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(f)) => in_plane(f.origin, f.z),
-            _ => Err(format!("the axis {id} is not a reference axis")),
+            _ => Err(msg!("feat.axis.not_reference", id = id.to_string())),
         },
         Value::SubShape(r) => {
             let Some(FeatureOutput::Solid(body)) = inputs.get_as::<FeatureOutput>(r.node) else {
-                return Err(format!("the axis feature {} has no solid", r.node));
+                return Err(msg!("feat.axis.no_solid", id = r.node.to_string()));
             };
             let found = refs::resolve(body, r, p.margin, tol)?;
             let line = match found.id {
@@ -220,13 +236,13 @@ fn axis_of(
                 _ => None,
             };
             let Some(Curve3::Line(line)) = line else {
-                return Err("the axis must be a straight edge".into());
+                return Err(msg!("feat.axis.not_straight"));
             };
             let line = Curve3::Line(*line);
             let [a, b] = [0.0, 1.0].map(|t| mf_geom::ParamCurve::eval(&line, t));
             in_plane(a, b - a)
         }
-        _ => Err("give an axis".into()),
+        _ => Err(msg!("feat.axis.missing")),
     }
 }
 
@@ -235,30 +251,37 @@ fn turned(
     inputs: &Inputs,
     tol: &Tol,
     mode: CombineMode,
-) -> Result<FeatureOutput, String> {
+) -> Result<FeatureOutput, Msg> {
     let sketch = profile_sketch(p, inputs)?;
     let regions = regions(p, sketch)?;
     let (point, direction) = axis_of(p, inputs, tol, sketch)?;
     let (first, second) = (p.number("first_angle")?, p.number("second_angle")?);
+    if first + second <= tol.angular {
+        return Err(msg!(
+            "feat.sweep.no_angle",
+            first = Arg::Angle(first),
+            second = Arg::Angle(second)
+        ));
+    }
     let body = tool(p, tol, &regions, |r| {
         revolve(r, sketch.frame, point, direction, -second, first, tol)
     })?;
     combined(p, inputs, tol, body, mode)
 }
 
-fn pad(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn pad(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     linear(p, inputs, tol, CombineMode::Add)
 }
 
-fn pocket(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn pocket(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     linear(p, inputs, tol, CombineMode::Remove)
 }
 
-fn shaft(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn shaft(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     turned(p, inputs, tol, CombineMode::Add)
 }
 
-fn groove(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, String> {
+fn groove(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<FeatureOutput, Msg> {
     turned(p, inputs, tol, CombineMode::Remove)
 }
 

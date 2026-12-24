@@ -14,6 +14,7 @@ add a new file for the new version and a test for it.
 | `v3_part_dressup.mfd` | Schema 3: a pad, Draft Angle, Shell and Thickness (with a face of another thickness), with its `DISP` cache. |
 | `v3_patterns.mfd` | Schema 3: a pad, a rectangular pattern of a boss, a circular pattern and a mirror of a hole, with its `DISP` cache. |
 | `v3_offset_plane.mfd` | Schema 3: a pad driven by a parameter, a plane offset from xy by a formula, a sketch on it and a pocket, with its `DISP` cache. |
+| `v3_node_errors.mfd` | Schema 3: a pad, a fillet too large for it and a chamfer behind the fillet, with the stored messages of their errors and the `DISP` cache; saved after a reopen, so nodes that build are stored as not yet built. |
 
 None of these files stores the hidden `assemble` parameter of solid features,
 so each opens with its features assembled (separate lumps, volumes summed), as

@@ -29,7 +29,7 @@ impl Shot {
         // If the window never draws (hidden, no GPU), do not hang forever.
         std::thread::spawn(|| {
             std::thread::sleep(TIMEOUT * 2);
-            eprintln!("manifold: no frame could be captured");
+            eprintln!("{}", crate::strings::tr("app.error.no_frame"));
             std::process::exit(3);
         });
         Self {
@@ -57,7 +57,7 @@ impl Shot {
         if let Some(image) = image {
             self.finish(ctx, save(&self.path, &image));
         } else if self.started.elapsed() > TIMEOUT {
-            self.finish(ctx, Err("timed out waiting for the screenshot".to_owned()));
+            self.finish(ctx, Err(crate::strings::tr("app.error.shot_timeout")));
         } else if !self.requested
             && ready
             && self.frames >= SETTLE_FRAMES
@@ -105,7 +105,7 @@ fn save(path: &Path, image: &ColorImage) -> Result<(), String> {
         .flat_map(|p| [p.r(), p.g(), p.b(), u8::MAX])
         .collect();
     let buffer = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
-        .ok_or("screenshot has an unexpected size")?;
+        .ok_or_else(|| crate::strings::tr("app.error.shot_size"))?;
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

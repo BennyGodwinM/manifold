@@ -13,6 +13,9 @@ use super::App;
 use crate::doc::tree::Step;
 use crate::perf::Summary;
 
+/// The unit of the frame timings.
+const MS_PER_S: f64 = 1e3;
+
 /// Frames drawn before measuring starts, after the view is ready.
 const WARM_UP: u32 = 30;
 /// Turn per frame in radians.
@@ -86,7 +89,7 @@ impl App {
             if let Some(last) = last {
                 bench
                     .interval
-                    .push(now.duration_since(last).as_secs_f64() * 1e3);
+                    .push(now.duration_since(last).as_secs_f64() * MS_PER_S);
             }
             bench.ui.push(times.ui_ms);
             bench.full.extend(times.full_ms);

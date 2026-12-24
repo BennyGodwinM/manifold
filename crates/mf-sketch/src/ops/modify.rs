@@ -12,13 +12,19 @@ use crate::error::SketchError;
 use crate::shape::Shape;
 use crate::sketch::{Sketch, finite_point};
 
+/// A squared half chord this far below zero, relative to the squared radius,
+/// is round-off of a tangent meeting.
+const TANGENT_ROUND_OFF: f64 = 1e-9;
+/// The sine below which two unit directions are parallel: round-off only.
+const PARALLEL_LINES: f64 = 1e-12;
+
 /// Where the infinite line or whole circle of two curves meet.
 fn meetings(a: &Shape, b: &Shape) -> Vec<DVec2> {
     let line_circle = |p: DVec2, u: DVec2, c: DVec2, r: f64| {
         let along = (c - p).dot(u);
         let foot = p + u * along;
         let off = r * r - foot.distance_squared(c);
-        if off < -1e-9 * r * r {
+        if off < -TANGENT_ROUND_OFF * r * r {
             return Vec::new();
         }
         let h = off.max(0.0).sqrt();
@@ -28,7 +34,7 @@ fn meetings(a: &Shape, b: &Shape) -> Vec<DVec2> {
         (Curve2::Line(a), Curve2::Line(b)) => {
             let (u, v) = (a.direction(), b.direction());
             let d = u.perp_dot(v);
-            if d.abs() < 1e-12 {
+            if d.abs() < PARALLEL_LINES {
                 Vec::new()
             } else {
                 vec![a.origin() + u * ((b.origin() - a.origin()).perp_dot(v) / d)]
@@ -45,7 +51,7 @@ fn meetings(a: &Shape, b: &Shape) -> Vec<DVec2> {
             }
             let along = (d * d + a.radius().powi(2) - b.radius().powi(2)) / (2.0 * d);
             let off = a.radius().powi(2) - along * along;
-            if off < -1e-9 * a.radius().powi(2) {
+            if off < -TANGENT_ROUND_OFF * a.radius().powi(2) {
                 return Vec::new();
             }
             let u = between / d;
@@ -75,7 +81,7 @@ impl Sketch {
         finite_point(pick_a)?;
         finite_point(pick_b)?;
         if a == b {
-            return Err(SketchError::Operation("a corner needs two curves"));
+            return Err(SketchError::Operation("sketch.corner_two_curves"));
         }
         self.transact(tol, o, |s, _| {
             s.join_at([(a, pick_a), (b, pick_b)], both, tol)
@@ -95,7 +101,7 @@ impl Sketch {
             ) {
                 return Err(SketchError::WrongKind {
                     id,
-                    expected: "a line or arc",
+                    expected: "sketch.kind.line_or_arc",
                 });
             }
         }
@@ -108,7 +114,7 @@ impl Sketch {
             .into_iter()
             .min_by(|p, q| score(p).total_cmp(&score(q)))
         else {
-            return Err(SketchError::Operation("the curves do not meet"));
+            return Err(SketchError::Operation("sketch.curves_do_not_meet"));
         };
         let mut corner: Option<EntityId> = None;
         for (at, (id, pick)) in picks.into_iter().enumerate() {
@@ -132,7 +138,7 @@ impl Sketch {
     ) -> Result<EntityId, SketchError> {
         let g = self.editable(id)?;
         let Some(ends) = g.end_points() else {
-            return Err(SketchError::Operation("the curve has no ends"));
+            return Err(SketchError::Operation("sketch.no_ends"));
         };
         let at = [self.point(ends[0])?, self.point(ends[1])?];
         // Which end lies on the far side of the meeting from the pick.
@@ -202,7 +208,7 @@ impl Sketch {
     ) -> Result<(), SketchError> {
         let g = self.editable(id)?;
         if periodic(&g) {
-            return Err(SketchError::Operation("break a closed curve first"));
+            return Err(SketchError::Operation("sketch.break_closed_first"));
         }
         let shape = shape_of(self, id, tol)?;
         let Interval { lo, hi } = shape.range;
@@ -219,7 +225,7 @@ impl Sketch {
         let below = inner.iter().rev().find(|&&t| t < picked).copied();
         let above = inner.iter().find(|&&t| t >= picked).copied();
         if below.is_none() && above.is_none() {
-            return Err(SketchError::Operation("nothing crosses the curve there"));
+            return Err(SketchError::Operation("sketch.nothing_crosses"));
         }
         // The far cut first: the first piece keeps the id.
         for t in [above, below].into_iter().flatten() {
@@ -242,7 +248,7 @@ impl Sketch {
             else {
                 return Err(SketchError::WrongKind {
                     id: entity,
-                    expected: "an arc",
+                    expected: "sketch.kind.arc",
                 });
             };
             let radius = s.radius(entity)?;
@@ -264,7 +270,7 @@ impl Sketch {
             if !matches!(s.editable(entity)?, Geometry::Arc { .. }) {
                 return Err(SketchError::WrongKind {
                     id: entity,
-                    expected: "an arc",
+                    expected: "sketch.kind.arc",
                 });
             }
             if let Some(e) = s.entities.get_mut(&entity)

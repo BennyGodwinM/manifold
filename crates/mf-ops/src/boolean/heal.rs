@@ -219,7 +219,7 @@ pub(crate) fn added(m: &Model, faces: &[Kept]) -> BTreeSet<usize> {
         .faces
         .iter()
         .filter(|f| f.body == 0)
-        .flat_map(|f| f.edges().into_keys())
+        .flat_map(|f| f.edges.iter().map(|e| e.0))
         .flat_map(|e| m.edges[e].ends)
         .collect();
     let halves = faces.iter().flat_map(|f| f.loops.iter().flatten());

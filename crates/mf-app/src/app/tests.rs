@@ -8,6 +8,7 @@ mod access;
 mod closing;
 mod dependents;
 mod documents;
+mod macros;
 mod sketch;
 mod tree;
 mod usability;

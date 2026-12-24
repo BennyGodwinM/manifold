@@ -1,11 +1,13 @@
 //! Commands on the feature list of a body: the in-work object and the order.
 
+use mf_diag::msg;
 use std::collections::HashMap;
 
 use mf_doc::{Document, IN_WORK, NodeId, Transaction, Value};
 use mf_feat::refs;
 
 use crate::error::{SessionError, failed};
+use crate::instance::Patch;
 use crate::session::{Report, Session};
 
 /// The nodes a value needs before it. Of a sub-shape reference these are the
@@ -74,10 +76,10 @@ fn check_order(doc: &Document, order: &[NodeId]) -> Result<(), SessionError> {
             for used in &used_by.collect::<Vec<_>>() {
                 if place.get(used).is_some_and(|&j| j > i) {
                     let name = |id| doc.node(id).map_or("?", |n| n.name.as_str());
-                    return Err(failed(format!(
-                        "'{}' uses '{}' and cannot come before it",
-                        name(id),
-                        name(*used)
+                    return Err(failed(msg!(
+                        "session.order.uses",
+                        name = name(id),
+                        other = name(*used)
                     )));
                 }
             }
@@ -102,10 +104,10 @@ impl Session {
             let body = target
                 .parent
                 .filter(|&p| doc.is_sequence(p))
-                .ok_or_else(|| failed(format!("'{}' is not a feature of a body", target.name)))?;
+                .ok_or_else(|| failed(msg!("session.not_body_feature", name = &target.name)))?;
             (body, Some(node))
         };
-        self.apply("define in work", None, true, |tx, _| {
+        self.apply("define in work", Patch::Rebuild, true, |tx, _| {
             set_in_work(tx, body, child)
         })?;
         Ok(Report {
@@ -131,13 +133,15 @@ impl Session {
         let body = target
             .parent
             .filter(|&p| doc.is_sequence(p))
-            .ok_or_else(|| failed(format!("'{}' is not a feature of a body", target.name)))?;
+            .ok_or_else(|| failed(msg!("session.not_body_feature", name = &target.name)))?;
         let mut order = doc.get(body)?.children.clone();
         order.retain(|&c| c != node);
         let index = index.min(order.len());
         order.insert(index, node);
         check_order(doc, &order)?;
-        self.apply("reorder", None, true, |tx, _| tx.reorder(node, index))?;
+        self.apply("reorder", Patch::Rebuild, true, |tx, _| {
+            tx.reorder(node, index)
+        })?;
         Ok(Report {
             node: Some(node),
             ..self.report()

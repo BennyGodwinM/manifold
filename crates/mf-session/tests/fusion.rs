@@ -164,7 +164,9 @@ fn picking_a_fused_solid_gives_the_generating_feature() {
 #[test]
 fn boolean_options_come_from_the_session() {
     let mut options = SessionOptions::default();
-    options.boolean.max_faces = 6;
+    // The limit counts the faces an operation works on: all of the tool and
+    // the faces of the solid it reaches. A block alone has six.
+    options.boolean.max_faces = 5;
     let mut s = Session::new(options);
     run(&mut s, "doc.new_part", json!({ "name": "P" }));
     good(insert(&mut s, "prim.block", json!({})));

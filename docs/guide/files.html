@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -114,7 +114,7 @@
 <p>The window journals changed documents every <code>files.autosave_seconds</code> seconds (default 60; 0 is off), and a crash writes a journal of unsaved work as the program goes down. At the next start, and when you open a file that has a newer journal, it offers to <em>Recover</em>, <em>Open saved</em> (for documents that have a file) or <em>Discard</em>. Closing that window without choosing leaves the journals, and you are asked again at the next start.</p>
 
 <h2>Versions and the compatibility promise</h2>
-<p>The current schema version is 2 (version 2 added point lists). Every schema version that has been released keeps loading: each has a migration to the next, and a <em>golden file</em> saved with that version is committed to the repository and opened by the tests on every run. Golden files are never regenerated or edited. A newer file is refused by an older program.</p>
+<p>Version 0.1.0 writes schema version 2 (version 2 added point lists). The development version writes version 3 (sketches, features and formulas) and opens older files unchanged; 0.1.0 refuses a version 3 file with a message. Every schema version that has been released keeps loading: each has a migration to the next, and a <em>golden file</em> saved with that version is committed to the repository and opened by the tests on every run. Golden files are never regenerated or edited. A newer file is refused by an older program.</p>
 
 <div class="tested"><h3>How it is tested</h3>
 <p>Header layout, round trips, preservation of unknown sections, truncation at any point, flipped bytes, absurd lengths, mutated display caches and trees, a failed atomic write, recovery rules and kept journals, and the golden files under <code>crates/mf-doc/tests/golden/</code> and <code>crates/mf-session/tests/golden/</code>.</p></div>

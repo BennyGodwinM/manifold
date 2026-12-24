@@ -14,7 +14,7 @@
 <header class="top">
 <img src="../assets/logo.png" alt="" />
 <a class="name" href="../index.html">Manifold</a>
-<span class="tag">Version 0.1.0, stage 1 of 8</span>
+<span class="tag">0.1.0 released, 0.2.0 in development</span>
 <span class="spacer"></span>
 <button type="button" id="nav-button" aria-controls="site-nav" aria-expanded="false" hidden="hidden">Menu</button>
 <button type="button" id="theme-button" hidden="hidden">Light / dark</button>
@@ -71,7 +71,7 @@
 </nav>
 <main id="content">
 <h1>Part design</h1>
-<div class="status"><p>Stage 1 offers primitive solids only. Sketches, pads, pockets, fillets and booleans are <span class="planned">planned for stage 2</span> (see <a href="sketcher.html">Using the Sketcher</a>). In the window, choose a primitive in the Model section of the action bar, set its values in the panel and press OK; double-click it in the tree to change it. The same operations are commands, listed under <a href="automation.html">Automation</a>.</p></div>
+<div class="status"><p>The released version 0.1.0 offers primitive solids only. The development version (0.2.0, not released) adds sketches, pads, pockets, fillets and the other Part Design features, and features fuse with the solid before them: see <a href="sketcher.html">Using the Sketcher</a> and <a href="part-design-features.html">Part Design features</a>. In the window, choose a primitive in the Model section of the action bar, set its values in the panel and press OK; double-click it in the tree to change it. The same operations are commands, listed under <a href="automation.html">Automation</a>.</p></div>
 
 <h2>A new part</h2>
 <p>A new part holds three reference planes and one body, <strong>PartBody</strong>.</p>
@@ -87,7 +87,7 @@
 <img src="../assets/shots/s1-planes.png" width="1600" height="900" alt="A long block and a short cylinder passing through the three reference planes: the small blue squares show against the black background, their outlines are hidden where the solids are in front, and the solids are not tinted." />
 <figcaption>Reference planes with solids passing through them.</figcaption>
 </figure>
-<p>A solid inserted without a parent goes into the first body of the part. A body may hold any number of solids; they are kept side by side and are not merged (merging is a boolean operation, planned for stage 2).</p>
+<p>A solid inserted without a parent goes into the first body of the part. In the released 0.1.0 the solids of a body are kept side by side and are not merged. In the development version a new feature fuses with the solid before it; files written by 0.1.0 open with their solids still separate.</p>
 
 <h2>Primitive solids</h2>
 <p>Lengths are in millimetres. Every solid has a <code>placement</code> (a rigid transform, 16 numbers, column-major; default identity) that positions its local frame.</p>

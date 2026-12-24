@@ -33,6 +33,7 @@ const BUILT_IN: &[(&str, &str)] = &[
         "{operation} failed on {node} in {document}: {cause}",
     ),
     ("diag.error.unknown_cause", "no cause was reported"),
+    ("msg.verbatim", "{text}"),
 ];
 
 struct Tables {
@@ -107,6 +108,9 @@ impl StringTable {
             missing: Mutex::new(HashSet::new()),
         };
         table.register(BUILT_IN);
+        for english in crate::english::ALL {
+            table.register(english);
+        }
         table
     }
 
@@ -338,7 +342,8 @@ mod tests {
         let template = t.export_template().unwrap();
         let parsed: BTreeMap<String, String> = serde_json::from_str(&template).unwrap();
         assert_eq!(parsed["cmd.file.save.label"], "Save");
-        assert_eq!(parsed.len(), BUILT_IN.len() + 2);
+        let english: usize = crate::english::ALL.iter().map(|t| t.len()).sum();
+        assert_eq!(parsed.len(), BUILT_IN.len() + english + 2);
         std::fs::write(dir.path().join("xx.json"), &template).unwrap();
         assert!(t.load(dir.path(), "xx", MAX).unwrap());
         t.set_language("xx").unwrap();

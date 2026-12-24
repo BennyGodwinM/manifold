@@ -59,6 +59,9 @@ pub struct OffsetOptions {
     pub solve: SolveOptions,
     /// Most faces the input body may have.
     pub max_faces: usize,
+    /// Check every face of the result, not only those the operation made or
+    /// changed. Off by default; the result is the same either way.
+    pub full_check: bool,
 }
 
 impl Default for OffsetOptions {
@@ -69,6 +72,7 @@ impl Default for OffsetOptions {
             overrides: Vec::new(),
             solve: SolveOptions::default(),
             max_faces: 5_000,
+            full_check: false,
         }
     }
 }

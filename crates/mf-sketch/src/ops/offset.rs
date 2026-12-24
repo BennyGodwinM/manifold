@@ -30,7 +30,7 @@ impl Sketch {
     ) -> Result<EditReport, SketchError> {
         positive(distance)?;
         if distance <= tol.linear {
-            return Err(SketchError::Operation("the offset distance is too small"));
+            return Err(SketchError::Operation("sketch.offset_too_small"));
         }
         self.transact(tol, o, |s, _| {
             if let [only] = *entities
@@ -44,7 +44,7 @@ impl Sketch {
                     Side::Right => radius + distance,
                 };
                 if r <= tol.linear {
-                    return Err(SketchError::Operation("the offset collapses"));
+                    return Err(SketchError::Operation("sketch.offset_collapses"));
                 }
                 s.add_like(Geometry::Circle { center, radius: r }, only)?;
                 return Ok(());
@@ -54,7 +54,7 @@ impl Sketch {
                 Side::Left => 1.0,
                 Side::Right => -1.0,
                 Side::Inward | Side::Outward if !closed => {
-                    return Err(SketchError::Operation("the chain is not closed"));
+                    return Err(SketchError::Operation("sketch.chain_not_closed"));
                 }
                 Side::Inward => signed_area(&elems).signum(),
                 Side::Outward => -signed_area(&elems).signum(),
@@ -102,7 +102,7 @@ impl Sketch {
                 };
                 let (start, end) = (point(self, from)?, point(self, to)?);
                 if start == end {
-                    return Err(SketchError::Operation("the offset collapses"));
+                    return Err(SketchError::Operation("sketch.offset_collapses"));
                 }
                 match e.arc_data() {
                     None => match e.source {

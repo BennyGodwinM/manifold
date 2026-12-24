@@ -12,6 +12,11 @@ use crate::doc::units::{parse, show, symbol};
 use crate::layout::Ctx;
 use crate::strings::{tr, tr_args};
 
+/// The sine below which a direction counts as one of the axes: round-off.
+const ALONG_AXIS: f64 = 1e-9;
+/// Ten to the decimals shown of a unit direction in a reference's words.
+const DIRECTION_DIGITS: f64 = 1e4;
+
 /// The line entities of the sketch the panel takes its profile from, each with
 /// whether it is construction.
 fn lines(cx: &Ctx, panel: &FeaturePanel) -> Vec<(u64, bool)> {
@@ -94,7 +99,7 @@ fn vector(value: &Json) -> Option<String> {
     let v: [f64; 3] = serde_json::from_value(value.clone()).ok()?;
     let length = v.iter().map(|c| c * c).sum::<f64>().sqrt();
     for (i, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-        let along = (0..3).all(|k| k == i || v[k].abs() < 1e-9 * length);
+        let along = (0..3).all(|k| k == i || v[k].abs() < ALONG_AXIS * length);
         if along && length > 0.0 {
             let key = match v[i] > 0.0 {
                 true => "panel.ref.axis",
@@ -104,7 +109,8 @@ fn vector(value: &Json) -> Option<String> {
         }
     }
     // Four decimals are enough to tell directions apart.
-    let [x, y, z] = v.map(|c| ((c * 1e4).round() / 1e4 + 0.0).to_string());
+    let [x, y, z] =
+        v.map(|c| ((c * DIRECTION_DIGITS).round() / DIRECTION_DIGITS + 0.0).to_string());
     Some(format!("({x}, {y}, {z})"))
 }
 

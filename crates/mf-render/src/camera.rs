@@ -3,6 +3,15 @@ use glam::{DMat3, DMat4, DQuat, DVec2, DVec3};
 
 use crate::mesh::Bounds;
 
+/// Near plane as a share of the viewing distance, and the closest the camera
+/// comes: the reach of a 24-bit depth buffer.
+const NEAR_RATIO: f64 = 1e-3;
+const MIN_DISTANCE: f64 = 1e-3;
+/// Farthest the camera goes: well past the largest modelling range.
+const MAX_DISTANCE: f64 = 1e9;
+/// Keeps the fit finite for a viewport with no width.
+const MIN_ASPECT: f64 = 1e-6;
+
 /// How the scene is projected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Projection {
@@ -105,10 +114,10 @@ impl Default for Camera {
             pivot: DVec3::ZERO,
             fov_y: 30f64.to_radians(),
             projection: Projection::Perspective,
-            near_ratio: 1e-3,
+            near_ratio: NEAR_RATIO,
             parallel_depth_ratio: 100.0,
-            min_distance: 1e-3,
-            max_distance: 1e9,
+            min_distance: MIN_DISTANCE,
+            max_distance: MAX_DISTANCE,
             fit_margin: 1.1,
         };
         camera.set_view(StandardView::Isometric);
@@ -188,7 +197,7 @@ impl Camera {
     pub fn fit(&mut self, bounds: Bounds, aspect: f64) {
         let center = bounds.center();
         let ty = (self.fov_y * 0.5).tan();
-        let tx = ty * aspect.max(1e-6);
+        let tx = ty * aspect.max(MIN_ASPECT);
         let to_view = self.orientation.inverse();
         let mut distance: f64 = 0.0;
         for corner in bounds.corners() {

@@ -3,6 +3,8 @@
 pub use values::profile_points;
 mod values;
 
+use mf_diag::msg;
+use mf_diag::msg::{Arg, Msg};
 use mf_doc::{NodeId, Value};
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -24,7 +26,10 @@ pub(crate) use specs::*;
 pub const MAX_COORDINATE: f64 = 1e9;
 /// Most points a sketch profile may have.
 pub const MAX_PROFILE_POINTS: usize = 1000;
+/// Longest point list stored as text by older files; a guard, not a limit of
+/// the model.
 const MAX_PROFILE_TEXT: usize = 128 * 1024;
+/// Longest text value of a parameter; a guard against hostile input.
 const MAX_TEXT: usize = 4096;
 
 /// Type of a parameter.

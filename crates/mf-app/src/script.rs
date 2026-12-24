@@ -13,7 +13,10 @@ pub struct Step {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("line {line}: {reason}")]
+#[error("{}", crate::strings::tr_args(
+    "script.error.line",
+    &[("line", &.line.to_string()), ("reason", .reason)],
+))]
 pub struct ScriptError {
     pub line: usize,
     pub reason: String,

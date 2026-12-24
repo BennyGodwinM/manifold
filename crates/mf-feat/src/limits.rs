@@ -9,15 +9,26 @@
 
 use std::collections::BTreeMap;
 
+use mf_diag::{msg, msg::Msg};
 use mf_doc::{Inputs, Value};
 use mf_math::{DVec3, Frame, Tol};
 use mf_ops::{OpsError, intersect, primitives, subtract};
 use mf_topo::{Body, BodyData, CoedgeId, EdgeId, FaceId, LoopId, ShellId, SubShapeId, VertexId};
 
 use crate::combine::CombineMode;
+use crate::kernel;
 use crate::kinds::{Params, solid_of};
 use crate::refs;
 use crate::registry::FeatureOutput;
+
+/// A through hole or extent ends this share of its reach beyond the material,
+/// so that the tool clearly passes it; nothing of the overshoot remains.
+const OVERSHOOT_SHARE: f64 = 0.01;
+/// And at least this many linear tolerances beyond.
+const OVERSHOOT_TOLERANCES: f64 = 100.0;
+/// Floor of the sine below which a limiting plane counts as parallel to the
+/// sweep: there the far end would lie a million offsets away.
+const PARALLEL_SINE: f64 = 1e-6;
 
 pub(crate) const DIMENSION: &str = "dimension";
 const UP_TO_LAST: &str = "up_to_last";
@@ -45,19 +56,14 @@ pub(crate) struct Sweep<'a> {
     /// Unit direction of the sweep.
     pub direction: DVec3,
     /// The solid from one distance along the direction to another.
-    pub prism: &'a dyn Fn(f64, f64) -> Result<Body, String>,
+    pub prism: &'a dyn Fn(f64, f64) -> Result<Body, Msg>,
 }
 
 impl Limit {
-    pub(crate) fn of(
-        p: &Params<'_>,
-        inputs: &Inputs,
-        tol: &Tol,
-        name: &str,
-    ) -> Result<Self, String> {
+    pub(crate) fn of(p: &Params<'_>, inputs: &Inputs, tol: &Tol, name: &str) -> Result<Self, Msg> {
         let offset = p.number("offset")?;
         if name != UP_TO_PLANE && offset != 0.0 {
-            return Err("an offset applies to 'up_to_plane' only".into());
+            return Err(msg!("feat.sweep.offset_only"));
         }
         match name {
             UP_TO_LAST => Ok(Self::Last),
@@ -75,23 +81,23 @@ impl Limit {
 }
 
 /// A point and normal of the limiting plane or face.
-fn plane_of(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<(DVec3, DVec3), String> {
-    let missing = "'up_to_plane' needs a limit_plane: a plane or a planar face";
+fn plane_of(p: &Params<'_>, inputs: &Inputs, tol: &Tol) -> Result<(DVec3, DVec3), Msg> {
+    let missing = || msg!("feat.limit.needs_plane");
     let frame = match p.value("limit_plane")? {
         Value::Ref(id) => match inputs.get_as::<FeatureOutput>(*id) {
             Some(FeatureOutput::Frame(frame)) => *frame,
-            _ => return Err(format!("the limit {id} is not a plane")),
+            _ => return Err(msg!("feat.limit.not_plane", id = id.to_string())),
         },
         Value::SubShape(r) => {
             let Some(FeatureOutput::Solid(body)) = inputs.get_as::<FeatureOutput>(r.node) else {
-                return Err(format!("the limit feature {} has no solid", r.node));
+                return Err(msg!("feat.limit.no_solid", id = r.node.to_string()));
             };
             let SubShapeId::Face(face) = refs::resolve(body, r, p.margin, tol)?.id else {
-                return Err(missing.into());
+                return Err(missing());
             };
             refs::face_frame(body, face, tol)?
         }
-        _ => return Err(missing.into()),
+        _ => return Err(missing()),
     };
     Ok((frame.origin, frame.z))
 }
@@ -113,17 +119,12 @@ fn span_along(body: &Body, origin: DVec3, direction: DVec3) -> (f64, f64) {
 
 /// How far a sweep must go to pass everything of `body`: a little further than
 /// its box, so that no face of the two coincides there.
-pub(crate) fn beyond(
-    body: &Body,
-    origin: DVec3,
-    direction: DVec3,
-    tol: &Tol,
-) -> Result<f64, String> {
+pub(crate) fn beyond(body: &Body, origin: DVec3, direction: DVec3, tol: &Tol) -> Result<f64, Msg> {
     let (_, hi) = span_along(body, origin, direction);
     if hi <= tol.linear {
-        return Err("there is no material ahead in this direction".into());
+        return Err(msg!("feat.limit.no_material"));
     }
-    Ok(hi + (0.01 * hi).max(100.0 * tol.linear))
+    Ok(hi + (OVERSHOOT_SHARE * hi).max(OVERSHOOT_TOLERANCES * tol.linear))
 }
 
 /// The tool solid of one region swept up to `limit`; nothing if there is
@@ -135,7 +136,7 @@ pub(crate) fn up_to(
     limit: &Limit,
     sweep: &Sweep<'_>,
     mode: CombineMode,
-) -> Result<Vec<Body>, String> {
+) -> Result<Vec<Body>, Msg> {
     if let Limit::Plane {
         point,
         normal,
@@ -144,8 +145,8 @@ pub(crate) fn up_to(
     {
         return to_plane(p, tol, sweep, point, normal, offset).map(|b| vec![b]);
     }
-    let previous = solid_of(inputs, inputs.previous())?
-        .ok_or("there is no solid to limit the extent; use a dimension")?;
+    let previous =
+        solid_of(inputs, inputs.previous())?.ok_or_else(|| msg!("feat.limit.no_previous"))?;
     let far = beyond(&previous, sweep.origin, sweep.direction, tol)?;
     let tool = (sweep.prism)(0.0, far)?;
     match (limit, mode) {
@@ -155,9 +156,9 @@ pub(crate) fn up_to(
             let free = match subtract(&tool, &previous, tol, &p.boolean) {
                 Ok(free) => free,
                 Err(OpsError::EmptyResult { .. }) => {
-                    return Err("there is no room to add material".into());
+                    return Err(msg!("feat.limit.no_room"));
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(kernel::ops(&e)),
             };
             let next = matches!(limit, Limit::Next);
             let mut kept = Vec::new();
@@ -166,18 +167,18 @@ pub(crate) fn up_to(
                 let starts = near <= tol.linear;
                 let open = end >= far - tol.linear;
                 if starts && open {
-                    return Err("part of the profile does not meet the solid ahead".into());
+                    return Err(msg!("feat.limit.misses"));
                 }
                 if !open && (starts || !next) {
                     kept.push(lump);
                 }
             }
             if kept.is_empty() {
-                return Err(if next {
-                    "there is no face ahead to stop at".into()
+                return Err(Msg::new(if next {
+                    "feat.limit.no_next"
                 } else {
-                    "there is nothing to add up to the last face".into()
-                });
+                    "feat.limit.no_last"
+                }));
             }
             Ok(kept)
         }
@@ -192,13 +193,13 @@ pub(crate) fn up_to_next_material(
     previous: &Body,
     tool: Body,
     sweep: &Sweep<'_>,
-) -> Result<Vec<Body>, String> {
+) -> Result<Vec<Body>, Msg> {
     let common = match intersect(&tool, previous, tol, &p.boolean) {
         Ok(common) => common,
         Err(OpsError::EmptyResult { .. }) => {
-            return Err("there is no material ahead in this direction".into());
+            return Err(msg!("feat.limit.no_material"));
         }
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(kernel::ops(&e)),
     };
     let parts: Vec<(f64, Body)> = lumps(&common)?
         .into_iter()
@@ -231,10 +232,10 @@ fn to_plane(
     point: DVec3,
     normal: DVec3,
     offset: f64,
-) -> Result<Body, String> {
+) -> Result<Body, Msg> {
     let along = normal.dot(sweep.direction);
-    if along.abs() <= tol.angular.max(1e-6) {
-        return Err("the limiting plane is parallel to the direction of the sweep".into());
+    if along.abs() <= tol.angular.max(PARALLEL_SINE) {
+        return Err(msg!("feat.limit.parallel"));
     }
     // The normal that points further along the sweep.
     let ahead = normal * along.signum();
@@ -255,7 +256,7 @@ fn to_plane(
         (near, far) = (near.min(t), far.max(t));
     }
     if near <= tol.linear {
-        return Err("the limiting plane is behind the profile or crosses it".into());
+        return Err(msg!("feat.limit.behind"));
     }
     let long = (sweep.prism)(0.0, far + 1.0)?;
     let size = long.bounding_box().diagonal().length() + far + 1.0;
@@ -264,27 +265,27 @@ fn to_plane(
     let x = ahead.any_orthonormal_vector();
     let y = ahead.cross(x);
     let corner = foot - (x + y) * (2.0 * size);
-    let frame = Frame::from_origin_zx(corner, ahead, x, tol).map_err(|e| e.to_string())?;
+    let frame = Frame::from_origin_zx(corner, ahead, x, tol).map_err(|e| kernel::frame(&e))?;
     let side = 4.0 * size;
     let rest = primitives::block(frame, side, side, 2.0 * size, tol)
-        .map_err(|e| e.to_string())?
+        .map_err(|e| kernel::ops(&e))?
         .with_feature(p.node.id.0);
-    subtract(&long, &rest, tol, &p.boolean).map_err(|e| e.to_string())
+    subtract(&long, &rest, tol, &p.boolean).map_err(|e| kernel::ops(&e))
 }
 
 /// Several solids that do not overlap as one tool body.
-pub(crate) fn together(mut bodies: Vec<Body>, tol: &Tol) -> Result<Body, String> {
+pub(crate) fn together(mut bodies: Vec<Body>, tol: &Tol) -> Result<Body, Msg> {
     if bodies.len() == 1 {
-        return bodies.pop().ok_or_else(|| "no solid".to_owned());
+        return bodies.pop().ok_or_else(|| msg!("feat.sweep.no_solid"));
     }
-    Body::merge(&bodies, tol).map_err(|e| e.to_string())
+    Body::merge(&bodies, tol).map_err(|e| kernel::topo(&e))
 }
 
 /// The separate pieces of a solid, one body each.
-fn lumps(body: &Body) -> Result<Vec<Body>, String> {
+fn lumps(body: &Body) -> Result<Vec<Body>, Msg> {
     let data = body.data();
     if data.shells.iter().any(|s| s.void) {
-        return Err("a closed cavity lies in the way of the extent".into());
+        return Err(msg!("feat.limit.cavity"));
     }
     if data.shells.len() == 1 {
         return Ok(vec![body.clone()]);
@@ -301,8 +302,8 @@ fn place(map: &mut BTreeMap<usize, usize>, order: &mut Vec<usize>, old: usize) -
 }
 
 /// One shell of `data` as a body of its own.
-fn shell(data: &BodyData, index: usize) -> Result<Body, String> {
-    let broken = || "the solid is inconsistent".to_owned();
+fn shell(data: &BodyData, index: usize) -> Result<Body, Msg> {
+    let broken = || msg!("feat.limit.inconsistent");
     let source = data.shells.get(index).ok_or_else(broken)?;
     let mut out = BodyData {
         kind: data.kind,
@@ -384,5 +385,5 @@ fn shell(data: &BodyData, index: usize) -> Result<Body, String> {
         out.faces.push(face);
     }
     out.shells[0].faces = (0..source.faces.len()).map(FaceId::from_index).collect();
-    Body::try_from(out).map_err(|e| e.to_string())
+    Body::try_from(out).map_err(|e| kernel::topo(&e))
 }

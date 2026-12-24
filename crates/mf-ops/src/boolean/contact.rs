@@ -1,8 +1,10 @@
 //! Contacts that do not cross: surfaces touching along a curve or at a point,
 //! and vertices or edges resting on a face.
 
+use std::collections::BTreeMap;
+
 use mf_geom::{Curve3, ParamCurve, ParamSurface, Surface};
-use mf_math::{DVec3, Interval, Tol};
+use mf_math::{Aabb3, DVec3, Interval, Tol};
 use mf_topo::Body;
 
 use super::arrange::{Half, SubFace};
@@ -57,14 +59,17 @@ pub(crate) fn whole(
     pieces: &[Classified],
     m: &Model,
     [a, b]: [&Body; 2],
+    carried: bool,
 ) -> Result<Option<Body>, OpsError> {
-    let all = |body: usize, classes: &[Class]| {
-        pieces
-            .iter()
-            .filter(|c| m.faces[c.piece.face].body == body)
-            .all(|c| classes.contains(&c.class))
-    };
     use Class::{Inside, Outside, Same};
+    // Faces of the first body that are not modelled lie outside the second.
+    let all = |body: usize, classes: &[Class]| {
+        (body != 0 || !carried || classes.contains(&Outside))
+            && pieces
+                .iter()
+                .filter(|c| m.faces[c.piece.face].body == body)
+                .all(|c| classes.contains(&c.class))
+    };
     if all(0, &[Outside]) && all(1, &[Outside]) {
         return match op {
             Op::Union => lumps(cx, g, a, b).map(Some),
@@ -118,6 +123,18 @@ pub(crate) fn self_touch(
     pieces_of: &[usize],
 ) -> Result<(), OpsError> {
     let near = 4.0 * cx.tol.linear;
+    // Boxes of the graph edges: an edge is near a point only within its box.
+    let boxes: Vec<Option<Aabb3>> = if g.touch.is_empty() {
+        Vec::new()
+    } else {
+        g.edges
+            .iter()
+            .map(|e| e.curve.bounding_box(e.range).ok())
+            .map(|b| b.map(|b| b.inflate(2.0 * near)))
+            .collect()
+    };
+    // How often each group uses its edges, found when first asked.
+    let mut seams: BTreeMap<usize, BTreeMap<usize, usize>> = BTreeMap::new();
     for &p in &g.touch {
         let mut through = None;
         let mut others = Vec::new();
@@ -137,13 +154,22 @@ pub(crate) fn self_touch(
             if face.surface.eval(uv.x, uv.y).distance(p) > near {
                 continue;
             }
-            let bounded = group.iter().filter(|(_, loops)| {
+            let bounded = group.iter().enumerate().filter(|(i, (_, loops))| {
                 let halves = || loops.iter().flatten();
+                let uses = seams.entry(k - count + i).or_insert_with(|| {
+                    let mut uses = BTreeMap::new();
+                    for e in halves().filter_map(|h| h.edge) {
+                        *uses.entry(e).or_default() += 1;
+                    }
+                    uses
+                });
                 halves().filter_map(|h| h.edge).any(|e| {
                     // A seam is inside the face.
-                    let seam = halves().filter(|h| h.edge == Some(e)).count() > 1;
-                    let e = &g.edges[e];
-                    !seam && curve_distance(&e.curve, e.range, p, cx.tol).0 <= near
+                    let seam = uses[&e] > 1;
+                    !seam && boxes[e].is_none_or(|b| b.contains(p)) && {
+                        let e = &g.edges[e];
+                        curve_distance(&e.curve, e.range, p, cx.tol).0 <= near
+                    }
                 })
             });
             let bounded = bounded.count();

@@ -29,8 +29,9 @@ pub fn run(s: &mut AppState, id: &str, args: &Args) -> Result<Report, String> {
         _ => s.session.execute(id, args),
     };
     let report = result.map_err(|e| {
+        let text = e.msg().render(&s.session.number_format());
         s.refresh_all();
-        e.to_string()
+        text
     })?;
     record(s, id, args);
     after(s, id, &report);
