@@ -160,66 +160,63 @@ volumes, to 1e-8 relative.
     - Edge fillet and chamfer kernel `mf_ops::blend` (analytic blends only; review tests in
       `crates/mf-ops/tests/blend_review.rs`).
     - Nine guide theory pages ("Coming in 0.2.0" tag).
-  - STATE 2026-12-24, later. 0.2.0 still NOT released. Last commit on main: 964a15e (gated, CI
-    green). Everything below it is UNCOMMITTED in the working folder and not yet through the
-    whole-workspace gate (fmt, clippy -D warnings, `cargo test --workspace --no-fail-fast`, no
-    golden modified, the lead's scripts `target\tmp\lead-*.jsonl` re-run in the release app):
-    a. Status pages (README, site, quality page with audit verdicts), guide corrections, scripting
-       page (40 of 46 command ids documented, 6 internal), macro replay order, accessibility walk
-       over every stage 2 surface from the feature registry. ACCEPTED.
-    b. Session scale: result cache keyed by hash of settings, node and input stamps (LRU,
-       `model.result_cache_mb`, default 512), so undo / redo / set-back / un-suppress evaluate
-       nothing (2.4 ms on a 200-feature part, was 22 s); instance and parameter insert are
-       amortised constant (10,000 instances one command each: 1.7 s, was 240 s); modelling range
-       `model.range` (default 1e6 mm) raised as a node error before kernel work and on open;
-       unknown tree fields refused with a message; size-relative tessellation
-       (`tess.reference_size`, `tess.max_points_per_face`). ACCEPTED after the lead's check in the
-       app (flange at 2e6 mm: range error in 66 ms; at 9e5 mm: volume = hand value).
-    c. Kernel pass 1 and 2: cached face trees, geometry and volume terms; checks skip carried
-       faces; size hang fixed (subdivision only for periodic pcurves). Pad on a 50-feature body
-       147 -> 4 ms, on an 800-feature body 812 -> 65 ms; 30 x 30 holes as one pattern 3.4 -> 0.5 s;
-       shell of 144 bosses 25 -> 0.36 s. NOT enough: every boolean stage still walks every face
-       (about 17 microseconds per face per operation).
-    RUNNING when this was written (workers; results not yet seen or checked):
-    d. Kernel local operations by splice (lead's design): active faces = those whose box meets the
-       other operand's box; the pipeline runs on a sub-model; edges to carried faces are frozen;
-       result = base body with carried entities copied in bulk + new pieces; names must equal the
-       full path's. Targets: pad on 800-feature body under 10 ms, fillet under 8 ms, 30 x 30
-       holes one at a time under 3 s, at most 0.5 microseconds per carried face. Same splice for
-       fillet, chamfer, thickness, draft. Equality test local versus full path in
-       `crates/mf-ops/tests/incremental.rs`.
-    e. Messages and constants (audit gaps 8 and 9) outside the kernel crates: every user-visible
-       message a key plus arguments through the string table, stable `code` in batch output,
-       kernel errors mapped to user wording, scan tests against new literals; kernel inventory
-       written to `target\tmp\kernel-hardwired.md` (kernel crates to be converted after d).
-  - STAGE 2 BUDGETS (release build; harness `cargo test --release -p mf-session --test
-    audit_perf -- --ignored --nocapture --test-threads=1` and `crates/mf-ops/tests/perf_scale.rs`).
-    Reached so far, worker-measured on a loaded machine, to be re-measured by the lead at the gate:
-    undo / redo / set-back under 50 ms (2.4 ms); change the last of 200 features under 100 ms
-    (172 ms: NOT met, most of it is display work, not kernel); change the first of 200 under 2 s
-    (1.09 s); 30 x 30 hole pattern create under 1 s (2.7 s: NOT met, kernel part is 0.5 s);
-    10,000 instances one command each under 10 s (1.7 s); one more instance under 5 ms (32
-    microseconds); 10,000 parameters under 60 s (0.17 s).
+  - STATE 2026-12-24, night. 0.2.0 still NOT released. Last commit on main: 080f37e (gated:
+    fmt, clippy -D warnings, 1552 tests, lead scripts unchanged; CI was running when written).
+    In it, all ACCEPTED by the lead:
+    a. Status pages, guide corrections, scripting page (40 of 46 ids, 6 internal), macro replay,
+       accessibility walk over every stage 2 surface from the feature registry.
+    b. Session scale: result cache (hash of settings, node, input stamps; LRU;
+       `model.result_cache_mb` 512); amortised-constant instance and parameter insert; modelling
+       range `model.range` (1e6 mm) as a node error before kernel work and on open; unknown tree
+       fields refused; size-relative tessellation.
+    c. Kernel: booleans, fillets and chamfers local (`mf-ops/src/boolean/local*`, `route.rs`,
+       `mf-topo` `splice.rs`, `separated.rs`, `carry.rs`, `bvh.rs`, `cache.rs`): the stages run on
+       the faces whose boxes meet the tool, edges to carried faces are frozen, the result is the
+       base body with carried entities copied in bulk. Falls back to the full path where the
+       local one does not apply (no enlarge-and-retry). Thickness, draft, shell are NOT local.
+       `BooleanOptions::max_faces` now counts the tool's faces plus the faces of the solid it
+       reaches. Lead's hand-value test: `crates/mf-ops/tests/local_review.rs` (144-feature plate,
+       volume 401688 - 2990 pi, area 96016 + 1812 pi). Lesson: the volume guard only checks
+       bounds; a wrong union at its lower bound passed it and was caught by a session test.
+    d. Messages: `mf_diag::Msg` (key + typed arguments), English under `mf-diag/src/english/`,
+       stable `code` in batch output and node errors, node errors stored in files as key and
+       arguments (TREE `messages`; golden `v3_node_errors.mfd`), scan test
+       `mf-diag/tests/hardwired.rs`; new settings `product.max_link_depth`,
+       `display.delta_history`, `model.mass_accuracy`.
+    Lead-measured, release (`audit_perf`, `perf_scale`):
+      kernel pad on 50 / 200 / 800-feature solid 0.56 / 1.45 / 6.9 ms (worker's numbers);
+      undo / redo / set-back 2.4 ms; change first of 200: 451 ms (200 evaluations); change last:
+      157 ms (1 evaluation); build 200 one by one 14.7 s; 30 x 30 holes create 2.65 s, change pad
+      1.69 s, mass 437 ms; 10,000 instances 1.5 s, one more 45 microseconds; 10,000 parameters
+      151 ms; sketch of 2,000 entities drag 49 to 145 ms.
+    RUNNING when this was written (results not yet seen or checked, nothing of theirs committed):
+    e. Display work proportional to change (per-face meshes keyed by carried-face identity,
+       incremental scene and GPU buffers, cached mass and checks). Budgets asked: change last of
+       200 under 30 ms, build 200 under 3 s, 30 x 30 create and change under 1 s, mass under 50 ms.
+    f. Kernel crates: typed `Reason` values with codes instead of free-text reasons (about 400
+       sites), user wording for each in `mf-feat`'s mapping, literals to `Tol` / options / named
+       constants, scan test extended to the kernel crates.
   - NEXT, in order:
-    1. Check d and e when they report (re-run the lead scripts: volumes must be exactly
-       46190.44263153227 / 92380.885263064.. / 93285.663947298.., 47752.20833456487, 8472.0 /
-       26906.66666666667 / 30430.226666666673 / 8960.168307972834, 23785.398163397447 /
-       23282.743338823082 / 23141.37166941154 / 35141.37166941154, and the lead-refs four).
-    2. Non-kernel time per command: find why "change last" costs 172 ms and the 30 x 30 pattern
-       2.7 s when the kernel needs about 15 ms and 0.5 s (tessellation of carried faces should be
-       reused per face; scene update incremental). One follow-up to the session-scale work.
-    3. Convert kernel crates' free-text errors and literal tolerances from the inventory (after d).
-    4. Whole-workspace gate, commit, push, CI, `gh workflow run stress.yml -f iterations=30`.
-    5. Re-audit only the rows that were not met (Performance, Hostile input, Honest status,
-       Nothing hard-wired) with a fresh worker and the same method as
-       `docs/audits/stage2-audit.md`; put the result in `docs/quality.html`.
-    6. A hand-driven session in the real window (never done yet for stage 2).
-    7. Release: version `0.2.0`, dated changelog heading, `Cargo.lock`, tag `v0.2.0`, check the
-       published zip, update README / site status from "in development" to released.
+    1. Check e and f when they report; whole-workspace gate; lead scripts (volumes exactly as
+       before: 46190.44263153227 / 92380.88526306464 / 93285.66394729848; 47752.20833456487;
+       8472.0 / 26906.66666666667 / 30430.226666666673 / 8960.168307972834; 23785.398163397447 /
+       23282.743338823082 / 23141.37166941154 / 35141.37166941154; 23214.60183660254 /
+       24119.380520836403 / 23610.442510954857 / 31610.442510954872; 23282.743338823082 /
+       23497.34517542562 / 23282.743338823082 / 22947.964473723103); commit, push, CI,
+       `gh workflow run stress.yml -f iterations=30`.
+    2. Small item: a stored node-error record whose key this build does not know is dropped on
+       save; keep it as read.
+    3. Put the reached numbers into a "Stage 2 budgets" table in `docs/ARCHITECTURE.md`
+       (Performance row) and `docs/quality.html`; changelog limits (thickness / draft / shell
+       cost grows with the solid; history memory bounded by the cache).
+    4. Re-audit only the rows that were not met (Performance, Hostile input, Honest status,
+       Nothing hard-wired) with a fresh worker, same method as `docs/audits/stage2-audit.md`.
+    5. A hand-driven session in the real window (never done yet for stage 2).
+    6. Release: version `0.2.0`, dated changelog heading, `Cargo.lock`, tag `v0.2.0`, check the
+       published zip, status pages from "in development" to released.
   - Known and accepted for 0.2.0: entity-level structural sharing between versions of a solid is
     not done (needs `Body::data()` to stop returning flat owned arenas); history memory is
-    bounded by the result cache instead (a 200-feature part holds about 490 MB at the default
-    512 MB cap). Schedule the sharing with the stage 3 kernel work.
+    bounded by the result cache instead. Schedule the sharing with the stage 3 kernel work.
   - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
     (not pushed; can be deleted now that the work is on `main`).
 - FIRST JOBS FOR SESSION 2, in order:
