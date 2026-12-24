@@ -6,6 +6,15 @@ use super::newton::Vector;
 use super::pair::{Mode, Pair, Point};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
+
+/// Smallest marching step in linear tolerances, below which it has collapsed.
+const SMALLEST_STEP: f64 = 0.2;
+
+/// Rounding allowance on a parameter at a seam or edge value.
+const ON_LINE: f64 = 1e-9;
+/// Share of the linear tolerance within which a cut end closes a loop exactly.
+const SAME_NODE: f64 = 1e-3;
 
 /// Cosine of the largest turn of the tangent in one step.
 const COS_TURN: f64 = 0.98;
@@ -42,7 +51,7 @@ impl Pair {
             .iter()
             .filter_map(|&(i, c)| {
                 let (from, to) = (cur.at.x[i], x0[i]);
-                let crosses = (from - c).abs() > 1e-9 && (from - c) * (to - c) < 0.0;
+                let crosses = (from - c).abs() > ON_LINE && (from - c) * (to - c) < 0.0;
                 crosses.then(|| ((c - from) / (to - from), i, c))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
@@ -58,7 +67,7 @@ impl Pair {
         }
         let sense = cur.dir.dot(cur.at.n[0].cross(cur.at.n[1])).signum();
         let mut beyond = x;
-        beyond[index] += 1e-9 * (x0[index] - cur.at.x[index]).signum();
+        beyond[index] += ON_LINE * (x0[index] - cur.at.x[index]).signum();
         at.n = self.normals(beyond);
         let dir = (at.n[0].cross(at.n[1]) * sense).try_normalize()?;
         Some(Node { at, dir, cut: true })
@@ -95,7 +104,7 @@ impl Pair {
         let mut out = vec![first];
         let start = first;
         let mut h = 0.25 * self.step;
-        let minimum = 0.2 * self.tol.linear;
+        let minimum = SMALLEST_STEP * self.tol.linear;
         let mut travelled = 0.0;
         let limit = self.max_nodes.min(opts.max_cells);
         loop {
@@ -162,7 +171,7 @@ impl Pair {
             let Some(mut node) = next else {
                 h = 0.5 * reach;
                 if h < minimum {
-                    return Err(GeomError::Undecided("marching step collapsed"));
+                    return Err(GeomError::Undecided(Reason::MarchStalled));
                 }
                 continue;
             };
@@ -173,7 +182,7 @@ impl Pair {
             // Back at the start?
             if origin.is_none() && travelled > 3.0 * chord.length() {
                 let t = (start.at.p - cur.at.p).dot(chord) / chord.length_squared();
-                if t > -1e-9
+                if t > -ON_LINE
                     && t <= 1.0
                     && (cur.at.p + chord * t).distance(start.at.p) <= 0.1 * chord.length()
                     && start.dir.dot(cur.dir) > 0.9
@@ -189,7 +198,7 @@ impl Pair {
                     // seam or an edge is.
                     let tail = out[out.len() - 1];
                     let gap = tail.at.p.distance(start.at.p);
-                    if gap <= self.tol.linear && !(tail.cut && gap > 1e-3 * self.tol.linear) {
+                    if gap <= self.tol.linear && !(tail.cut && gap > SAME_NODE * self.tol.linear) {
                         out.pop();
                     }
                     out.push(last);
@@ -208,7 +217,7 @@ impl Pair {
                 reach
             };
             if out.len() > limit {
-                return Err(GeomError::Undecided("marching node limit"));
+                return Err(GeomError::Undecided(Reason::MarchNodeLimit { limit }));
             }
         }
     }

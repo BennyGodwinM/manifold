@@ -5,6 +5,10 @@ use mf_math::DVec3;
 use crate::curve::{Curve3, NurbsCurve3};
 use crate::error::GeomError;
 
+/// Most spans a hyperbola branch is divided into before doubling; each covers
+/// at most one unit of the hyperbolic angle up to this.
+const MOST_SPANS: usize = 32;
+
 fn knots(breaks: &[f64]) -> Vec<f64> {
     let mut k = Vec::new();
     for (i, &b) in breaks.iter().enumerate() {
@@ -48,7 +52,7 @@ pub(crate) fn parabola(
 /// the values of `p` at the segment ends.
 pub(crate) fn hyperbola(center: DVec3, a: DVec3, b: DVec3, half: f64) -> Result<Curve3, GeomError> {
     let at = |p: f64| center + a * p.cosh() + b * p.sinh();
-    let pieces = (half.ceil() as usize).clamp(1, 32) * 2;
+    let pieces = (half.ceil() as usize).clamp(1, MOST_SPANS) * 2;
     let br = breaks(half, pieces);
     let mut points = vec![at(-half)];
     let mut weights = vec![1.0];

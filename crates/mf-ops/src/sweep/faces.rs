@@ -16,6 +16,8 @@ use super::{Placed, name, oriented, planar_face};
 use crate::error::OpsError;
 use crate::primitives::{bad, degenerate, geom, line2, span};
 
+use crate::reason::Reason;
+
 /// How a profile curve becomes a face.
 enum Kind {
     /// Lies on the axis: no face.
@@ -76,7 +78,7 @@ fn classify(turn: &Turn, s: &mut Seg, ends: [DVec2; 2], tol: &Tol) -> Result<Kin
         s.make_nurbs(OP)?;
     }
     let Curve2::Nurbs(n) = &s.curve else {
-        return Err(bad(OP, "internal: unexpected profile curve"));
+        return Err(bad(OP, Reason::InternalProfileCurve));
     };
     // Put the end control points of a curve reaching the axis exactly on it.
     let mut points = n.points().to_vec();
@@ -188,7 +190,8 @@ pub(super) fn ring_faces(
         };
         vertices[i] = [Some(first), Some(second)];
     }
-    let vertex = |i: usize, k: usize| vertices[i][k].ok_or_else(|| bad(OP, "internal: no vertex"));
+    let vertex =
+        |i: usize, k: usize| vertices[i][k].ok_or_else(|| bad(OP, Reason::InternalNoVertex));
 
     // Circles (or arcs) swept by the junctions off the axis.
     let mut circles: Vec<Option<Placed>> = Vec::with_capacity(n);
@@ -303,7 +306,7 @@ pub(super) fn ring_faces(
                 };
                 let edge0 = meridians
                     .first()
-                    .ok_or_else(|| bad(OP, "internal: no meridian"))?;
+                    .ok_or_else(|| bad(OP, Reason::InternalNoMeridian))?;
                 let edge1 = meridians.last().unwrap_or(edge0);
                 let loop_ = vec![
                     around(0, v[0], false)?,

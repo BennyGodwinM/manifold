@@ -13,6 +13,7 @@ use crate::curve::{Curve3, check_range, full_turn};
 use crate::error::GeomError;
 use crate::nurbs::arc::unit_arc;
 use crate::project::SurfaceProjection;
+use crate::reasons::Reason;
 
 /// Sphere about the frame origin: `u` is longitude from frame `x`, `v` latitude
 /// in `[-π/2, π/2]` towards frame `z`. The normal is outward everywhere,
@@ -169,7 +170,7 @@ impl ParamSurface for Sphere {
 
     fn iso_curve_u(&self, v: f64) -> Result<Curve3, GeomError> {
         if v.abs() == FRAC_PI_2 {
-            return Err(GeomError::Degenerate("iso curve collapses to a pole"));
+            return Err(GeomError::Degenerate(Reason::IsoAtPole));
         }
         let (s, c) = v.sin_cos();
         parallel(&self.frame, self.radius * c, self.radius * s)

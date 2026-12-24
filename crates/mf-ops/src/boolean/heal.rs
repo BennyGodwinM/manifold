@@ -16,6 +16,8 @@ use super::merge::turns;
 use super::pcurve::{in_window, pcurve, reversed};
 use super::split::{Graph, GraphEdge};
 
+use crate::limits::ROUNDING;
+
 /// The edge `a` carried on through vertex `v` over the edge `b`, if `b` is its
 /// continuation on the same curve.
 fn carried_on(cx: &Cx, m: &Model, a: &GraphEdge, b: &GraphEdge, v: usize) -> Option<GraphEdge> {
@@ -64,7 +66,7 @@ fn carried_on(cx: &Cx, m: &Model, a: &GraphEdge, b: &GraphEdge, v: usize) -> Opt
     let on = [0.25, 0.5, 0.75]
         .iter()
         .all(|&f| along(b.curve.eval(b.range.lerp(f))).is_some_and(beyond));
-    if !on || period.is_some_and(|_| range.hi - range.lo > TAU + 1e-9) {
+    if !on || period.is_some_and(|_| range.hi - range.lo > TAU + ROUNDING) {
         return None;
     }
     let ends = if forward {

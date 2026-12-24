@@ -9,6 +9,16 @@ use mf_math::{DVec2, DVec3, Tol};
 use super::newton::{ROWS, Residual, Vector, root};
 use super::side::Side;
 
+/// Smallest ratio of the metric determinant to its diagonal product at which
+/// the surface's tangent directions can be told apart (rounding noise).
+const METRIC_RANK: f64 = 1e-20;
+/// Residual asked of the root finder, as a share of the model scale: a few
+/// thousand rounding units, the best `f64` delivers.
+const ROOT_GOAL: f64 = 1e-12;
+/// Sine of the angle between two unit normals below which their cross product
+/// holds no direction.
+const NO_DIRECTION: f64 = 1e-9;
+
 /// Residual accepted after correction, as a fraction of the tolerance.
 const ACCEPT: f64 = 0.02;
 /// Sine of the largest angle between the normals along a tangent curve.
@@ -156,7 +166,7 @@ impl Pair {
             let (_, du, dv) = side.extended(from.uv[i]);
             let (a, b, c) = (du.dot(du), du.dot(dv), dv.dot(dv));
             let det = a * c - b * b;
-            if det > 1e-20 * a * c {
+            if det > METRIC_RANK * a * c {
                 let (g, h) = (delta.dot(du), delta.dot(dv));
                 x[2 * i] += (c * g - b * h) / det;
                 x[2 * i + 1] += (a * h - b * g) / det;
@@ -201,7 +211,7 @@ impl Pair {
             }
             r
         };
-        let goal = 1e-12 * self.scale.max(1.0);
+        let goal = ROOT_GOAL * self.scale.max(1.0);
         let found = root(
             self.unknowns(),
             f,
@@ -236,7 +246,7 @@ impl Pair {
             r[n] = (x[index] - value) * self.scale / scale[index];
             r
         };
-        let goal = 1e-12 * self.scale.max(1.0);
+        let goal = ROOT_GOAL * self.scale.max(1.0);
         let found = root(self.unknowns(), f, x0, scale, goal, self.max_iterations);
         let mut x = found.x;
         x[index] = value;
@@ -246,7 +256,7 @@ impl Pair {
     /// Crossing direction at a point, along `like`; `None` if tangent.
     pub fn tangent(&self, at: &Point, like: DVec3) -> Option<DVec3> {
         let c = at.n[0].cross(at.n[1]);
-        if c.length() <= 1e-9 {
+        if c.length() <= NO_DIRECTION {
             return None;
         }
         let d = c.normalize();

@@ -11,6 +11,11 @@ use mf_topo::{Body, BodyKind, EdgeId, Entity, FaceId, ShellId, TopoError};
 
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+
+/// Rounding noise of an integrand, in units of the last place of one.
+const NOISE_ULPS: f64 = 64.0;
+
 /// Sweeps allowed to the Jacobi eigenvalue iteration; it converges in a few.
 const JACOBI_SWEEPS: usize = 32;
 
@@ -43,7 +48,7 @@ fn accuracy_ok(operation: &'static str, accuracy: f64) -> Result<(), OpsError> {
     } else {
         Err(OpsError::InvalidInput {
             operation,
-            reason: format!("accuracy must lie in (0, 1), got {accuracy}"),
+            reason: Reason::BadAccuracy { accuracy },
         })
     }
 }
@@ -53,7 +58,7 @@ fn accuracy_ok(operation: &'static str, accuracy: f64) -> Result<(), OpsError> {
 fn reference(b: Aabb3) -> (DVec3, f64, f64) {
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
-    let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+    let noise = NOISE_ULPS * f64::EPSILON * (1.0 + centre.length() / size);
     (centre, size, noise)
 }
 
@@ -81,9 +86,9 @@ pub fn face_area(body: &Body, face: FaceId, accuracy: f64) -> Result<f64, OpsErr
 /// Length of one edge.
 pub fn edge_length(body: &Body, edge: EdgeId, tol: &Tol) -> Result<f64, OpsError> {
     const OP: &str = "edge_length";
-    let e = body.edge(edge).ok_or_else(|| OpsError::InvalidInput {
+    let e = body.edge(edge).ok_or(OpsError::InvalidInput {
         operation: OP,
-        reason: format!("no edge {edge}"),
+        reason: Reason::NoSuchEdge { edge },
     })?;
     e.curve
         .length(e.range, tol)
@@ -157,7 +162,7 @@ pub fn mass_properties(body: &Body, accuracy: f64) -> Result<MassProps, OpsError
     if body.kind() != BodyKind::Solid {
         return Err(OpsError::InvalidInput {
             operation: OP,
-            reason: "a sheet body encloses no volume".into(),
+            reason: Reason::SheetNoVolume,
         });
     }
     let r = body.bounding_box().center();

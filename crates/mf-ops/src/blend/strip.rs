@@ -12,6 +12,16 @@ use super::sweep::Sweep;
 use super::{ChamferSpec, Cx, Shape};
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+use mf_geom::Mm;
+
+/// Least angular slack of the profile tests: below it the unit vectors of two
+/// faces differ by rounding alone.
+const LEAST_ANGLE: f64 = 1e-9;
+/// Sine of the angle between the faces of an edge below which they are tangent
+/// and there is no corner to blend: the blend would be thinner than rounding.
+const TANGENT_SINE: f64 = 1e-7;
+
 pub(crate) struct Strip {
     pub edge: EdgeId,
     /// The face whose coedge runs along the edge, then the other.
@@ -120,7 +130,7 @@ fn sweep_of(
 /// The trace of a face in the section plane of a sweep, if it has one.
 fn profile(sweep: &Sweep, surface: &Surface, sense: f64, tol: &Tol) -> Option<Profile> {
     let f = sweep.frame();
-    let slack = tol.angular.max(1e-9);
+    let slack = tol.angular.max(LEAST_ANGLE);
     let along = |a: DVec3| a.cross(f.z).length() <= slack;
     let on_axis = |p: DVec3| (p - f.origin).cross(f.z).length() <= tol.linear;
     match (sweep, surface) {
@@ -187,14 +197,14 @@ pub(crate) struct Draft {
 pub(crate) fn draft(cx: &Cx, body: &Body, edge: EdgeId) -> Result<Draft, OpsError> {
     let (faces, coedges) = uses(body, edge).ok_or_else(|| cx.no_edge(edge))?;
     if faces[0] == faces[1] {
-        return Err(cx.invalid(format!("edge {edge} is a seam of one face, not a corner")));
+        return Err(cx.invalid(Reason::SeamEdge { edge }));
     }
     let Some((sweep, t, corner)) = sweep_of(cx, body, edge)? else {
-        return Err(cx.unsupported(format!(
-            "edge {edge} between {} and {} is neither a straight line nor a circle",
-            cx.describe(body, faces[0]),
-            cx.describe(body, faces[1])
-        )));
+        return Err(cx.unsupported(Reason::NotLineOrCircle {
+            edge,
+            first: cx.describe(body, faces[0]),
+            second: cx.describe(body, faces[1]),
+        }));
     };
     let e = body.edge(edge).ok_or_else(|| cx.no_edge(edge))?;
     let mid = e.curve.tangent(e.range.mid());
@@ -213,11 +223,11 @@ pub(crate) fn draft(cx: &Cx, body: &Body, edge: EdgeId) -> Result<Draft, OpsErro
         let travel = if i == 0 { mid } else { -mid };
         let sense = if face.reversed { -1.0 } else { 1.0 };
         let Some(profile) = profile(&sweep, &face.surface, sense, cx.tol) else {
-            return Err(cx.unsupported(format!(
-                "the pair of surfaces at edge {edge}: {} and {}",
-                cx.describe(body, faces[0]),
-                cx.describe(body, faces[1])
-            )));
+            return Err(cx.unsupported(Reason::SurfacePair {
+                edge,
+                first: cx.describe(body, faces[0]),
+                second: cx.describe(body, faces[1]),
+            }));
         };
         sides[i] = Side {
             profile,
@@ -226,10 +236,8 @@ pub(crate) fn draft(cx: &Cx, body: &Body, edge: EdgeId) -> Result<Draft, OpsErro
         normals[i] = profile.normal_at(corner);
     }
     let lean = normals[1].dot(sides[0].into);
-    if lean.abs() <= 1e-7 {
-        return Err(cx.invalid(format!(
-            "the faces of edge {edge} are tangent there, so there is no corner to blend"
-        )));
+    if lean.abs() <= TANGENT_SINE {
+        return Err(cx.invalid(Reason::TangentFacesNoCorner { edge }));
     }
     Ok(Draft {
         edge,
@@ -251,13 +259,13 @@ pub(crate) fn finish(
     shape: Shape,
     first: usize,
 ) -> Result<Strip, OpsError> {
-    let fail = |reason: String| {
-        cx.invalid(format!(
-            "edge {} between {} and {}: {reason}",
-            d.edge,
-            cx.describe(body, d.faces[0]),
-            cx.describe(body, d.faces[1])
-        ))
+    let fail = |why: Reason| {
+        cx.invalid(Reason::OnEdge {
+            edge: d.edge,
+            first: cx.describe(body, d.faces[0]),
+            second: cx.describe(body, d.faces[1]),
+            cause: why.into(),
+        })
     };
     let section = match shape {
         Shape::Fillet(r) => section::fillet(d.corner, &d.sides, d.convex, r, cx.tol),
@@ -276,15 +284,17 @@ pub(crate) fn finish(
     if let (Sweep::Revolved(_), section::Cut::Arc { centre, radius, .. }) = (d.sweep, section.cut)
         && centre.x <= cx.tol.linear
     {
-        return Err(fail(format!(
-            "radius {radius} is too large for the curvature radius {} of an adjacent face",
-            d.corner.x
-        )));
+        return Err(fail(Reason::CurvatureTooSmall {
+            radius: Mm(radius),
+            curvature: Mm(d.corner.x),
+        }));
     }
-    let (surface, reversed) = d
-        .sweep
-        .surface(&section, d.convex, cx.tol)
-        .map_err(|e| cx.unsupported(format!("edge {}: {e}", d.edge)))?;
+    let (surface, reversed) = d.sweep.surface(&section, d.convex, cx.tol).map_err(|e| {
+        cx.unsupported(Reason::SurfaceRefused {
+            edge: d.edge,
+            cause: e.into(),
+        })
+    })?;
     let rail = |i: usize| d.sweep.rail(section.ends[i], cx.tol).map_err(fail);
     let rails = [rail(0)?, rail(1)?];
     Ok(Strip {

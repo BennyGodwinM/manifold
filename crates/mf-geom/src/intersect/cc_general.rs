@@ -10,6 +10,11 @@ use super::solve::{Eval, minimise};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
 use crate::point::Point;
+use crate::reasons::Reason;
+
+/// A piece deviating from straight by less than this share of the linear
+/// tolerance is solved as straight.
+const FLAT: f64 = 0.25;
 
 /// Widest tangent cone for which disjoint cones prove a single crossing.
 const NARROW: f64 = 0.35;
@@ -47,7 +52,9 @@ pub(crate) fn polish<P: Point>(
     } else if s.converged {
         Ok(None)
     } else {
-        Err(GeomError::Undecided("curve-curve iteration limit"))
+        Err(GeomError::Undecided(Reason::IterationLimit {
+            limit: opts.max_iterations,
+        }))
     }
 }
 
@@ -69,7 +76,7 @@ pub(crate) fn search<P: Point>(
         }
     }
     let mut cells = 0_usize;
-    let flat = 0.25 * tol.linear;
+    let flat = FLAT * tol.linear;
     while let Some((p, q, depth)) = stack.pop() {
         if segment_gap(p.a, p.b, q.a, q.b) > p.dev + q.dev + tol.linear {
             continue;
@@ -82,7 +89,9 @@ pub(crate) fn search<P: Point>(
         }
         cells += 1;
         if cells > opts.max_cells {
-            return Err(GeomError::Undecided("curve-curve cell limit"));
+            return Err(GeomError::Undecided(Reason::CellLimit {
+                limit: opts.max_cells,
+            }));
         }
         let crossing = p.half <= NARROW
             && q.half <= NARROW
@@ -114,7 +123,9 @@ pub(crate) fn search<P: Point>(
             }
         }
         if depth >= opts.max_depth {
-            return Err(GeomError::Undecided("curve-curve depth limit"));
+            return Err(GeomError::Undecided(Reason::DepthLimit {
+                limit: opts.max_depth,
+            }));
         }
         if p.size() >= q.size() {
             for half in p.split(a).into_iter().rev() {

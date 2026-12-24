@@ -101,6 +101,8 @@ mod single;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
+use crate::reason::Reason;
+
 pub use index::{NameIndex, Resolution, SubShapeId};
 pub(crate) use instance::nested;
 pub use instance::{MAX_INSTANCE_INDEX, instance_marker, instance_parts};
@@ -163,7 +165,7 @@ impl<'de> Deserialize<'de> for Role {
                 .checked_sub(OTHER)
                 .and_then(|n| u16::try_from(n).ok())
                 .map(Role::Other)
-                .ok_or_else(|| D::Error::custom("unknown name role"))?,
+                .ok_or_else(|| D::Error::custom(Reason::UnknownNameRole))?,
         })
     }
 }
@@ -243,12 +245,12 @@ impl EdgeName {
 }
 
 impl TryFrom<([FaceName; 2], u32)> for EdgeName {
-    type Error = &'static str;
+    type Error = Reason;
     fn try_from((faces, piece): ([FaceName; 2], u32)) -> Result<Self, Self::Error> {
         if faces[0] <= faces[1] {
             Ok(EdgeName { faces, piece })
         } else {
-            Err("edge name faces are not sorted")
+            Err(Reason::EdgeNameUnsorted)
         }
     }
 }
@@ -279,13 +281,13 @@ impl VertexName {
 }
 
 impl TryFrom<(Vec<FaceName>, u32)> for VertexName {
-    type Error = &'static str;
+    type Error = Reason;
     fn try_from((faces, piece): (Vec<FaceName>, u32)) -> Result<Self, Self::Error> {
         let ordered = faces.windows(2).all(|w| w[0] < w[1]);
         if ordered && !faces.is_empty() && faces.len() <= MAX_VERTEX_FACES {
             Ok(VertexName { faces, piece })
         } else {
-            Err("vertex name faces must be a sorted, distinct, non-empty list")
+            Err(Reason::VertexNameUnsorted)
         }
     }
 }

@@ -21,6 +21,9 @@ const MAX_PAIRS: usize = 1_000_000;
 const SPLITS: usize = 4;
 /// Contacts this many tolerances from a shared vertex count as at the vertex.
 const VERTEX_SLACK: f64 = 4.0;
+/// Tolerances by which the box of an outline is widened before it counts as
+/// clear of new outlines: the same slack as at a vertex, so nothing is missed.
+const BOX_SLACK: f64 = 4.0;
 
 /// What is wrong with a face's loops.
 pub(crate) enum LoopFault {
@@ -348,7 +351,7 @@ fn wanted(body: &Body, face: &Face, period: DVec2, known: &[bool], eps: f64) -> 
             rank == 0
                 || !is_known(l)
                 || outline(body, *l).is_none_or(|b| {
-                    let wide = b.inflate(4.0 * eps);
+                    let wide = b.inflate(BOX_SLACK * eps);
                     fresh.iter().any(|f| wide.intersects(f))
                 })
         })

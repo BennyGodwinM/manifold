@@ -11,6 +11,12 @@ use super::Cx;
 use super::strip::Strip;
 use super::sweep::Sweep;
 
+use crate::reason::{Cause, Reason};
+
+/// Length of a cross product of unit vectors above which two surfaces cross
+/// rather than touch: below it the direction of the cut is rounding noise.
+const CROSSING_SINE: f64 = 1e-9;
+
 /// The part of a trim line searched round the sweep parameter `near`.
 fn window(cx: &Cx, s: &Strip, near: f64) -> Interval {
     match s.sweep {
@@ -31,7 +37,7 @@ pub(crate) fn rail_surface(
     surface: &Surface,
     t: f64,
     vertex: DVec3,
-) -> Result<DVec3, String> {
+) -> Result<DVec3, Reason> {
     let found = curve_surface(
         &s.rails[i],
         window(cx, s, t),
@@ -40,9 +46,10 @@ pub(crate) fn rail_surface(
         cx.tol,
         &cx.opts.solve,
     )
-    .map_err(|e| e.to_string())?;
-    nearest(found.points.iter().map(|h| h.point), vertex)
-        .ok_or_else(|| "a trim line never reaches the neighbouring face".to_owned())
+    .map_err(|e| Reason::Geometry {
+        cause: Cause::geom(&e),
+    })?;
+    nearest(found.points.iter().map(|h| h.point), vertex).ok_or(Reason::TrimNeverReaches)
 }
 
 pub(super) fn curves(
@@ -50,11 +57,13 @@ pub(super) fn curves(
     a: (&Curve3, Interval),
     b: (&Curve3, Interval),
     vertex: DVec3,
-) -> Result<DVec3, String> {
-    let found =
-        curve_curve_3d(a.0, a.1, b.0, b.1, cx.tol, &cx.opts.solve).map_err(|e| e.to_string())?;
-    nearest(found.points.iter().map(|h| h.point), vertex)
-        .ok_or_else(|| "two trim lines do not meet".to_owned())
+) -> Result<DVec3, Reason> {
+    let found = curve_curve_3d(a.0, a.1, b.0, b.1, cx.tol, &cx.opts.solve).map_err(|e| {
+        Reason::Geometry {
+            cause: Cause::geom(&e),
+        }
+    })?;
+    nearest(found.points.iter().map(|h| h.point), vertex).ok_or(Reason::TrimsDoNotMeet)
 }
 
 /// Where trim line `i` of `a` meets trim line `j` of `b`.
@@ -63,7 +72,7 @@ pub(crate) fn rail_rail(
     (a, i, ta): (&Strip, usize, f64),
     (b, j, tb): (&Strip, usize, f64),
     vertex: DVec3,
-) -> Result<DVec3, String> {
+) -> Result<DVec3, Reason> {
     curves(
         cx,
         (&a.rails[i], window(cx, a, ta)),
@@ -127,7 +136,7 @@ pub(crate) fn surface_arc(
     a: DVec3,
     b: DVec3,
     hint: DVec3,
-) -> Result<Arc, String> {
+) -> Result<Arc, Reason> {
     // The ends of the arc must lie on the trim lines closer than the body's
     // tolerance, or the loops round them do not close in parameter space.
     let fine = Tol {
@@ -151,7 +160,9 @@ pub(crate) fn surface_arc(
             around(first, [a, b, hint], cx.tol),
             around(second, [a, b, hint], cx.tol),
         )
-        .map_err(|e| e.to_string())?,
+        .map_err(|e| Reason::Geometry {
+            cause: Cause::geom(&e),
+        })?,
     };
     let mut best: Option<(f64, Arc)> = None;
     for c in &found.curves {
@@ -179,8 +190,7 @@ pub(crate) fn surface_arc(
             }
         }
     }
-    best.map(|(_, arc)| arc)
-        .ok_or_else(|| "the blend surface does not cross the neighbouring face in one arc".into())
+    best.map(|(_, arc)| arc).ok_or(Reason::NotOneArc)
 }
 
 /// The mitre of two blends: exact for planes and for equal cylinders whose
@@ -192,9 +202,11 @@ pub(crate) fn mitre(
     a: DVec3,
     b: DVec3,
     hint: DVec3,
-) -> Result<Arc, String> {
+) -> Result<Arc, Reason> {
     if let (Surface::Plane(_), Surface::Plane(_)) = (first, second) {
-        let line = mf_geom::Line3::through(a, b).map_err(|e| e.to_string())?;
+        let line = mf_geom::Line3::through(a, b).map_err(|e| Reason::Geometry {
+            cause: Cause::geom(&e),
+        })?;
         return Ok(Arc {
             curve: Curve3::Line(line),
             range: Interval::new(0.0, a.distance(b)),
@@ -207,12 +219,12 @@ pub(crate) fn mitre(
         let (f, g) = (p.frame(), q.frame());
         let n = f.z.cross(g.z);
         let apart = (g.origin - f.origin).dot(n.normalize_or_zero()).abs();
-        if n.length() > 1e-9 && apart <= cx.tol.linear {
+        if n.length() > CROSSING_SINE && apart <= cx.tol.linear {
             let t = (g.origin - f.origin).cross(g.z).dot(n) / n.length_squared();
             let centre = f.origin + f.z * t;
             let z = (a - centre).cross(b - centre).normalize_or_zero();
             let frame = Frame::from_origin_zx(centre, z, (a - centre).normalize_or_zero(), cx.tol)
-                .map_err(|e| e.to_string())?;
+                .map_err(|_| Reason::BadFrame)?;
             let plane = Surface::Plane(mf_geom::Plane::new(frame));
             return surface_arc(cx, first, &plane, a, b, hint);
         }

@@ -14,6 +14,9 @@ use super::{Placed, check, draft, name, oriented, planar_face};
 use crate::error::OpsError;
 use crate::primitives::{bad, check_frame, finish, geom, line2, span};
 
+use crate::reason::{Cause, Reason};
+use mf_geom::{Mm, Rad};
+
 const OP: &str = "extrude";
 
 /// Where the profile is swept to.
@@ -69,20 +72,23 @@ pub fn extrude(
     if !(start.is_finite() && end.is_finite() && end - start > tol.linear) {
         return Err(bad(
             OP,
-            format!("end ({end}) must exceed start ({start}) by the tolerance"),
+            Reason::NoDepth {
+                start: Mm(start),
+                end: Mm(end),
+            },
         ));
     }
     if !(draft.is_finite() && draft.abs() < FRAC_PI_2) {
-        return Err(bad(OP, "draft angle must be below a right angle"));
+        return Err(bad(OP, Reason::DraftNotBelowRight { angle: Rad(draft) }));
     }
     let mut shear = DVec3::ZERO;
     if let Some(d) = direction {
         let d = d
             .try_normalize()
-            .ok_or_else(|| bad(OP, "direction is zero or not finite"))?;
+            .ok_or_else(|| bad(OP, Reason::BadDirection))?;
         let along = d.dot(frame.z);
         if along.abs() <= tol.angular {
-            return Err(bad(OP, "direction is parallel to the sketch plane"));
+            return Err(bad(OP, Reason::DirectionInPlane));
         }
         let s = d / along - frame.z;
         if s.length() > tol.angular {
@@ -98,7 +104,7 @@ pub fn extrude(
     if draft != 0.0 && oblique {
         return Err(OpsError::Unsupported {
             operation: OP,
-            reason: "draft with an oblique direction".into(),
+            reason: Reason::DraftOblique,
         });
     }
     let sweep = Sweep {
@@ -130,8 +136,10 @@ pub fn extrude(
                 .zip(&miters)
                 .map(|(r, m)| draft::offset(r, m, h * slope, tol))
                 .collect::<Result<Vec<_>, _>>()?;
-            check::region(OP, moved, tol)
-                .map_err(|e| bad(OP, format!("draft collapses the profile: {e}")))
+            check::region(OP, moved, tol).map_err(|e| {
+                let cause = Cause::ops(&e);
+                bad(OP, Reason::DraftCollapsesProfile { cause })
+            })
         };
         [at(start)?, at(end)?]
     };
@@ -192,7 +200,7 @@ fn lift(sweep: &Sweep, seg: &Seg, h: f64) -> Result<(Curve3, Interval), OpsError
             )?;
             Ok((Curve3::Nurbs(curve), seg.range))
         }
-        _ => Err(bad(OP, "internal: unexpected profile curve")),
+        _ => Err(bad(OP, Reason::InternalProfileCurve)),
     }
 }
 
@@ -343,7 +351,7 @@ fn sides(b: &mut BodyBuilder, sweep: &Sweep, ring: &Built) -> Result<(), OpsErro
                 (surface, turn < 0.0, u)
             }
             (_, Curve3::Nurbs(a), Curve3::Nurbs(z)) => (ruled(sweep, a, z)?, false, seg.range),
-            _ => return Err(bad(OP, "internal: unexpected profile curve")),
+            _ => return Err(bad(OP, Reason::InternalProfileCurve)),
         };
         let face = b.face(surface, reversed, face_name);
         let at = |u: f64, v: f64| DVec2::new(u, v);

@@ -43,6 +43,9 @@ use mf_topo::{Body, BodyKind, EdgeId, FaceId, FaceName, Role, VertexId};
 use crate::error::OpsError;
 use names::{edge_element, vertex_element};
 
+use crate::reason::{Face, Quantity, Reason};
+use mf_geom::{Mm, Rad};
+
 /// Limits and switches of a fillet or chamfer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlendOptions {
@@ -104,14 +107,14 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    pub fn invalid(&self, reason: String) -> OpsError {
+    pub fn invalid(&self, reason: Reason) -> OpsError {
         OpsError::InvalidInput {
             operation: self.op,
             reason,
         }
     }
 
-    pub fn unsupported(&self, reason: String) -> OpsError {
+    pub fn unsupported(&self, reason: Reason) -> OpsError {
         OpsError::Unsupported {
             operation: self.op,
             reason,
@@ -119,28 +122,21 @@ impl Cx<'_> {
     }
 
     pub fn no_edge(&self, edge: EdgeId) -> OpsError {
-        self.invalid(format!("edge {edge} is not an edge of the body"))
+        self.invalid(Reason::EdgeNotInBody { edge })
     }
 
     /// A face for a message.
-    pub fn describe(&self, body: &Body, id: FaceId) -> String {
-        let Some(face) = body.face(id) else {
-            return format!("face {id}");
-        };
-        let kind = match face.surface {
-            mf_geom::Surface::Plane(_) => "plane",
-            mf_geom::Surface::Cylinder(_) => "cylinder",
-            mf_geom::Surface::Cone(_) => "cone",
-            mf_geom::Surface::Sphere(_) => "sphere",
-            mf_geom::Surface::Torus(_) => "torus",
-            mf_geom::Surface::Nurbs(_) => "freeform",
-        };
-        match face.name {
-            Some(n) => format!(
-                "{kind} face {id} (feature {}, {:?} {})",
-                n.origin.feature, n.origin.role, n.origin.element
-            ),
-            None => format!("{kind} face {id}"),
+    pub fn describe(&self, body: &Body, id: FaceId) -> Face {
+        let face = body.face(id);
+        let id = id.0;
+        match face.map(|f| &f.surface) {
+            Some(mf_geom::Surface::Plane(_)) => Face::Plane { id },
+            Some(mf_geom::Surface::Cylinder(_)) => Face::Cylinder { id },
+            Some(mf_geom::Surface::Cone(_)) => Face::Cone { id },
+            Some(mf_geom::Surface::Sphere(_)) => Face::Sphere { id },
+            Some(mf_geom::Surface::Torus(_)) => Face::Torus { id },
+            Some(mf_geom::Surface::Nurbs(_)) => Face::Freeform { id },
+            None => Face::Other { id },
         }
     }
 }
@@ -209,28 +205,26 @@ pub fn chamfer_edges(
 }
 
 fn validate(cx: &Cx, shape: Shape) -> Result<(), OpsError> {
-    let length = |name: &str, x: f64| {
+    let length = |name: Quantity, x: f64| {
         if x.is_finite() && x > cx.tol.linear {
             Ok(())
         } else {
-            Err(cx.invalid(format!("{name} must be positive, got {x}")))
+            Err(cx.invalid(Reason::MustBePositive { name, value: Mm(x) }))
         }
     };
     match shape {
-        Shape::Fillet(r) => length("the radius", r),
-        Shape::Chamfer(ChamferSpec::Distance(d)) => length("the distance", d),
+        Shape::Fillet(r) => length(Quantity::Radius, r),
+        Shape::Chamfer(ChamferSpec::Distance(d)) => length(Quantity::Distance, d),
         Shape::Chamfer(ChamferSpec::TwoDistances(a, b)) => {
-            length("the first distance", a)?;
-            length("the second distance", b)
+            length(Quantity::FirstDistance, a)?;
+            length(Quantity::SecondDistance, b)
         }
         Shape::Chamfer(ChamferSpec::DistanceAngle(d, a)) => {
-            length("the distance", d)?;
+            length(Quantity::Distance, d)?;
             if a > cx.tol.angular && a < std::f64::consts::PI - cx.tol.angular {
                 Ok(())
             } else {
-                Err(cx.invalid(format!(
-                    "the angle must lie between 0 and a half turn, got {a}"
-                )))
+                Err(cx.invalid(Reason::BadChamferAngle { angle: Rad(a) }))
             }
         }
     }
@@ -253,14 +247,14 @@ fn run(
         reach: 4.0 * diagonal + 1.0,
     };
     if !(tol.linear > 0.0 && tol.angular > 0.0) {
-        return Err(cx.invalid("tolerances must be positive".into()));
+        return Err(cx.invalid(Reason::BadTolerance));
     }
     validate(&cx, shape)?;
     if body.kind() != BodyKind::Solid {
-        return Err(cx.invalid("the body must be a solid".into()));
+        return Err(cx.invalid(Reason::NotSolid));
     }
     if edges.is_empty() {
-        return Err(cx.invalid("no edge was given".into()));
+        return Err(cx.invalid(Reason::NoEdges));
     }
     let mut chosen = BTreeSet::new();
     for &e in edges {
@@ -274,7 +268,9 @@ fn run(
         }
     }
     if chosen.len() > opts.max_edges {
-        return Err(cx.invalid(format!("more than {} edges", opts.max_edges)));
+        return Err(cx.invalid(Reason::TooManyEdges {
+            limit: opts.max_edges,
+        }));
     }
     let drafts = chosen
         .into_iter()

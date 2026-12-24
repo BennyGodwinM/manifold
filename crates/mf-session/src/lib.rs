@@ -36,6 +36,7 @@ mod instance;
 mod knowledge;
 mod measure;
 mod model;
+mod moments;
 mod options;
 mod part;
 mod preview;

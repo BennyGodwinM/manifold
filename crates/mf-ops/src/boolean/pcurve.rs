@@ -6,6 +6,27 @@ use mf_geom::{
 };
 use mf_math::{DAffine2, DVec2, DVec3, Interval, Tol};
 
+/// Fractions of a span at which a fit is checked: off the fitted points and
+/// not symmetric, so that an oscillation cannot vanish at all of them.
+const PROBE_AT: [f64; 5] = [0.07, 0.3, 0.5, 0.7, 0.93];
+
+/// Samples along an edge at which a straight pcurve is checked against it.
+const STRAIGHT_SAMPLES: usize = 16;
+/// Samples at which a fitted span is checked against the track.
+const SPAN_SAMPLES: usize = 8;
+/// Spans a range starts with, so that no feature hides between two samples.
+const FIRST_SPANS: usize = 4;
+
+/// Step inward from the end of a range, as a share of it, where a parameter is
+/// read beside a singular point.
+const INWARD: f64 = 1e-7;
+/// Shortest span or parameter jump that is still looked at, as a share of the
+/// range: rounding.
+const LEAST_SPAN: f64 = 1e-9;
+/// Share of the tolerance that a fitted curve may leave the surface by when the
+/// finer fit fails, or that a straight stand-in may be off.
+const COARSE: f64 = 0.25;
+
 /// Samples used to follow the parameters along the curve.
 const TRACK: usize = 64;
 /// A fitted pcurve aims to be this much closer to its curve than the
@@ -115,7 +136,7 @@ impl Track<'_> {
             .any(|s| s.distance(p) <= self.tol.linear)
         {
             let inward = if t < self.range.mid() { 1.0 } else { -1.0 };
-            uv.x = self.params(t + inward * 1e-7 * self.range.length()).x;
+            uv.x = self.params(t + inward * INWARD * self.range.length()).x;
         }
         uv
     }
@@ -151,7 +172,7 @@ impl Track<'_> {
                     .enumerate()
                     .filter(|p| p.1.is_some())
                     .fold(0.0, |m: f64, p| m.max(step[p.0]));
-                if turned > 0.5 && (next - last).abs() > 1e-9 * t.length() {
+                if turned > 0.5 && (next - last).abs() > LEAST_SPAN * t.length() {
                     ahead.push(0.5 * (last + next));
                     continue;
                 }
@@ -179,7 +200,7 @@ impl Track<'_> {
     fn span(&self, a: f64, b: f64, within: f64) -> Option<[DVec2; DEGREE + 1]> {
         let at = |i: usize| a + (b - a) * i as f64 / DEGREE as f64;
         let points = through(std::array::from_fn(|i| self.eval(at(i))));
-        let follows = [0.07, 0.3, 0.5, 0.7, 0.93].iter().all(|&s| {
+        let follows = PROBE_AT.iter().all(|&s| {
             let uv: DVec2 = bernstein(s).iter().zip(points).map(|(&w, p)| p * w).sum();
             self.surface
                 .eval(uv.x, uv.y)
@@ -194,7 +215,12 @@ impl Track<'_> {
         let r = self.range;
         let mut stack: Vec<(f64, f64)> = (0..4)
             .rev()
-            .map(|i| (r.lerp(i as f64 / 4.0), r.lerp((i + 1) as f64 / 4.0)))
+            .map(|i| {
+                (
+                    r.lerp(i as f64 / FIRST_SPANS as f64),
+                    r.lerp((i + 1) as f64 / FIRST_SPANS as f64),
+                )
+            })
             .collect();
         let mut knots = vec![r.lo; DEGREE + 1];
         let mut points = vec![self.eval(r.lo)];
@@ -202,7 +228,7 @@ impl Track<'_> {
         while let Some((a, b)) = stack.pop() {
             let Some(span) = self.span(a, b, within) else {
                 let m = 0.5 * (a + b);
-                if spans + stack.len() >= MAX_SPANS || b - a <= 1e-9 * r.length() {
+                if spans + stack.len() >= MAX_SPANS || b - a <= LEAST_SPAN * r.length() {
                     return None;
                 }
                 stack.extend([(m, b), (a, m)]);
@@ -286,10 +312,10 @@ pub(crate) fn pcurve(
     track.follow();
     let (a, b) = (track.eval(range.lo), track.eval(range.hi));
     let rate = (b - a) / range.length();
-    let straight = (0..=16).all(|i| {
-        let t = range.lerp(i as f64 / 16.0);
+    let straight = (0..=STRAIGHT_SAMPLES).all(|i| {
+        let t = range.lerp(i as f64 / STRAIGHT_SAMPLES as f64);
         let uv = a + rate * (t - range.lo);
-        surface.eval(uv.x, uv.y).distance(curve.eval(t)) <= 0.25 * tol.linear
+        surface.eval(uv.x, uv.y).distance(curve.eval(t)) <= COARSE * tol.linear
     });
     let k = rate.length();
     let found = if straight && k > 0.0 {
@@ -302,7 +328,7 @@ pub(crate) fn pcurve(
     } else {
         track
             .spline(fineness(curve) * tol.linear)
-            .or_else(|| track.spline(0.25 * tol.linear))?
+            .or_else(|| track.spline(COARSE * tol.linear))?
     };
     follows(surface, &found, curve, range, tol).then_some(found)
 }
@@ -315,8 +341,8 @@ pub(crate) fn follows(
     range: Interval,
     tol: &Tol,
 ) -> bool {
-    (0..=8).all(|i| {
-        let f = i as f64 / 8.0;
+    (0..=SPAN_SAMPLES).all(|i| {
+        let f = i as f64 / SPAN_SAMPLES as f64;
         let uv = pc.0.eval(pc.1.lerp(f));
         surface.eval(uv.x, uv.y).distance(curve.eval(range.lerp(f))) <= tol.linear
     })

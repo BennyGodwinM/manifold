@@ -1739,6 +1739,7 @@ dependencies = [
  "mf-doc",
  "mf-expr",
  "mf-feat",
+ "mf-geom",
  "mf-math",
  "mf-ops",
  "mf-sketch",

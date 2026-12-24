@@ -9,6 +9,17 @@ use super::seg::{Ring, Seg};
 use crate::error::OpsError;
 use crate::primitives::{bad, geom, span};
 
+use crate::limits::MEET;
+
+use crate::reason::Reason;
+use mf_geom::Mm;
+
+/// Gauss points per span for a loop's area: exact to degree 23.
+const GAUSS_POINTS: usize = 12;
+/// Times the square root of tolerance times length: how far two curves tangent
+/// at a shared end may stay within tolerance of each other.
+const TANGENT_REACH: f64 = 4.0;
+
 /// Deepest bisection in the ray test.
 const MAX_DEPTH: u32 = 48;
 
@@ -16,14 +27,14 @@ const MAX_DEPTH: u32 = 48;
 /// against each other.
 pub(super) fn rings(op: &'static str, p: &Profile, tol: &Tol) -> Result<Vec<Ring>, OpsError> {
     if !(tol.linear > 0.0 && tol.angular > 0.0) {
-        return Err(bad(op, "tolerances must be positive"));
+        return Err(bad(op, Reason::BadTolerance));
     }
     if p.outer.is_empty() || p.holes.iter().any(Vec::is_empty) {
-        return Err(bad(op, "profile has an empty loop"));
+        return Err(bad(op, Reason::EmptyLoop));
     }
     let total: usize = p.outer.len() + p.holes.iter().map(Vec::len).sum::<usize>();
     if total > MAX_CURVES {
-        return Err(bad(op, format!("profile has over {MAX_CURVES} curves")));
+        return Err(bad(op, Reason::TooManyCurves { limit: MAX_CURVES }));
     }
     let mut out = Vec::with_capacity(1 + p.holes.len());
     for chain in std::iter::once(&p.outer).chain(&p.holes) {
@@ -38,10 +49,11 @@ pub(super) fn rings(op: &'static str, p: &Profile, tol: &Tol) -> Result<Vec<Ring
             if gap.is_nan() || gap > tol.linear {
                 return Err(bad(
                     op,
-                    format!(
-                        "loop is not closed: curve {} ends {gap:e} from curve {}",
-                        s.element, next.element
-                    ),
+                    Reason::LoopOpen {
+                        first: s.element,
+                        second: next.element,
+                        gap: Mm(gap),
+                    },
                 ));
             }
         }
@@ -60,7 +72,7 @@ fn area(ring: &Ring) -> f64 {
                 let d = s.curve.derivs(t);
                 0.5 * (d[0] - o).perp_dot(d[1])
             };
-            sum += gauss_legendre(f, w[0], w[1], 12).unwrap_or(f64::NAN);
+            sum += gauss_legendre(f, w[0], w[1], GAUSS_POINTS).unwrap_or(f64::NAN);
         }
     }
     sum
@@ -75,7 +87,7 @@ pub(super) fn region(op: &'static str, rings: Vec<Ring>, tol: &Tol) -> Result<Ve
         let a = area(&ring);
         let box_ = bounds(op, &ring)?;
         if a.is_nan() || a.abs() <= tol.linear * box_.diagonal().length() {
-            return Err(bad(op, "a profile loop encloses no area"));
+            return Err(bad(op, Reason::ProfileNoArea));
         }
         out.push(if (a > 0.0) == (i == 0) {
             ring
@@ -89,11 +101,11 @@ pub(super) fn region(op: &'static str, rings: Vec<Ring>, tol: &Tol) -> Result<Ve
                 continue;
             };
             if !inside(op, outer, probe)? {
-                return Err(bad(op, format!("hole {i} is not inside the outer loop")));
+                return Err(bad(op, Reason::HoleOutside { hole: i }));
             }
             for (j, other) in holes.iter().enumerate() {
                 if i != j && inside(op, other, probe)? {
-                    return Err(bad(op, format!("hole {i} lies inside hole {j}")));
+                    return Err(bad(op, Reason::HoleInHole { hole: i, other: j }));
                 }
             }
         }
@@ -135,10 +147,10 @@ fn crossings(op: &'static str, rings: &[Ring], tol: &Tol) -> Result<(), OpsError
             let fail = || {
                 Err(bad(
                     op,
-                    format!(
-                        "profile curves {} and {} cross, touch or overlap",
-                        a.element, b.element
-                    ),
+                    Reason::CurvesCross {
+                        first: a.element,
+                        second: b.element,
+                    },
                 ))
             };
             if !found.overlaps.is_empty() {
@@ -179,8 +191,10 @@ fn slack(a: &Seg, b: &Seg, tol: &Tol) -> Result<f64, OpsError> {
         .perp_dot(b.tangent_at(b.range.lo))
         .abs();
     let length = |s: &Seg| geom("profile", s.curve.length(s.range, tol));
-    let tangent = 4.0 * (tol.linear * length(a)?.min(length(b)?)).sqrt();
-    Ok((4.0 * tol.linear / sine).min(tangent).max(4.0 * tol.linear))
+    let tangent = TANGENT_REACH * (tol.linear * length(a)?.min(length(b)?)).sqrt();
+    Ok((MEET * tol.linear / sine)
+        .min(tangent)
+        .max(MEET * tol.linear))
 }
 
 fn chord(a: DVec2, b: DVec2, q: DVec2) -> bool {

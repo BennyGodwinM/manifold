@@ -132,6 +132,8 @@ fn heat_sink_fillets_every_fin_root() {
     let want = p.whole() + 38.0 * (1.0 - PI / 4.0) * p.w;
     part.feature("part.fillet", json!({ "edges": roots, "radius": 1 }), want);
     part.undo_redo(want);
+    // A file of its own: the plain save and reopen test writes at the same time.
+    part.name = "heat_sink-filleted".into();
     part.save_reopen(want);
 }
 

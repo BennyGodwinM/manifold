@@ -3,6 +3,12 @@
 
 use mf_math::{DVec2, Tol};
 
+use crate::reason::Reason;
+use mf_geom::Mm;
+
+/// Sine below which two section lines are parallel and have no crossing.
+const PARALLEL_SINE: f64 = 1e-9;
+
 /// The trace of one face in the cross-section plane.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Profile {
@@ -79,7 +85,7 @@ fn meet(a: Locus, b: Locus, tol: f64) -> Vec<DVec2> {
     match (a, b) {
         (Locus::Line(p, d), Locus::Line(q, e)) => {
             let cross = d.perp_dot(e);
-            if cross.abs() <= 1e-9 {
+            if cross.abs() <= PARALLEL_SINE {
                 return Vec::new();
             }
             vec![p + d * ((q - p).perp_dot(e) / cross)]
@@ -118,7 +124,7 @@ pub(crate) fn fillet(
     convex: bool,
     r: f64,
     tol: &Tol,
-) -> Result<Section, String> {
+) -> Result<Section, Reason> {
     let s = if convex { -1.0 } else { 1.0 };
     let mut offsets = [Locus::Line(corner, DVec2::X); 2];
     for (offset, side) in offsets.iter_mut().zip(sides) {
@@ -131,9 +137,10 @@ pub(crate) fn fillet(
             } => {
                 let shifted = radius + sign * s * r;
                 if shifted <= tol.linear {
-                    return Err(format!(
-                        "radius {r} is too large for the curvature radius {radius} of an adjacent face"
-                    ));
+                    return Err(Reason::CurvatureTooSmall {
+                        radius: Mm(r),
+                        curvature: Mm(radius),
+                    });
                 }
                 Locus::Circle(centre, shifted)
             }
@@ -142,9 +149,7 @@ pub(crate) fn fillet(
     let mut found = meet(offsets[0], offsets[1], tol.linear);
     found.sort_by(|a, b| a.distance(corner).total_cmp(&b.distance(corner)));
     let Some(&centre) = found.first() else {
-        return Err(format!(
-            "radius {r} is too large: no rolling ball touches both faces"
-        ));
+        return Err(Reason::NoRollingBall { radius: Mm(r) });
     };
     let mut ends = [DVec2::ZERO; 2];
     for (end, side) in ends.iter_mut().zip(sides) {
@@ -155,9 +160,7 @@ pub(crate) fn fillet(
             } => c + (centre - c).normalize_or_zero() * radius,
         };
         if (*end - corner).dot(side.into) <= tol.linear {
-            return Err(format!(
-                "radius {r} is too large: the rolling ball does not touch both faces beside the edge"
-            ));
+            return Err(Reason::BallOffFaces { radius: Mm(r) });
         }
     }
     let (a, b) = (ends[0] - centre, ends[1] - centre);
@@ -198,7 +201,7 @@ pub(crate) fn chamfer_angle(
     d: f64,
     angle: f64,
     tol: &Tol,
-) -> Result<Section, String> {
+) -> Result<Section, Reason> {
     let other = 1 - first;
     let (start, away) = sides[first].profile.walk(corner, sides[first].into, d);
     let towards = away.perp() * sides[first].into.perp().dot(sides[other].into).signum();
@@ -214,7 +217,7 @@ pub(crate) fn chamfer_angle(
         })
         .min_by(|a, b| a.distance(start).total_cmp(&b.distance(start)));
     let Some(hit) = hit else {
-        return Err("the chamfer at this angle never meets the second face".to_owned());
+        return Err(Reason::ChamferNeverMeets);
     };
     let mut ends = [start; 2];
     ends[other] = hit;

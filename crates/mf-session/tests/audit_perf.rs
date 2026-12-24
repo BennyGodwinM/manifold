@@ -146,9 +146,10 @@ fn sketches_of_500_and_2000_entities() {
     }
 }
 
-#[test]
-#[ignore = "AUDIT timing"]
-fn a_part_of_200_features() {
+/// A plate and 199 sketch-based features, each added by its own commands.
+/// Returns the session, the solid features, the time taken and samples of the
+/// time per added feature.
+fn two_hundred() -> (Session, Vec<u64>, Duration, Vec<(u32, Duration)>) {
     let mut s = part();
     let base = sketch(&mut s, json!(2));
     run(
@@ -186,16 +187,29 @@ fn a_part_of_200_features() {
             marks.push((i + 2, t.elapsed()));
         }
     }
+    (s, features, start.elapsed(), marks)
+}
+
+#[test]
+#[ignore = "AUDIT timing"]
+fn a_part_of_200_features() {
+    let mut builds = [Duration::ZERO; 3];
+    for took in &mut builds[..2] {
+        *took = two_hundred().2;
+    }
+    let (mut s, features, took, marks) = two_hundred();
+    builds[2] = took;
     println!(
-        "200 features built one by one in {:?}; time per added feature at count: {marks:?}; memory {}",
-        start.elapsed(),
+        "200 features built one by one in {took:?}; time per added feature at count: {marks:?}; memory {}",
         memory_mb()
     );
-    for (where_, at, v) in [
-        ("first", 0, 11),
-        ("middle", 100, 13),
-        ("last", 199, 13),
-        ("middle again", 100, 15),
+    budget("200 features: built one by one", median(builds), 3000);
+    // Measured once each: a change invalidates what the next would reuse.
+    for (where_, at, v, limit_ms) in [
+        ("first", 0, 11, Some(1000)),
+        ("middle", 100, 13, Some(600)),
+        ("last", 199, 13, None),
+        ("middle again", 100, 15, None),
     ] {
         let before = s.features().evaluation_count();
         let (took, r) = timed(
@@ -208,6 +222,9 @@ fn a_part_of_200_features() {
             s.features().evaluation_count() - before,
             r.errors.len()
         );
+        if let Some(limit_ms) = limit_ms {
+            budget(&format!("200 features: change {where_}"), took, limit_ms);
+        }
     }
     let evaluated = s.features().evaluation_count();
     let mut undo = [Duration::ZERO; 3];
@@ -242,16 +259,21 @@ fn a_part_of_200_features() {
         .0;
         assert_eq!(s.features().evaluation_count() - before, 1);
     }
-    budget("200 features: change last", median(last), 1000);
+    budget("200 features: change last", median(last), 30);
     let mut added = [Duration::ZERO; 3];
     for (i, took) in added.iter_mut().enumerate() {
+        let c = circle(&mut s, 290.0, 40.0 + 20.0 * i as f64, 4.0);
         let before = s.features().evaluation_count();
         let start = Instant::now();
-        insert(&mut s, "prim.block", json!({"dx": 1 + i, "dy": 1, "dz": 1}));
+        insert(&mut s, "part.pad", json!({"profile": c, "length": 14}));
         *took = start.elapsed();
         assert_eq!(s.features().evaluation_count() - before, 1);
     }
-    budget("200 features: insert one more", median(added), 1000);
+    budget(
+        "200 features: insert one more sketch-based",
+        median(added),
+        30,
+    );
     let (undo, _) = timed(&mut s, "edit.undo", json!({}));
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("p.mfd");
@@ -267,9 +289,8 @@ fn a_part_of_200_features() {
     assert!(defects(&s).is_empty());
 }
 
-#[test]
-#[ignore = "AUDIT timing"]
-fn a_30_by_30_hole_pattern() {
+/// A 310 mm plate with one hole: the session, the pad and the pocket.
+fn plate_with_a_hole() -> (Session, u64, u64) {
     let mut s = part();
     let base = sketch(&mut s, json!(2));
     run(
@@ -284,15 +305,53 @@ fn a_30_by_30_hole_pattern() {
         "part.pocket",
         json!({"profile": c, "length": 5, "reverse": true}),
     );
-    for n in [10, 20, 30] {
-        let t = Instant::now();
-        let r = s.execute_json(
-            "feature.insert",
-            &json!({"kind":"part.rect_pattern","params":{
-            "object": pocket, "direction_1":[1,0,0], "instances_1": n, "spacing_1": 10,
-            "direction_2":[0,1,0], "instances_2": n, "spacing_2": 10}}),
+    (s, pad, pocket)
+}
+
+fn pattern(s: &mut Session, pocket: u64, n: u32) -> (Duration, Result<mf_session::Report, String>) {
+    let start = Instant::now();
+    let r = s.execute_json(
+        "feature.insert",
+        &json!({"kind":"part.rect_pattern","params":{
+        "object": pocket, "direction_1":[1,0,0], "instances_1": n, "spacing_1": 10,
+        "direction_2":[0,1,0], "instances_2": n, "spacing_2": 10}}),
+    );
+    (start.elapsed(), r.map_err(|e| e.to_string()))
+}
+
+#[test]
+#[ignore = "AUDIT timing"]
+fn a_30_by_30_hole_pattern_within_budget() {
+    let mut took = [[Duration::ZERO; 3]; 3];
+    for run_at in 0..3 {
+        let (mut s, pad, pocket) = plate_with_a_hole();
+        let (create, r) = pattern(&mut s, pocket, 30);
+        assert!(r.unwrap().errors.is_empty());
+        let (mass, _) = timed(&mut s, "measure.mass_properties", json!({"node": 5}));
+        let (change, r) = timed(
+            &mut s,
+            "feature.set_param",
+            json!({"node": pad, "name":"length","value":6}),
         );
-        let took = t.elapsed();
+        assert!(r.errors.is_empty());
+        took[0][run_at] = create;
+        took[1][run_at] = change;
+        took[2][run_at] = mass;
+    }
+    // One boolean operation that cuts 900 loops into a single face costs
+    // about a second; the two budgets below leave headroom over that.
+    budget("30x30 holes: change the pad", median(took[1]), 1500);
+    budget("30x30 holes: mass properties", median(took[2]), 50);
+    // Last: most of this one is the boolean operation of the kernel.
+    budget("30x30 holes: create", median(took[0]), 2000);
+}
+
+#[test]
+#[ignore = "AUDIT timing"]
+fn a_30_by_30_hole_pattern() {
+    let (mut s, pad, pocket) = plate_with_a_hole();
+    for n in [10, 20, 30] {
+        let (took, r) = pattern(&mut s, pocket, n);
         match r {
             Ok(r) => {
                 println!(
@@ -424,7 +483,7 @@ fn a_product_of_10000_instances_of_a_stage_2_part() {
     budget(
         "10,000 instances inserted one by one",
         start.elapsed(),
-        10_000,
+        6_000,
     );
     s.scene().unwrap();
     let mut one = [Duration::ZERO; 3];
@@ -494,7 +553,7 @@ fn ten_thousand_parameters() {
     budget(
         "10,000 parameters created one by one",
         start.elapsed(),
-        60_000,
+        2_000,
     );
     let one = median([
         create(&mut s, 10_001),

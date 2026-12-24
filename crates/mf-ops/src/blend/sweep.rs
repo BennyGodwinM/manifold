@@ -6,6 +6,9 @@ use mf_math::{DVec2, DVec3, Frame, Interval, Tol};
 
 use super::section::{Cut, Section};
 
+use crate::reason::{Cause, Reason};
+use mf_geom::Mm;
+
 /// `t` is the distance along frame `z` (linear) or the angle about it
 /// (revolved); the section coordinates are `(x, y)` or `(radius, height)`.
 #[derive(Debug, Clone, Copy)]
@@ -65,15 +68,17 @@ impl Sweep {
     }
 
     /// The trim line through the section point `q`, parametrised by `t`.
-    pub fn rail(&self, q: DVec2, tol: &Tol) -> Result<Curve3, String> {
+    pub fn rail(&self, q: DVec2, tol: &Tol) -> Result<Curve3, Reason> {
         let f = self.frame();
         match self {
             Sweep::Linear(_) => Line3::new(self.point(q, 0.0), f.z)
                 .map(Curve3::Line)
-                .map_err(|e| e.to_string()),
+                .map_err(|e| Reason::Geometry {
+                    cause: Cause::geom(&e),
+                }),
             Sweep::Revolved(_) => {
                 if q.x <= tol.linear {
-                    return Err("radius is too large: a trim line shrinks to the axis".into());
+                    return Err(Reason::ShrinksToAxis);
                 }
                 let frame = Frame {
                     origin: f.origin + f.z * q.y,
@@ -81,13 +86,15 @@ impl Sweep {
                 };
                 Circle3::new(frame, q.x)
                     .map(Curve3::Circle)
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| Reason::Geometry {
+                        cause: Cause::geom(&e),
+                    })
             }
         }
     }
 
     /// The section curve at `t`, running from side 0 to side 1.
-    pub fn section(&self, s: &Section, t: f64) -> Result<(Curve3, Interval), String> {
+    pub fn section(&self, s: &Section, t: f64) -> Result<(Curve3, Interval), Reason> {
         match s.cut {
             Cut::Arc {
                 centre,
@@ -105,21 +112,27 @@ impl Sweep {
                     y,
                     z: x.cross(y),
                 };
-                let c = Circle3::new(frame, radius).map_err(|e| e.to_string())?;
+                let c = Circle3::new(frame, radius).map_err(|e| Reason::Geometry {
+                    cause: Cause::geom(&e),
+                })?;
                 Ok((Curve3::Circle(c), Interval::new(0.0, sweep.abs())))
             }
             Cut::Segment { .. } => {
                 let (a, b) = (self.point(s.ends[0], t), self.point(s.ends[1], t));
-                let l = Line3::through(a, b).map_err(|e| e.to_string())?;
+                let l = Line3::through(a, b).map_err(|e| Reason::Geometry {
+                    cause: Cause::geom(&e),
+                })?;
                 Ok((Curve3::Line(l), Interval::new(0.0, a.distance(b))))
             }
         }
     }
 
     /// The blend surface and whether its face normal opposes the surface's.
-    pub fn surface(&self, s: &Section, convex: bool, tol: &Tol) -> Result<(Surface, bool), String> {
+    pub fn surface(&self, s: &Section, convex: bool, tol: &Tol) -> Result<(Surface, bool), Reason> {
         let f = self.frame();
-        let geom = |e: mf_geom::GeomError| e.to_string();
+        let geom = |e: mf_geom::GeomError| Reason::Geometry {
+            cause: Cause::geom(&e),
+        };
         match (self, s.cut) {
             (Sweep::Linear(_), Cut::Arc { centre, radius, .. }) => {
                 let x = self
@@ -146,11 +159,10 @@ impl Sweep {
             }
             (Sweep::Revolved(_), Cut::Arc { centre, radius, .. }) => {
                 if centre.x <= radius + tol.linear {
-                    return Err(format!(
-                        "not supported: a radius of {radius} this close to the axis (ball centre {} from it) \
-                         needs a self-intersecting torus",
-                        centre.x
-                    ));
+                    return Err(Reason::TooCloseToAxis {
+                        radius: Mm(radius),
+                        distance: Mm(centre.x),
+                    });
                 }
                 let frame = Frame {
                     origin: f.origin + f.z * centre.y,
@@ -162,14 +174,14 @@ impl Sweep {
             (Sweep::Revolved(_), Cut::Segment { normal }) => {
                 let [a, b] = s.ends;
                 if a.x <= tol.linear || b.x <= tol.linear {
-                    return Err("the chamfer reaches the axis".into());
+                    return Err(Reason::ChamferReachesAxis);
                 }
                 let frame = Frame {
                     origin: f.origin + f.z * a.y,
                     ..f
                 };
                 if (b.y - a.y).abs() <= tol.linear {
-                    return Err("not supported: a flat ring chamfer face".into());
+                    return Err(Reason::FlatRing);
                 }
                 if (b.x - a.x).abs() <= tol.linear {
                     let c = Cylinder::new(frame, a.x).map_err(geom)?;

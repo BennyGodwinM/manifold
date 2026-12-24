@@ -8,6 +8,12 @@ use crate::nurbs::ops::Hom;
 use crate::point::{Point, angle_between, segment_distance};
 use mf_math::Tol;
 
+/// A gap this small a share of the linear tolerance is as good as touching:
+/// further starting points cannot change the answer.
+const SETTLED_GAP: f64 = 1e-3;
+/// Rounding allowance at the ends of a cell, as a share of its width.
+const CELL_SLACK: f64 = 1e-6;
+
 #[derive(Clone)]
 pub(crate) struct Piece<P: Point> {
     pub lo: f64,
@@ -225,7 +231,7 @@ pub(crate) fn project<P: Point>(
             if best.is_none_or(|b| found.1 < b.1) {
                 best = Some(found);
             }
-            if found.1 <= 1e-3 * tol.linear {
+            if found.1 <= SETTLED_GAP * tol.linear {
                 return best;
             }
         }
@@ -236,6 +242,6 @@ pub(crate) fn project<P: Point>(
 /// Whether `x` lies in the cell `[lo, hi]`, allowing for rounding. A local
 /// solve may wander out of its cell; only a root inside it settles the cell.
 pub(crate) fn within(x: f64, lo: f64, hi: f64) -> bool {
-    let slack = 1e-6 * (hi - lo);
+    let slack = CELL_SLACK * (hi - lo);
     x >= lo - slack && x <= hi + slack
 }

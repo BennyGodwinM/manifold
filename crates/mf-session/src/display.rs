@@ -217,10 +217,10 @@ pub(crate) fn refresh(
             splits.insert(node.id, split);
         }
     }
-    let share: HashMap<NodeId, ShapeKey> = splits
-        .values()
-        .flat_map(|s| s.groups.iter().copied())
-        .collect();
+    let mut share: HashMap<NodeId, Vec<ShapeKey>> = HashMap::new();
+    for &(node, key) in splits.values().flat_map(|s| &s.groups) {
+        share.entry(node).or_default().push(key);
+    }
     let mut fresh = Vec::new();
     let mut bodies = Vec::new();
     for &id in &set {
@@ -294,7 +294,9 @@ pub(crate) fn refresh(
         } else {
             next.entry.fingerprint = fingerprint();
             if enclosing_body(doc, features, node.id).is_some() {
-                next.entry.keys.extend(share.get(&node.id));
+                next.entry
+                    .keys
+                    .extend(share.get(&node.id).into_iter().flatten().copied());
             } else if kind == Produces::Solid {
                 let output = doc.output(node.id);
                 if let Some(s) = old
@@ -356,6 +358,7 @@ pub(crate) fn shown_of(
 pub(crate) fn solids(
     doc: &Document,
     features: &FeatureRegistry,
+    cache: &mut ShapeCache,
 ) -> (HashMap<NodeId, ShapeKey>, BTreeMap<ShapeKey, Arc<Body>>) {
     let mut keys = HashMap::new();
     let mut bodies = BTreeMap::new();
@@ -368,7 +371,7 @@ pub(crate) fn solids(
             solid_output(doc, node.id)
         };
         if let Some((_, body)) = found {
-            match ShapeKey::of(body) {
+            match cache.key_of(body) {
                 Ok(key) => {
                     keys.insert(node.id, key);
                     bodies.insert(key, body.clone());

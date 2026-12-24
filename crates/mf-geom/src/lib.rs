@@ -27,6 +27,8 @@ pub mod measure;
 pub mod nurbs;
 pub mod point;
 pub mod project;
+pub mod reason;
+pub mod reasons;
 mod sample;
 pub mod surface;
 
@@ -45,6 +47,8 @@ pub use limits::SolveOptions;
 pub use nurbs::arc::{arc_angle_to_param, arc_param_to_angle};
 pub use point::Point;
 pub use project::{CurveProjection, SurfaceProjection};
+pub use reason::{Field, Mm, Rad, Value};
+pub use reasons::Reason;
 pub use surface::{
     Cone, Cylinder, NurbsSurface, ParamSurface, Plane, Sphere, Surface, SurfaceDerivs, Torus,
 };

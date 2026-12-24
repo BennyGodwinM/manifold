@@ -8,6 +8,13 @@ use super::patch::{Patch, project};
 use crate::limits::SolveOptions;
 use crate::surface::{ParamSurface, Surface};
 
+/// Tolerances of length below which a piece is no overlap: each of its ends
+/// may be off by one.
+const SHORTEST: f64 = 2.0;
+
+/// Bisection steps: enough to halve an interval down to `f64` resolution.
+const BISECTIONS: usize = 60;
+
 /// Where a point of the curve falls on the surface.
 #[derive(Clone, Copy)]
 pub(crate) struct Foot {
@@ -134,7 +141,7 @@ fn cuts(curve: &Arc<DVec3>, target: &Target, opts: &SolveOptions) -> Vec<f64> {
             let on = target.on(&last.1) || target.on(&next.1);
             if on && key(&last.1) != key(&next.1) {
                 let (mut lo, mut hi) = (last.0, next.0);
-                for _ in 0..60 {
+                for _ in 0..BISECTIONS {
                     let mid = 0.5 * lo + 0.5 * hi;
                     if key(&foot(mid)) == key(&last.1) {
                         lo = mid;
@@ -179,7 +186,7 @@ pub(crate) fn overlaps(
             continue;
         };
         let length: f64 = samples.windows(2).map(|s| s[0].0.distance(s[1].0)).sum();
-        if length <= 2.0 * tol.linear {
+        if length <= SHORTEST * tol.linear {
             continue;
         }
         let add = |list: &mut Vec<Interval>| match list.last_mut() {

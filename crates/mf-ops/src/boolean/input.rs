@@ -13,6 +13,16 @@ use super::Cx;
 use super::local::Maps;
 use crate::error::OpsError;
 
+use crate::limits::{MEET, MISSED};
+
+use crate::reason::{Face, Reason};
+
+/// Cells of the point grid are this many tolerances wide, so that a lookup
+/// visits at most the eight cells round a point.
+const CELL: f64 = 64.0;
+/// Share of an edge's length by which its range is widened for the search.
+const RANGE_SHARE: f64 = 1e-3;
+
 /// Vertices merged within the tolerance, on a grid so that the order of
 /// insertion alone decides which point represents a cluster.
 pub(crate) struct Pool {
@@ -34,7 +44,7 @@ impl Pool {
         Pool {
             points: Vec::new(),
             grid: HashMap::new(),
-            cell: 64.0 * tol,
+            cell: CELL * tol,
             tol,
             tree: Bvh::default(),
         }
@@ -74,7 +84,7 @@ impl Pool {
         let mut best: Option<(f64, usize)> = None;
         // Neighbouring cells that a point within twice the tolerance could be
         // in; a cell is many tolerances wide.
-        let reach = 4.0 * self.tol + 4.0 * f64::EPSILON * p.abs().max_element();
+        let reach = MEET * self.tol + MEET * f64::EPSILON * p.abs().max_element();
         let span = |x: f64, k: i64| {
             let low = k as f64 * self.cell;
             let from = if x - low <= reach { -1 } else { 0 };
@@ -158,7 +168,7 @@ fn edge_in(cx: &Cx, body: &Body, id: EdgeId, ends: [usize; 2]) -> Result<EdgeIn,
         curve: e.curve.clone(),
         range: e.range,
         ends,
-        bounds: bounds.inflate(4.0 * cx.tol.linear),
+        bounds: bounds.inflate(MEET * cx.tol.linear),
     })
 }
 
@@ -173,9 +183,13 @@ fn edges_of(loops: &[Vec<Use>]) -> Vec<(usize, bool)> {
 }
 
 impl FaceIn {
-    pub fn describe(&self) -> String {
-        let body = if self.body == 0 { "first" } else { "second" };
-        format!("face {} of the {body} body", self.id)
+    pub fn describe(&self) -> Face {
+        let id = self.id.0;
+        if self.body == 0 {
+            Face::OfFirst { id }
+        } else {
+            Face::OfSecond { id }
+        }
     }
 
     /// The window widened a little in non-periodic directions, so that a curve
@@ -183,7 +197,7 @@ impl FaceIn {
     pub fn wide_window(&self, linear: f64) -> (Interval, Interval) {
         let (du, dv) = self.surface.domain();
         let widen = |r: Interval, d: Interval, period: Option<f64>| {
-            let margin = 1e-3 * r.length() + 10.0 * linear;
+            let margin = RANGE_SHARE * r.length() + MISSED * linear;
             let mut out = Interval {
                 lo: r.lo - margin,
                 hi: r.hi + margin,
@@ -256,7 +270,7 @@ impl Model {
 fn broken(cx: &Cx) -> OpsError {
     OpsError::InvalidInput {
         operation: cx.op,
-        reason: "an input body is inconsistent".to_owned(),
+        reason: Reason::Inconsistent,
     }
 }
 
@@ -359,7 +373,7 @@ impl Model {
             reversed: face.reversed,
             name: face.name,
             window,
-            bounds: bounds.inflate(4.0 * cx.tol.linear),
+            bounds: bounds.inflate(MEET * cx.tol.linear),
             edges: edges_of(&loops),
             loop_boxes: OnceCell::new(),
             loops,

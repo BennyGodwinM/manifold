@@ -6,6 +6,19 @@ use mf_topo::{Body, EdgeId, FaceId};
 
 use super::Cx;
 
+/// Sweeps allowed to the Jacobi eigenvalue iteration; it converges in a few.
+const JACOBI_SWEEPS: usize = 32;
+
+/// Off-diagonal size at which the Jacobi rotations of a 3x3 matrix of unit
+/// normals are done: machine rounding.
+const DIAGONAL: f64 = 1e-15;
+/// Share of the tolerance below which a Newton step no longer moves the point.
+const SETTLED: f64 = 1e-3;
+/// Tolerances of angle within which two normals are the same constraint.
+const SAME_NORMAL: f64 = 10.0;
+/// Share of the tolerance within which a solved vertex lies on a surface.
+const ON_SURFACE: f64 = 0.5;
+
 /// Most Gauss-Newton steps for one vertex.
 const STEPS: usize = 40;
 /// Directions weaker than this (relative to the strongest) count as free.
@@ -71,14 +84,14 @@ pub(super) fn tangent_edge(cx: &Cx, body: &Body, id: EdgeId) -> Option<[FaceId; 
         Some(if face.reversed { -n } else { n })
     };
     let (m, n) = (normal(a)?, normal(b)?);
-    (m.cross(n).length() <= 10.0 * cx.angle() && m.dot(n) > 0.0).then_some([a, b])
+    (m.cross(n).length() <= SAME_NORMAL * cx.angle() && m.dot(n) > 0.0).then_some([a, b])
 }
 
 /// Eigenvalues and eigenvectors of a symmetric matrix by Jacobi rotations.
 fn eigen(m: DMat3) -> ([f64; 3], [DVec3; 3]) {
     let mut a = m.to_cols_array_2d();
     let mut v = DMat3::IDENTITY.to_cols_array_2d();
-    for _ in 0..32 {
+    for _ in 0..JACOBI_SWEEPS {
         let mut off = 0.0;
         for (p, q) in [(0, 1), (0, 2), (1, 2)] {
             let x = a[p][q];
@@ -106,7 +119,7 @@ fn eigen(m: DMat3) -> ([f64; 3], [DVec3; 3]) {
                 v[q][k] = s * l + c * r;
             }
         }
-        if off <= 1e-15 {
+        if off <= DIAGONAL {
             break;
         }
     }
@@ -146,7 +159,7 @@ pub(super) fn meet(
     start: DVec3,
 ) -> Option<DVec3> {
     let mut p = start;
-    let small = 1e-3 * cx.tol.linear;
+    let small = SETTLED * cx.tol.linear;
     for _ in 0..STEPS {
         let rows: Vec<(DVec3, f64)> = surfaces
             .iter()
@@ -178,6 +191,6 @@ pub(super) fn meet(
     }
     surfaces
         .iter()
-        .all(|s| signed(s, p, cx.tol).0.abs() <= 0.5 * cx.tol.linear)
+        .all(|s| signed(s, p, cx.tol).0.abs() <= ON_SURFACE * cx.tol.linear)
         .then_some(p)
 }

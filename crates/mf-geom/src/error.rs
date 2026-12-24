@@ -3,18 +3,20 @@
 use mf_math::{FrameError, QuadError, RootError};
 use thiserror::Error;
 
+use crate::reasons::Reason;
+
 /// Errors from building and querying geometry.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum GeomError {
     /// A radius or half angle is out of range or not finite.
     #[error("invalid dimension: {0}")]
-    InvalidDimension(&'static str),
+    InvalidDimension(Reason),
     /// A direction or point is zero or not finite where it must not be.
     #[error("invalid vector: {0}")]
-    InvalidVector(&'static str),
+    InvalidVector(Reason),
     /// NURBS degree, knots, control points or weights are inconsistent.
     #[error("invalid NURBS definition: {0}")]
-    InvalidNurbs(&'static str),
+    InvalidNurbs(Reason),
     /// A parameter range is empty.
     #[error("parameter range is empty")]
     EmptyRange,
@@ -29,14 +31,14 @@ pub enum GeomError {
     LengthOutOfRange(f64),
     /// The result would collapse to a point or otherwise degenerate.
     #[error("degenerate geometry: {0}")]
-    Degenerate(&'static str),
+    Degenerate(Reason),
     /// The result has no exact representation in the requested form.
     #[error("not exactly representable: {0}")]
-    NotRepresentable(&'static str),
+    NotRepresentable(Reason),
     /// An intersection search hit a limit of [`SolveOptions`](crate::SolveOptions)
     /// before it could decide; no partial answer is returned.
     #[error("intersection could not be decided: {0}")]
-    Undecided(&'static str),
+    Undecided(Reason),
     /// A frame or transform is invalid.
     #[error(transparent)]
     Frame(#[from] FrameError),

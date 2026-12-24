@@ -186,6 +186,7 @@ impl Session {
             preview: None,
             warnings: BTreeMap::new(),
             followings: Default::default(),
+            faces: Default::default(),
             spare_mesh_bytes: self.options.result_cache_mb.saturating_mul(1 << 20),
             shown_errors: Default::default(),
             expansion: None,

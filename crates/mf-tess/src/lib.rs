@@ -21,19 +21,42 @@ mod error;
 mod face;
 mod mesh;
 mod options;
+mod reuse;
 pub mod stats;
 
 pub use error::TessError;
 pub use mesh::{FORMAT_VERSION, Mesh};
 pub use options::{DEFAULT_REFERENCE_SIZE, LodSet, TessOptions};
+pub use reuse::{FaceCache, FaceMesh};
 pub use stats::{MeshStats, mesh_stats};
 
 use mf_math::{Aabb3, DVec3};
 use mf_topo::Body;
 use rayon::prelude::*;
+use std::sync::Arc;
+
+/// A mesh together with the face meshes it is made of, in face-id order.
+#[derive(Debug)]
+pub struct Tessellation {
+    /// The mesh of the body.
+    pub mesh: Mesh,
+    /// The mesh of each face.
+    pub faces: Vec<Arc<FaceMesh>>,
+}
 
 /// Meshes a body.
 pub fn tessellate(body: &Body, options: &TessOptions) -> Result<Mesh, TessError> {
+    tessellate_reusing(body, options, None).map(|t| t.mesh)
+}
+
+/// [`tessellate`], taking the faces `cache` already holds from it and adding
+/// the others, so that only faces that changed are triangulated. The result is
+/// the same with and without a cache.
+pub fn tessellate_reusing(
+    body: &Body,
+    options: &TessOptions,
+    mut cache: Option<&mut FaceCache>,
+) -> Result<Tessellation, TessError> {
     options.validate()?;
     let diagonal = body.bounding_box().diagonal().length();
     let options = &options.scaled_to(diagonal);
@@ -50,13 +73,49 @@ pub fn tessellate(body: &Body, options: &TessOptions) -> Result<Mesh, TessError>
     // Collected first so that the reported error is always the first one.
     let samples = samples.into_iter().collect::<Result<Vec<_>, _>>()?;
     let faces: Vec<_> = body.face_ids().collect();
-    let parts: Vec<Result<face::FaceMesh, TessError>> = faces
+    let keys: Vec<_> = match cache {
+        Some(_) => faces
+            .par_iter()
+            .map(|&f| {
+                let plan = &plans[f.index()];
+                reuse::key(body, f, plan, &samples, options.max_points_per_face)
+            })
+            .collect(),
+        None => faces.iter().map(|_| None).collect(),
+    };
+    let found: Vec<Option<Arc<FaceMesh>>> = match cache.as_deref_mut() {
+        Some(cache) => {
+            cache.tick();
+            keys.iter()
+                .map(|k| k.as_ref().and_then(|k| cache.get(k.0)))
+                .collect()
+        }
+        None => faces.iter().map(|_| None).collect(),
+    };
+    let parts: Vec<Result<Arc<FaceMesh>, TessError>> = faces
         .par_iter()
-        .map(|&f| face::mesh_face(body, f, &plans[f.index()], &samples, options))
+        .zip(&found)
+        .map(|(&f, known)| match known {
+            Some(known) => Ok(Arc::clone(known)),
+            None => face::mesh_face(body, f, &plans[f.index()], &samples, options).map(Arc::new),
+        })
         .collect();
+    // Collected first so that the reported error is always the first one.
+    let parts = parts.into_iter().collect::<Result<Vec<_>, _>>()?;
+    if let Some(cache) = cache {
+        for ((key, known), part) in keys.into_iter().zip(&found).zip(&parts) {
+            if let (Some((key, geometry)), None) = (key, known) {
+                cache.put(key, geometry, Arc::clone(part));
+            }
+        }
+    }
     let mut mesh = Mesh::default();
-    for (&id, part) in faces.iter().zip(parts) {
-        let part = part?;
+    let points = parts.iter().map(|p| p.positions.len()).sum();
+    mesh.positions.reserve(points);
+    mesh.normals.reserve(points);
+    mesh.indices
+        .reserve(parts.iter().map(|p| p.triangles.len() * 3).sum());
+    for (&id, part) in faces.iter().zip(&parts) {
         let base = mesh.positions.len();
         let start = mesh.indices.len();
         let total = base + part.positions.len();
@@ -64,8 +123,8 @@ pub fn tessellate(body: &Body, options: &TessOptions) -> Result<Mesh, TessError>
         {
             return Err(TessError::TooLarge);
         }
-        mesh.positions.extend(part.positions);
-        mesh.normals.extend(part.normals);
+        mesh.positions.extend_from_slice(&part.positions);
+        mesh.normals.extend_from_slice(&part.normals);
         let base = base as u32;
         mesh.indices
             .extend(part.triangles.iter().flatten().map(|&i| i + base));
@@ -81,8 +140,8 @@ pub fn tessellate(body: &Body, options: &TessOptions) -> Result<Mesh, TessError>
         let end = u32::try_from(mesh.edge_lines.len()).map_err(|_| TessError::TooLarge)?;
         mesh.edge_ranges.push((id, start as u32..end));
     }
-    mesh.bounds = bounds_of(&mesh.positions, &mesh.edge_lines);
-    Ok(mesh)
+    mesh.compute_bounds();
+    Ok(Tessellation { mesh, faces: parts })
 }
 
 /// Meshes a body at every level of the set, in the set's order.

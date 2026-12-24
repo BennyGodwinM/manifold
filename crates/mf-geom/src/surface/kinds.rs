@@ -8,6 +8,7 @@ use crate::curve::Curve3;
 use crate::error::GeomError;
 use crate::nurbs::arc::arc_angle_to_param;
 use crate::project::SurfaceProjection;
+use crate::reasons::Reason;
 
 /// Any surface.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,9 +160,7 @@ impl Surface {
 
     fn sheared(&self, t: &Transform) -> Result<Surface, GeomError> {
         if !matches!(self, Surface::Sphere(_) | Surface::Torus(_)) {
-            return Err(GeomError::NotRepresentable(
-                "convert a cylinder or cone to NURBS over a range before a non-uniform transform",
-            ));
+            return Err(GeomError::NotRepresentable(Reason::NonUniformTransform));
         }
         let (u, v) = self.domain();
         let out = self.to_nurbs(u, v)?.mapped(|p| t.point(p))?;

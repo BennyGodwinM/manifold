@@ -7,6 +7,10 @@ use super::solve::{Eval, minimise};
 use crate::nurbs::ops::Hom;
 use crate::surface::{NurbsSurface, ParamSurface};
 
+/// A gap this small a share of the linear tolerance is as good as touching:
+/// further starting points cannot change the answer.
+const SETTLED_GAP: f64 = 1e-3;
+
 #[derive(Clone)]
 pub(crate) struct Patch {
     pub u: Interval,
@@ -190,7 +194,7 @@ pub(crate) fn project(
             if best.is_none_or(|b| s.gap < b.1) {
                 best = Some(((s.x[0], s.x[1]), s.gap));
             }
-            if best.is_some_and(|b| b.1 <= 1e-3 * tol.linear) {
+            if best.is_some_and(|b| b.1 <= SETTLED_GAP * tol.linear) {
                 return best;
             }
         }

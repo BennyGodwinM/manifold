@@ -8,6 +8,7 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{FaceName, Origin, Role};
+use crate::reason::Reason;
 
 /// Marks a marker that is a hash (of nested copies, or of numbers too large to
 /// be written out), so that it never equals a written-out one.
@@ -98,15 +99,16 @@ impl<'de> Visitor<'de> for Parts {
     type Value = FaceName;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.piece {
-            "[feature, role, element, piece] with an optional instance"
+        let shape = if self.piece {
+            Reason::PieceNameShape
         } else {
-            "[feature, role, element] with an optional instance"
-        })
+            Reason::FaceNameShape
+        };
+        fmt::Display::fmt(&shape, f)
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<FaceName, A::Error> {
-        let short = || A::Error::custom("a face name is too short");
+        let short = || A::Error::custom(Reason::FaceNameShort);
         let feature: u64 = seq.next_element()?.ok_or_else(short)?;
         let role: Role = seq.next_element()?.ok_or_else(short)?;
         let element: u64 = seq.next_element()?.ok_or_else(short)?;
@@ -117,7 +119,7 @@ impl<'de> Visitor<'de> for Parts {
         };
         let instance: u64 = seq.next_element()?.unwrap_or(0);
         if seq.next_element::<IgnoredAny>()?.is_some() {
-            return Err(A::Error::custom("a face name is too long"));
+            return Err(A::Error::custom(Reason::FaceNameLong));
         }
         Ok(FaceName {
             origin: Origin {

@@ -11,6 +11,12 @@ use super::pcurve::Pcurve;
 use crate::error::OpsError;
 use crate::primitives::{degenerate, line2};
 
+use crate::reason::Reason;
+
+/// Tolerances of surface speed below which a point is a pole of the patch: a
+/// derivative that short has no usable direction.
+const POLE: f64 = 10.0;
+
 impl Build<'_> {
     /// A face bounded by new edges only, its pcurves made continuous; a corner
     /// sphere gets a degenerate coedge at its pole.
@@ -36,7 +42,7 @@ impl Build<'_> {
                 let j = (i + 1) % uses.len();
                 let (e, rev) = &uses[i];
                 let a = pcs[i].0.eval(pcs[i].1.hi);
-                if surface.derivs(a.x, a.y).du.length() > 10.0 * self.cx.tol.linear {
+                if surface.derivs(a.x, a.y).du.length() > POLE * self.cx.tol.linear {
                     continue;
                 }
                 let z = pcs[j].0.eval(pcs[j].1.lo);
@@ -90,8 +96,7 @@ impl Build<'_> {
                         Some((e.points, k))
                     })
                 });
-                let (points, k) =
-                    used.ok_or_else(|| self.cx.invalid("an unused corner curve".into()))?;
+                let (points, k) = used.ok_or_else(|| self.cx.invalid(Reason::UnusedCornerCurve))?;
                 let from = points[usize::from(k == 0)];
                 open.push((
                     self.curves[curve].clone(),
@@ -104,7 +109,7 @@ impl Build<'_> {
             while !open.is_empty() {
                 let last = end(&chain[chain.len() - 1]);
                 let Some(next) = open.iter().position(|u| start(u) == last) else {
-                    return Err(self.cx.unsupported("a corner patch does not close".into()));
+                    return Err(self.cx.unsupported(Reason::CornerPatchOpen));
                 };
                 chain.push(open.remove(next));
             }

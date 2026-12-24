@@ -1,6 +1,15 @@
 //! Damped Newton (Levenberg-Marquardt) for small systems `r(x) = 0` with up to
 //! four unknowns and seven residuals, with a numerical Jacobian.
 
+/// Finite difference step as a share of the unknown's scale: the cube-root
+/// of machine epsilon region that suits central differences.
+const DIFFERENCE_STEP: f64 = 1e-6;
+/// Smallest scale an unknown is differenced at, so the step never vanishes.
+const SMALLEST_SCALE: f64 = 1e-3;
+/// Damping at which a step is below `f64` resolution: stop.
+const DAMPING_MAX: f64 = 1e12;
+/// Damping below this is rounding noise: take plain Gauss-Newton steps.
+const DAMPING_MIN: f64 = 1e-10;
 pub(crate) const UNKNOWNS: usize = 4;
 pub(crate) const ROWS: usize = 8;
 
@@ -66,7 +75,7 @@ pub(crate) fn root(
         }
         let mut j = [[0.0; UNKNOWNS]; ROWS];
         for k in 0..n {
-            let h = 1e-6 * scale[k].max(1e-3);
+            let h = DIFFERENCE_STEP * scale[k].max(SMALLEST_SCALE);
             let (mut hi, mut lo) = (x, x);
             hi[k] += h;
             lo[k] -= h;
@@ -88,7 +97,7 @@ pub(crate) fn root(
             break;
         }
         let mut advanced = false;
-        while lambda < 1e12 {
+        while lambda < DAMPING_MAX {
             let mut a = normal;
             for (i, row) in a.iter_mut().enumerate().take(n) {
                 row[i] += lambda * top;
@@ -105,12 +114,16 @@ pub(crate) fn root(
                     slow = if after > 0.8 * before { slow + 1 } else { 0 };
                     x = next;
                     r = trial;
-                    lambda = if lambda < 1e-10 { 0.0 } else { lambda * 0.1 };
+                    lambda = if lambda < DAMPING_MIN {
+                        0.0
+                    } else {
+                        lambda * 0.1
+                    };
                     advanced = true;
                     break;
                 }
             }
-            lambda = (lambda * 10.0).max(1e-10);
+            lambda = (lambda * 10.0).max(DAMPING_MIN);
         }
         if !advanced || slow >= 8 {
             break;

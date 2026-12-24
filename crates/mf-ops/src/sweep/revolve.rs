@@ -18,6 +18,18 @@ use super::{Placed, check, name, planar_face};
 use crate::error::OpsError;
 use crate::primitives::{bad, check_frame, finish, geom, span};
 
+use crate::reason::Reason;
+use mf_geom::Rad;
+
+/// Samples per span at which the side of the axis is checked.
+const SPAN_SAMPLES: i32 = 4;
+/// Samples along a curve at which crossing the axis is checked.
+const CURVE_SAMPLES: i32 = 16;
+
+/// Times the square root of tolerance times length: how far a curve touching
+/// the axis may dip within tolerance of it.
+const TOUCH_REACH: f64 = 4.0;
+
 pub(super) const OP: &str = "revolve";
 
 /// The axis frame (`x` radial at longitude zero, `z` along the axis) and the
@@ -77,7 +89,7 @@ pub fn revolve(
     let d = axis_dir
         .try_normalize()
         .filter(|_| axis_point.is_finite())
-        .ok_or_else(|| bad(OP, "axis is zero or not finite"))?;
+        .ok_or_else(|| bad(OP, Reason::BadAxis))?;
     let sweep = end_angle - start_angle;
     if !(start_angle.is_finite()
         && end_angle.is_finite()
@@ -86,7 +98,10 @@ pub fn revolve(
     {
         return Err(bad(
             OP,
-            "angles must satisfy start < end <= start + one turn",
+            Reason::BadTurnAngles {
+                start: Rad(start_angle),
+                end: Rad(end_angle),
+            },
         ));
     }
     let full = sweep >= TAU - tol.angular;
@@ -188,8 +203,11 @@ fn farthest(rings: &[Ring]) -> f64 {
     let mut best: f64 = 0.0;
     for s in rings.iter().flat_map(|r| &r.segs) {
         for w in s.curve.breaks(s.range).windows(2) {
-            for k in 0..=4 {
-                let r = s.curve.eval(w[0] + (w[1] - w[0]) * f64::from(k) / 4.0).x;
+            for k in 0..=SPAN_SAMPLES {
+                let r = s
+                    .curve
+                    .eval(w[0] + (w[1] - w[0]) * f64::from(k) / f64::from(SPAN_SAMPLES))
+                    .x;
                 if r.abs() > best.abs() {
                     best = r;
                 }
@@ -217,7 +235,7 @@ fn on_one_side(ring: &Ring, tol: &Tol) -> Result<(), OpsError> {
         if flat[i] {
             continue;
         }
-        let crosses = || bad(OP, format!("profile curve {} crosses the axis", s.element));
+        let crosses = || bad(OP, Reason::CrossesAxis { curve: s.element });
         let b = geom(OP, s.curve.bounding_box(s.range))?;
         if b.min.x > tol.linear {
             continue;
@@ -236,10 +254,14 @@ fn on_one_side(ring: &Ring, tol: &Tol) -> Result<(), OpsError> {
             ),
         )?;
         let length = geom(OP, s.curve.length(s.range, tol))?;
-        let slack = 4.0 * (tol.linear * length).sqrt();
+        let slack = TOUCH_REACH * (tol.linear * length).sqrt();
         let at_end = |p: DVec2| p.distance(s.start()) <= slack || p.distance(s.end()) <= slack;
-        let negative =
-            (0..=16).any(|k| s.curve.eval(s.range.lerp(f64::from(k) / 16.0)).x < -tol.linear);
+        let negative = (0..=CURVE_SAMPLES).any(|k| {
+            s.curve
+                .eval(s.range.lerp(f64::from(k) / f64::from(CURVE_SAMPLES)))
+                .x
+                < -tol.linear
+        });
         if negative || !found.overlaps.is_empty() {
             return Err(crosses());
         }
@@ -250,10 +272,7 @@ fn on_one_side(ring: &Ring, tol: &Tol) -> Result<(), OpsError> {
     for i in 0..n {
         let prev = (i + n - 1) % n;
         if ring.points[i].x.abs() <= tol.linear && !flat[i] && !flat[prev] {
-            return Err(bad(
-                OP,
-                "profile touches the axis at a single point (between curves)",
-            ));
+            return Err(bad(OP, Reason::TouchesAxisAtPoint));
         }
     }
     // A closed curve touching the axis away from its start was rejected above;

@@ -16,6 +16,7 @@ use crate::entity::{BodyKind, Coedge, Face, Loop};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
 use crate::name::FaceName;
+use crate::reason::Reason;
 
 const NONE: u32 = u32::MAX;
 
@@ -182,7 +183,7 @@ impl<'a> Splice<'a> {
         let base = self.kept.base;
         let d = &base.data;
         let Some(&l) = d.faces[from.index()].loops.get(rank) else {
-            self.builder.broken(Entity::Face(from), "no such loop");
+            self.builder.broken(Entity::Face(from), Reason::NoSuchLoop);
             return false;
         };
         let data = self.builder.data_mut();
@@ -199,8 +200,7 @@ impl<'a> Splice<'a> {
                 Some(e) => {
                     let taken = self.edges[e.index()];
                     if taken == NONE {
-                        self.builder
-                            .broken(Entity::Edge(e), "edge not taken before its face");
+                        self.builder.broken(Entity::Edge(e), Reason::EdgeNotTaken);
                         return false;
                     }
                     out.edge = Some(EdgeId(taken));

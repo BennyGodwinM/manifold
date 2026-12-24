@@ -12,6 +12,10 @@ use super::meet::Arc;
 use super::strip::Strip;
 use crate::error::OpsError;
 
+use crate::limits::{MEET, MISSED};
+
+use crate::reason::Reason;
+
 /// A curve closing a blend face; `from` is at `range.lo`.
 pub(crate) struct EndCurve {
     pub curve: Curve3,
@@ -51,7 +55,7 @@ pub(crate) struct Plan {
 
 impl Plan {
     pub fn point(&mut self, cx: &Cx, v: VertexId, p: DVec3) -> usize {
-        let near = |&(w, q): &(VertexId, DVec3)| w == v && q.distance(p) <= 4.0 * cx.tol.linear;
+        let near = |&(w, q): &(VertexId, DVec3)| w == v && q.distance(p) <= MEET * cx.tol.linear;
         if let Some(i) = self.points.iter().position(near) {
             return i;
         }
@@ -81,21 +85,16 @@ impl Plan {
     ) -> Result<(), OpsError> {
         let e = body.edge(edge).ok_or_else(|| cx.no_edge(edge))?;
         if e.start == e.end {
-            return Err(cx.unsupported(format!("closed edge {edge} ends at a blended corner")));
+            return Err(cx.unsupported(Reason::ClosedEdgeAtCorner { edge }));
         }
         let end = usize::from(e.end == vertex);
         let at = self.points[p].1;
         let off = e.curve.closest_point(at, cx.tol).distance;
-        if off > 10.0 * cx.tol.linear {
-            return Err(cx.invalid(format!(
-                "a trim line misses edge {edge} next to vertex {vertex}: \
-                 the radius is too large or the faces there cannot be blended"
-            )));
+        if off > MISSED * cx.tol.linear {
+            return Err(cx.invalid(Reason::TrimMisses { edge, vertex }));
         }
         match self.moved.insert((edge, end), p) {
-            Some(old) if old != p => Err(cx.invalid(format!(
-                "two blends shorten edge {edge} to different points (unequal setbacks)"
-            ))),
+            Some(old) if old != p => Err(cx.invalid(Reason::UnequalShortening { edge })),
             _ => Ok(()),
         }
     }

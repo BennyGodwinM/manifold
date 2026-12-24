@@ -12,6 +12,12 @@ use super::split::Graph;
 use super::trace::trace;
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+
+/// Least height, in parameter space, at which a degenerate side is told apart
+/// from the line it is split on; parameters are angles or lengths near one.
+const LEVEL: f64 = 1e-6;
+
 /// Samples per curved pcurve when measuring areas.
 const SAMPLES: usize = 48;
 
@@ -76,10 +82,9 @@ struct Plan {
 }
 
 fn no_pcurve(cx: &Cx, face: &FaceIn) -> OpsError {
-    cx.unsupported(format!(
-        "no parameter-space curve for an edge of {}",
-        face.describe()
-    ))
+    cx.unsupported(Reason::NoPcurve {
+        face: face.describe(),
+    })
 }
 
 /// Whether each coedge of a face, loop by loop, follows its own edge.
@@ -184,7 +189,7 @@ fn degenerate(
     for p in arrivals {
         let f = (p.x - a.x) / (b.x - a.x);
         let clear = |x: f64| (p.x - x).abs() > eps.x;
-        if f > 0.0 && f < 1.0 && clear(a.x) && clear(b.x) && (p.y - a.y).abs() <= eps.y.max(1e-6) {
+        if f > 0.0 && f < 1.0 && clear(a.x) && clear(b.x) && (p.y - a.y).abs() <= eps.y.max(LEVEL) {
             stops.push(f);
         }
     }
@@ -192,8 +197,8 @@ fn degenerate(
     stops.dedup_by(|x, y| (*x - *y).abs() * (b.x - a.x).abs() <= eps.x);
     for w in stops.windows(2) {
         let (p, q) = (a.lerp(b, w[0]), a.lerp(b, w[1]));
-        let (pcurve, range) = line_piece(p, q, u.shift)
-            .ok_or_else(|| cx.unsupported("a degenerate side cannot be split"))?;
+        let (pcurve, range) =
+            line_piece(p, q, u.shift).ok_or_else(|| cx.unsupported(Reason::DegenerateSide))?;
         out.push(Half {
             edge: None,
             reversed: false,

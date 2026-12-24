@@ -16,6 +16,14 @@ use super::split::Graph;
 use super::{Cx, Op};
 use crate::error::OpsError;
 
+use crate::limits::MEET;
+
+use crate::reason::{Cause, Reason};
+
+/// Scale of the step off a touching point, times the square root of the
+/// tolerance: far enough for curved faces that touch to part by more than it.
+const STEP_OFF: f64 = 30.0;
+
 /// Whether two surfaces tangent along `range` of a curve stay on their own
 /// sides of each other: on both sides of the curve, at three places along it,
 /// the first surface is away from the second in the same direction.
@@ -26,7 +34,7 @@ pub(crate) fn non_crossing(
     range: Interval,
     tol: &Tol,
 ) -> bool {
-    let step = 30.0 * tol.linear.sqrt();
+    let step = STEP_OFF * tol.linear.sqrt();
     let foot = |s: &Surface, p: DVec3| {
         let r = s.closest_point(p, tol);
         (s.eval(r.u, r.v), s.normal(r.u, r.v))
@@ -97,10 +105,7 @@ pub(crate) fn whole(
 /// Two bodies that share no volume and no face, as the lumps of one.
 fn lumps(cx: &Cx, g: &Graph, a: &Body, b: &Body) -> Result<Body, OpsError> {
     if !g.touch.is_empty() && !cx.opts.allow_touching_lumps {
-        return Err(cx.unsupported(
-            "the bodies touch from outside: their union would not be manifold \
-             (BooleanOptions::allow_touching_lumps keeps them as separate lumps)",
-        ));
+        return Err(cx.unsupported(Reason::TouchingOutside));
     }
     let body =
         Body::merge(&[a.clone(), b.clone()], cx.tol).map_err(|source| OpsError::Topology {
@@ -108,7 +113,9 @@ fn lumps(cx: &Cx, g: &Graph, a: &Body, b: &Body) -> Result<Body, OpsError> {
             source,
         })?;
     if let Some(d) = body.check(cx.tol).first() {
-        return Err(cx.unsupported(format!("the two lumps do not make a valid body ({d})")));
+        return Err(cx.unsupported(Reason::LumpsInvalid {
+            cause: Cause::defect(Some(d)),
+        }));
     }
     Ok(body)
 }
@@ -122,7 +129,7 @@ pub(crate) fn self_touch(
     kept: &[(usize, &[Vec<Half>])],
     pieces_of: &[usize],
 ) -> Result<(), OpsError> {
-    let near = 4.0 * cx.tol.linear;
+    let near = MEET * cx.tol.linear;
     // Boxes of the graph edges: an edge is near a point only within its box.
     let boxes: Vec<Option<Aabb3>> = if g.touch.is_empty() {
         Vec::new()
@@ -192,12 +199,10 @@ pub(crate) fn self_touch(
             }
         }
         if let (Some(a), Some(&b)) = (through, others.first()) {
-            return Err(cx.unsupported(format!(
-                "the result would not be manifold: a wall would have zero thickness \
-                 where {} and {} touch",
-                m.faces[a].describe(),
-                m.faces[b].describe()
-            )));
+            return Err(cx.unsupported(Reason::ZeroWall {
+                first: m.faces[a].describe(),
+                second: m.faces[b].describe(),
+            }));
         }
     }
     Ok(())

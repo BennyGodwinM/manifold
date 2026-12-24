@@ -5,6 +5,7 @@
 mod blend_common;
 
 use blend_common::*;
+use mf_ops::Cause;
 use mf_ops::{ChamferSpec, chamfer_edges, fillet_edges, primitives};
 use mf_topo::{Body, EdgeId};
 
@@ -70,20 +71,31 @@ fn four_chamfers_leave_a_ridge_or_a_point() {
     cut("pyramid", &post, &top, 3.0, 288.0, [9, 16, 9]);
 }
 
+/// The width the two blends of a refused pair overlap by.
+fn overlap(e: &mf_ops::OpsError) -> Option<f64> {
+    match e {
+        mf_ops::OpsError::InvalidInput {
+            reason: mf_ops::Reason::BlendsOverlap { over, .. },
+            ..
+        } => Some(over.0),
+        _ => None,
+    }
+}
+
 #[test]
 fn overlapping_blends_say_by_how_much() {
     let b = rib();
     let long = edges(&b, &LONG);
     let spec = ChamferSpec::Distance(4.0);
     let e = chamfer_edges(&b, &long, spec, &tol(), &options()).unwrap_err();
-    assert!(e.to_string().contains("overlap by 2:"), "{e}");
+    assert_eq!(overlap(&e), Some(2.0), "{e}");
     let spec = ChamferSpec::TwoDistances(1.0, 5.5);
     let e = chamfer_edges(&b, &long, spec, &tol(), &options());
     if let Err(e) = e {
-        assert!(e.to_string().contains("overlap by"), "{e}");
+        assert_eq!(Cause::ops(&e).code(), "ops.blend.overlap", "{e}");
     }
     let e = fillet_edges(&b, &long, 4.0, &tol(), &options()).unwrap_err();
-    assert!(e.to_string().contains("overlap by 2:"), "{e}");
+    assert_eq!(overlap(&e), Some(2.0), "{e}");
     let e = fillet_edges(&b, &long, 3.0, &tol(), &options()).unwrap_err();
-    assert!(e.to_string().contains("full-round"), "{e}");
+    assert_eq!(Cause::ops(&e).code(), "ops.blend.face_used_up", "{e}");
 }

@@ -8,14 +8,13 @@ use super::conic::Conic;
 use super::{Curve2, Curve3, Nurbs, ParamCurve, full_turn};
 use crate::error::GeomError;
 use crate::project::CurveProjection;
+use crate::reasons::Reason;
 
 fn check_radii(major: f64, minor: f64) -> Result<(), GeomError> {
     positive(major)?;
     positive(minor)?;
     if minor > major {
-        return Err(GeomError::InvalidDimension(
-            "minor radius exceeds the major radius",
-        ));
+        return Err(GeomError::InvalidDimension(Reason::MinorAboveMajor));
     }
     Ok(())
 }
@@ -92,7 +91,7 @@ impl TryFrom<Ellipse2Data> for Ellipse2 {
     type Error = GeomError;
     fn try_from(d: Ellipse2Data) -> Result<Self, GeomError> {
         if (d.x_dir.length() - 1.0).abs() > Tol::default().angular {
-            return Err(GeomError::InvalidVector("ellipse x direction must be unit"));
+            return Err(GeomError::InvalidVector(Reason::DirectionNotUnit));
         }
         let mut e = Ellipse2::new(d.center, d.x_dir, d.major, d.minor, d.clockwise)?;
         e.x_dir = d.x_dir;
@@ -105,7 +104,7 @@ impl Ellipse3 {
     pub fn new(frame: Frame, major: f64, minor: f64) -> Result<Self, GeomError> {
         check_radii(major, minor)?;
         if !frame.origin.is_finite() {
-            return Err(GeomError::InvalidVector("centre is not finite"));
+            return Err(GeomError::InvalidVector(Reason::PointNotFinite));
         }
         Ok(Ellipse3 {
             frame,
@@ -155,9 +154,9 @@ impl Ellipse2 {
         check_radii(major, minor)?;
         let x_dir = x_dir
             .try_normalize()
-            .ok_or(GeomError::InvalidVector("x direction is zero"))?;
+            .ok_or(GeomError::InvalidVector(Reason::DirectionZero))?;
         if !center.is_finite() {
-            return Err(GeomError::InvalidVector("centre is not finite"));
+            return Err(GeomError::InvalidVector(Reason::PointNotFinite));
         }
         Ok(Ellipse2 {
             center,

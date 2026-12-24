@@ -12,6 +12,9 @@ use super::{Cx, ShellDirection, rebuild, surfaces};
 use crate::boolean::{BooleanOptions, subtract};
 use crate::error::OpsError;
 
+use crate::reason::{Cause, Reason};
+use mf_geom::Mm;
+
 /// The element of a wall grown from a face whose element it shares with a face
 /// of another origin: the low half stays the outer face's element, the high
 /// half tells the origins apart (and has its top bit set).
@@ -75,7 +78,7 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
         if t > 0.0 {
             Ok(())
         } else {
-            Err(cx.invalid(format!("the thickness must be positive, got {t}")))
+            Err(cx.invalid(Reason::ThicknessNotPositive { thickness: Mm(t) }))
         }
     };
     positive(thickness)?;
@@ -86,14 +89,14 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
         is_open[id.0 as usize] = true;
     }
     if is_open.iter().all(|&o| o) {
-        return Err(cx.invalid("every face is open: there would be no wall"));
+        return Err(cx.invalid(Reason::AllFacesOpen));
     }
     let mut wall = vec![thickness; n];
     for &(id, t) in &cx.opts.overrides {
         cx.known(body, id)?;
         positive(t)?;
         if is_open[id.0 as usize] {
-            return Err(cx.invalid(format!("face {id} is open and cannot have a thickness")));
+            return Err(cx.invalid(Reason::OpenFaceThickness { face: id.0 }));
         }
         wall[id.0 as usize] = t;
     }
@@ -126,9 +129,9 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
         ..BooleanOptions::default()
     };
     let result = subtract(&keep, &cutter, cx.tol, &opts).map_err(|e| {
-        cx.invalid(format!(
-            "the wall could not be cut (the thickness may be too large for the part): {e}"
-        ))
+        cx.invalid(Reason::WallNotCut {
+            cause: Cause::ops(&e),
+        })
     })?;
     let defects = if result.is_checked(cx.tol) && !cx.opts.full_check {
         Vec::new()
@@ -137,6 +140,8 @@ pub(super) fn run(cx: &Cx, body: &Body, open: &[FaceId], thickness: f64) -> Resu
     };
     match defects.first() {
         None => Ok(result),
-        Some(d) => Err(cx.invalid(format!("the result would be invalid ({d})"))),
+        Some(d) => Err(cx.invalid(Reason::ShellInvalidResult {
+            cause: Cause::defect(Some(d)),
+        })),
     }
 }

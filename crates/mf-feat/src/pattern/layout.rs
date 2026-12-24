@@ -7,6 +7,7 @@ use mf_diag::{msg, msg::Msg};
 use mf_doc::Value;
 use mf_math::{DVec3, Tol, Transform};
 
+use crate::kernel;
 use crate::kinds::expected;
 
 /// One copy to make.
@@ -122,7 +123,7 @@ pub(super) fn circular(
         .iter()
         .map(|&(k, c)| {
             let turn = Transform::rotation(axis, step * f64::from(k - 1))
-                .map_err(|e| msg!("feat.kernel.direction", detail = e.to_string()))?;
+                .map_err(|e| kernel::frame(&e))?;
             let transform = Transform::translation(radial * f64::from(c - 1) - point)
                 .then(&turn)
                 .then(&Transform::translation(point));

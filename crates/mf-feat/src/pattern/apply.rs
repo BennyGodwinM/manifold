@@ -13,6 +13,7 @@ use mf_math::{Aabb3, Tol};
 use mf_ops::BooleanOptions;
 use mf_topo::Body;
 use mf_topo::name::instance_marker;
+use rayon::prelude::*;
 
 use super::layout::Instance;
 use crate::combine::{CombineMode, combine};
@@ -64,19 +65,23 @@ pub(super) fn apply(
         CombineMode::Assemble => CombineMode::Add,
         other => other,
     };
-    let mut copies = Vec::with_capacity(instances.len());
-    for Instance { at, transform } in instances {
-        let body = tool
-            .with_instance(instance_marker(feature, at.0, at.1))
-            .transformed(transform, tol)
-            .map_err(|e| at_instance(*at, kernel::topo(&e)))?;
-        let bounds = body.bounding_box();
-        copies.push(Copy {
-            at: *at,
-            body,
-            bounds,
-        });
-    }
+    // In parallel; the first failure in instance order is the one reported.
+    let made: Vec<Result<Copy, Msg>> = instances
+        .par_iter()
+        .map(|Instance { at, transform }| {
+            let body = tool
+                .with_instance(instance_marker(feature, at.0, at.1))
+                .transformed(transform, tol)
+                .map_err(|e| at_instance(*at, kernel::topo(&e)))?;
+            let bounds = body.bounding_box();
+            Ok(Copy {
+                at: *at,
+                body,
+                bounds,
+            })
+        })
+        .collect();
+    let mut copies = made.into_iter().collect::<Result<Vec<_>, _>>()?;
     let gap = CLEARANCE * tol.linear;
     if mode == CombineMode::Remove {
         // What lies clear of the solid takes nothing from it.

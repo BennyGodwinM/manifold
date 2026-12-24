@@ -529,15 +529,15 @@ pub(super) const ENGLISH: &[(&str, &str)] = &[
     ("feat.display.text", "bad text"),
     ("feat.display.trailing", "trailing data"),
     ("feat.shape", "shape: {reason}"),
-    // What the kernel reports, for people. The detail is the kernel's own.
+    // Errors that files written by earlier versions have stored, with the
+    // kernel's text as the detail. Nothing reports these keys any more.
     (
         "feat.kernel.invalid_input",
         "these values give no solid; change the sizes or the profile ({detail})",
     ),
     (
         "feat.kernel.unsupported",
-        "this shape is beyond what can be built yet; change the sizes so that the faces do not \
-         meet that way ({detail})",
+        "this shape is beyond what can be built yet; change the sizes so that the faces do not meet that way ({detail})",
     ),
     (
         "feat.kernel.empty_result",
@@ -549,8 +549,7 @@ pub(super) const ENGLISH: &[(&str, &str)] = &[
     ),
     (
         "feat.kernel.unsound",
-        "the result would not be a sound solid; change the sizes so that faces do not touch \
-         along a line or at a point ({detail})",
+        "the result would not be a sound solid; change the sizes so that faces do not touch along a line or at a point ({detail})",
     ),
     (
         "feat.kernel.not_similarity",
@@ -590,13 +589,13 @@ pub(super) const ENGLISH: &[(&str, &str)] = &[
     ),
     (
         "feat.kernel.undecided",
-        "it cannot be told where two faces meet; change a size or a position slightly \
-         ({detail})",
+        "it cannot be told where two faces meet; change a size or a position slightly ({detail})",
     ),
     (
         "feat.kernel.numeric",
         "the geometry could not be computed; change a size slightly ({detail})",
     ),
+    // A reason of the kernel this version has no words for.
     (
         "feat.kernel.other",
         "the geometry kernel could not do this: {detail}",

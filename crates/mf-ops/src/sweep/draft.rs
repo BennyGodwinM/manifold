@@ -12,6 +12,8 @@ use super::seg::{Ring, Seg};
 use crate::error::OpsError;
 use crate::primitives::{bad, geom, line2};
 
+use crate::reason::Reason;
+
 const OP: &str = "extrude";
 
 /// Direction and rate, per unit offset, of each junction of a ring.
@@ -23,7 +25,7 @@ pub(super) fn miters(ring: &Ring, tol: &Tol) -> Result<Vec<DVec2>, OpsError> {
     {
         return Err(OpsError::Unsupported {
             operation: OP,
-            reason: "draft needs a profile of lines and circular arcs".into(),
+            reason: Reason::DraftNeedsLinesArcs,
         });
     }
     let n = ring.segs.len();
@@ -43,16 +45,16 @@ pub(super) fn miters(ring: &Ring, tol: &Tol) -> Result<Vec<DVec2>, OpsError> {
             if arc && (a.perp_dot(b).abs() > angle || a.dot(b) <= 0.0) {
                 return Err(OpsError::Unsupported {
                     operation: OP,
-                    reason: format!(
-                        "draft of a sharp corner on an arc (curves {} and {})",
-                        prev.element, next.element
-                    ),
+                    reason: Reason::DraftSharpArcCorner {
+                        first: prev.element,
+                        second: next.element,
+                    },
                 });
             }
             let (m, k) = (a.perp(), b.perp());
             let sum = 1.0 + m.dot(k);
             if sum <= tol.angular {
-                return Err(bad(OP, "draft of a profile with a cusp"));
+                return Err(bad(OP, Reason::DraftCusp));
             }
             Ok((m + k) / sum)
         })
@@ -68,12 +70,7 @@ pub(super) fn offset(ring: &Ring, miters: &[DVec2], d: f64, tol: &Tol) -> Result
         .map(|(&p, &m)| p + m * d)
         .collect();
     let n = points.len();
-    let collapse = |element: u64| {
-        bad(
-            OP,
-            format!("draft collapses the profile at curve {element}"),
-        )
-    };
+    let collapse = |element: u64| bad(OP, Reason::DraftCollapsesCurve { curve: element });
     let mut segs = Vec::with_capacity(n);
     for (i, s) in ring.segs.iter().enumerate() {
         let seg = match &s.curve {

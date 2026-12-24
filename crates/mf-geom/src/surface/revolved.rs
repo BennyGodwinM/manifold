@@ -10,6 +10,7 @@ use crate::curve::conic::Conic;
 use crate::curve::{Curve3, ParamCurve};
 use crate::error::GeomError;
 use crate::nurbs::arc::unit_arc;
+use crate::reasons::Reason;
 
 /// Quarter-turn break points of an angular range.
 pub(crate) fn angle_breaks(range: Interval) -> Vec<f64> {
@@ -31,7 +32,7 @@ pub(crate) fn radial(frame: &Frame, u: f64) -> DVec3 {
 /// negative radius turns the frame half a turn.
 pub(crate) fn parallel(frame: &Frame, r: f64, h: f64) -> Result<Curve3, GeomError> {
     if r == 0.0 {
-        return Err(GeomError::Degenerate("iso curve collapses to a point"));
+        return Err(GeomError::Degenerate(Reason::IsoAtAxis));
     }
     let sign = r.signum();
     let placed = Frame {

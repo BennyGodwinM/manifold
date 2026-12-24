@@ -7,6 +7,8 @@ use super::profile::ProfileCurve;
 use crate::error::OpsError;
 use crate::primitives::{bad, geom, span};
 
+use crate::reason::Reason;
+
 /// A curve traversed with increasing parameter. Ellipses are converted to
 /// NURBS, so the curve is a line, a circle or a NURBS.
 #[derive(Debug, Clone)]
@@ -41,16 +43,13 @@ impl Seg {
     pub fn new(op: &'static str, c: &ProfileCurve, tol: &Tol) -> Result<Self, OpsError> {
         let r = c.range;
         if !(r.lo.is_finite() && r.hi.is_finite() && r.lo < r.hi) {
-            return Err(bad(op, format!("curve {} has an empty range", c.element)));
+            return Err(bad(op, Reason::CurveEmptyRange { curve: c.element }));
         }
         let mut curve = c.curve.clone();
         let mut range = r;
         if let Some(p) = curve.period() {
             if range.length() > p + tol.angular {
-                return Err(bad(
-                    op,
-                    format!("curve {} is longer than one turn", c.element),
-                ));
+                return Err(bad(op, Reason::CurveOverOneTurn { curve: c.element }));
             }
             if (range.length() - p).abs() <= tol.angular {
                 range.hi = range.lo + p;
@@ -59,16 +58,13 @@ impl Seg {
         if let Curve2::Nurbs(n) = &curve {
             let d = n.domain();
             if range.lo < d.lo || range.hi > d.hi {
-                return Err(bad(
-                    op,
-                    format!("curve {} range leaves its domain", c.element),
-                ));
+                return Err(bad(op, Reason::CurveLeavesDomain { curve: c.element }));
             }
             curve = Curve2::Nurbs(geom(op, n.sub_curve(range))?);
         }
         let length = geom(op, curve.length(range, tol))?;
         if !(length.is_finite() && length > tol.linear) {
-            return Err(bad(op, format!("curve {} has no length", c.element)));
+            return Err(bad(op, Reason::CurveNoLength { curve: c.element }));
         }
         if c.reversed {
             range = span(
@@ -86,7 +82,7 @@ impl Seg {
             seg.make_nurbs(op)?;
         }
         if !(seg.start().is_finite() && seg.end().is_finite()) {
-            return Err(bad(op, format!("curve {} is not finite", c.element)));
+            return Err(bad(op, Reason::CurveNotFinite { curve: c.element }));
         }
         Ok(seg)
     }

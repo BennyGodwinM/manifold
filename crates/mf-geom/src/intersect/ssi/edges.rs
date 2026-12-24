@@ -7,6 +7,21 @@ use super::pair::{Mode, Pair, Point};
 use super::side::full_period;
 use super::trace::Node;
 use crate::error::GeomError;
+use crate::reasons::Reason;
+
+/// Bisection steps: enough to halve the unit interval down to `f64`
+/// resolution.
+const BISECTIONS: usize = 60;
+/// Share of a side's parameter slack at which a crossing is located.
+const LOCATED: f64 = 1e-3;
+/// Smallest ratio of the metric determinant to the product of its diagonal
+/// for which a surface point is not singular (rounding noise).
+const DEGENERATE_METRIC: f64 = 1e-12;
+/// Parameter slack of a tangent curve, which is located less sharply.
+const TOUCH_SLACK: f64 = 1e-6;
+/// A singular point this close to an end of a chord, as a share of it, is the
+/// end itself.
+const CHORD_END: f64 = 1e-6;
 
 impl Pair {
     /// Point where parameter `k` of side `i` takes the value `c` between two
@@ -21,12 +36,12 @@ impl Pair {
         let (mut lo, mut hi) = (0.0, 1.0);
         let start = a.uv[i][k] - c;
         let mut best = None;
-        for _ in 0..60 {
+        for _ in 0..BISECTIONS {
             let t = 0.5 * (lo + hi);
             let m = self.between(a, b, t, mode)?;
             let value = m.uv[i][k] - c;
             best = Some((t, m));
-            if value.abs() <= 1e-3 * self.sides[i].slack(k) {
+            if value.abs() <= LOCATED * self.sides[i].slack(k) {
                 break;
             }
             if (value > 0.0) == (start > 0.0) {
@@ -53,7 +68,7 @@ impl Pair {
                 let (_, du, dv) = side.extended(n.at.uv[i]);
                 let (e, f, g) = (du.dot(du), du.dot(dv), dv.dot(dv));
                 let det = e * g - f * f;
-                if det <= 1e-12 * e * g {
+                if det <= DEGENERATE_METRIC * e * g {
                     return None;
                 }
                 let (x, y) = (n.dir.dot(du), n.dir.dot(dv));
@@ -127,7 +142,7 @@ impl Pair {
                 // A tangent curve is located less sharply across itself.
                 let slack = match mode {
                     Mode::Crossing => side.slack(k),
-                    Mode::Touching => side.slack(k).max(1e-6),
+                    Mode::Touching => side.slack(k).max(TOUCH_SLACK),
                 };
                 let (from, to) = (a.uv[i][k], b.at.uv[i][k]);
                 let mut values: Vec<(f64, bool)> = Vec::new();
@@ -163,7 +178,7 @@ impl Pair {
                         (0.0, *a)
                     } else {
                         self.crossing((a, &b.at), (i, k), c, mode)
-                            .ok_or(GeomError::Undecided("rectangle edge not located"))?
+                            .ok_or(GeomError::Undecided(Reason::EdgeNotLocated))?
                     };
                     let dir = self.tangent(&m, b.dir).unwrap_or(b.dir);
                     found.push((
@@ -204,7 +219,7 @@ impl Pair {
         for i in 0..2 {
             for s in self.sides[i].singular_points() {
                 let t = (s - a.p).dot(chord) / len2;
-                if !(t > 1e-6 && t < 1.0 - 1e-6)
+                if !(t > CHORD_END && t < 1.0 - CHORD_END)
                     || (a.p + chord * t).distance(s) > 0.25 * len2.sqrt()
                 {
                     continue;

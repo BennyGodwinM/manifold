@@ -6,6 +6,7 @@ mod boolean_common;
 use std::f64::consts::PI;
 
 use boolean_common::*;
+use mf_ops::Cause;
 use mf_ops::{BooleanOptions, OpsError, intersect, subtract, union};
 use mf_topo::Body;
 
@@ -17,7 +18,7 @@ fn empty(a: &Body, b: &Body) {
 fn zero_wall(a: &Body, b: &Body) {
     let e = subtract(a, b, &tol(), &BooleanOptions::default()).unwrap_err();
     println!("declined: {e}");
-    assert!(e.to_string().contains("zero thickness"), "{e}");
+    assert_eq!(Cause::ops(&e).code(), "ops.boolean.zero_wall", "{e}");
 }
 
 /// Outside contact: two lumps, the first body unchanged, nothing in common.

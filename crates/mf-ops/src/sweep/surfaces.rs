@@ -8,6 +8,12 @@ use mf_math::{DVec2, DVec3, Frame, Interval, Tol};
 use crate::error::OpsError;
 use crate::primitives::{geom, span};
 
+/// Cubic pieces a fit starts with: one per quarter turn.
+const FIRST_PIECES: usize = 4;
+
+/// Share of the tolerance that a fitted spline may miss the swept curve by.
+const FIT: f64 = 0.1;
+
 const OP: &str = "revolve";
 /// Most Bezier pieces per quarter turn of a fitted pcurve.
 const MAX_PIECES: usize = 1024;
@@ -77,7 +83,7 @@ pub(super) fn circle_pcurve(
         let slope = quarter * 0.25 / ((0.5 * psi).cos().powi(2) * half_tan);
         (lo + t * quarter, slope)
     };
-    let mut pieces = 4;
+    let mut pieces = FIRST_PIECES;
     loop {
         let h = quarter / pieces as f64;
         let mut x = vec![u.lo];
@@ -100,7 +106,7 @@ pub(super) fn circle_pcurve(
                 }
             }
         }
-        if worst * radius <= 0.1 * tol.linear || pieces >= MAX_PIECES {
+        if worst * radius <= FIT * tol.linear || pieces >= MAX_PIECES {
             knots.extend([u.hi; 4]);
             let n = x.len();
             x[n - 1] = u.hi;

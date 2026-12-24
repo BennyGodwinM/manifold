@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use mf_geom::reason::Mm;
 use mf_geom::{Curve2, ParamCurve, ParamSurface, Surface};
 use mf_math::{Aabb3, DVec2, DVec3, Interval, Tol};
 
@@ -10,10 +11,14 @@ use crate::check_loops::{LoopFault, face_loops, split_vertices};
 use crate::entity::{BodyKind, Coedge, Face};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
-use crate::integrate::{SHELL_ACCURACY, bounded, integrate_face};
+use crate::integrate::{NOISE_ULPS, SHELL_ACCURACY, bounded, integrate_face};
+use crate::reason::Reason;
 
 /// Samples per pcurve when comparing it with its edge.
 const SAMPLES: usize = 8;
+/// Gauss order of the signed area of a loop: exact for the polynomial pcurves
+/// and only its sign is used.
+const AREA_ORDER: usize = 12;
 
 /// The rule a defect breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,14 +68,14 @@ pub enum DefectKind {
 }
 
 /// One broken rule.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Defect {
     /// Which entity.
     pub entity: Entity,
     /// Which rule.
     pub kind: DefectKind,
-    /// Human-readable detail.
-    pub reason: String,
+    /// What is wrong, with the values.
+    pub reason: Reason,
 }
 
 impl fmt::Display for Defect {
@@ -93,11 +98,11 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
-    fn add(&mut self, entity: Entity, kind: DefectKind, reason: impl Into<String>) {
+    fn add(&mut self, entity: Entity, kind: DefectKind, reason: Reason) {
         self.out.push(Defect {
             entity,
             kind,
-            reason: reason.into(),
+            reason,
         });
     }
 
@@ -114,14 +119,17 @@ impl Checker<'_> {
                     self.add(
                         Entity::Vertex(v),
                         DefectKind::VertexOffCurve,
-                        format!("{gap:e} from the end of edge {i}"),
+                        Reason::VertexOffCurve {
+                            gap: Mm(gap),
+                            edge: EdgeId::from_index(i),
+                        },
                     );
                 }
             }
             // A closed edge has coincident ends, so measure through the middle.
             let extent = e.curve.eval(e.range.mid()) - e.curve.eval(e.range.lo);
             if e.range.length() <= 0.0 || extent.length() <= self.tol.linear {
-                self.add(at, DefectKind::DegenerateEdge, "edge has no length");
+                self.add(at, DefectKind::DegenerateEdge, Reason::EdgeNoLength);
             }
         }
     }
@@ -146,7 +154,7 @@ impl Checker<'_> {
         for (i, used) in vertex_used.iter().enumerate() {
             if !used {
                 let at = Entity::Vertex(VertexId::from_index(i));
-                self.add(at, DefectKind::Unused, "vertex is not used");
+                self.add(at, DefectKind::Unused, Reason::VertexUnused);
             }
         }
         for (i, &[forward, backward]) in senses.iter().enumerate() {
@@ -162,7 +170,7 @@ impl Checker<'_> {
                 } else {
                     DefectKind::EdgeUseCount
                 };
-                self.add(at, kind, format!("edge is used {n} times"));
+                self.add(at, kind, Reason::EdgeUseCount { uses: n });
             }
         }
         for (i, c) in d.coedges.iter().enumerate() {
@@ -170,7 +178,7 @@ impl Checker<'_> {
             let at = Entity::Coedge(id);
             let Some(e) = c.edge else {
                 if c.mate.is_some() {
-                    self.add(at, DefectKind::MateMismatch, "degenerate coedge has a mate");
+                    self.add(at, DefectKind::MateMismatch, Reason::DegenerateMate);
                 }
                 continue;
             };
@@ -179,12 +187,9 @@ impl Checker<'_> {
                 if forward + backward == 2 {
                     let same = forward != backward;
                     let (kind, why) = if same {
-                        (
-                            DefectKind::MateSameSense,
-                            "both uses of the edge run the same way",
-                        )
+                        (DefectKind::MateSameSense, Reason::UsesRunSameWay)
                     } else {
-                        (DefectKind::MateMismatch, "mate is missing")
+                        (DefectKind::MateMismatch, Reason::MateMissing)
                     };
                     self.add(at, kind, why);
                 }
@@ -195,14 +200,10 @@ impl Checker<'_> {
                 self.add(
                     at,
                     DefectKind::MateMismatch,
-                    format!("mate {m} is not the other use of edge {e}"),
+                    Reason::MateWrong { mate: m, edge: e },
                 );
             } else if other.reversed == c.reversed {
-                self.add(
-                    at,
-                    DefectKind::MateSameSense,
-                    "mates run the same way along the edge",
-                );
+                self.add(at, DefectKind::MateSameSense, Reason::MatesRunSameWay);
             }
         }
     }
@@ -211,19 +212,11 @@ impl Checker<'_> {
         let face = &self.body.data.faces[id.index()];
         let at = Entity::Face(id);
         let Some((u, v)) = self.body.face_param_bounds(id) else {
-            self.add(
-                at,
-                DefectKind::OutsideDomain,
-                "pcurve bounds cannot be found",
-            );
+            self.add(at, DefectKind::OutsideDomain, Reason::PcurveBounds);
             return;
         };
         if !bounded(&face.surface, u, v) {
-            self.add(
-                at,
-                DefectKind::OutsideDomain,
-                "pcurves span too many periods",
-            );
+            self.add(at, DefectKind::OutsideDomain, Reason::PcurvePeriods);
             return;
         }
         for (rank, &l) in face.loops.iter().enumerate() {
@@ -241,18 +234,18 @@ impl Checker<'_> {
                 LoopFault::SelfIntersection(l, x) => (
                     l,
                     DefectKind::LoopSelfIntersection,
-                    format!("loop meets itself at ({}, {})", x.x, x.y),
+                    Reason::LoopMeetsItself { u: x.x, v: x.y },
                 ),
                 LoopFault::Crossing(l, other, x) => (
                     l,
                     DefectKind::LoopCrossing,
-                    format!("loop meets loop {other} at ({}, {})", x.x, x.y),
+                    Reason::LoopMeetsLoop {
+                        other,
+                        u: x.x,
+                        v: x.y,
+                    },
                 ),
-                LoopFault::Outside(l) => (
-                    l,
-                    DefectKind::InnerLoopOutside,
-                    "inner loop is not inside the outer loop".to_owned(),
-                ),
+                LoopFault::Outside(l) => (l, DefectKind::InnerLoopOutside, Reason::InnerOutside),
             };
             self.add(Entity::Loop(id), kind, reason);
         }
@@ -274,7 +267,9 @@ impl Checker<'_> {
             self.add(
                 at,
                 DefectKind::DuplicateName,
-                format!("name {n:?} is taken"),
+                Reason::NameTaken {
+                    name: format!("{n:?}"),
+                },
             );
         }
     }
@@ -285,7 +280,7 @@ impl Checker<'_> {
             self.add(
                 Entity::Vertex(v),
                 DefectKind::NonManifoldVertex,
-                format!("faces form {fans} separate fans round the vertex"),
+                Reason::SplitVertex { fans },
             );
         }
     }
@@ -295,11 +290,7 @@ impl Checker<'_> {
         let (coedges, winding) = body.loop_uv(id);
         let at = Entity::Loop(id);
         if winding != DVec2::ZERO {
-            self.add(
-                at,
-                DefectKind::LoopOpenInParameterSpace,
-                "loop winds round a periodic direction without a seam",
-            );
+            self.add(at, DefectKind::LoopOpenInParameterSpace, Reason::LoopWinds);
         }
         let n = coedges.len();
         for k in 0..n {
@@ -312,7 +303,7 @@ impl Checker<'_> {
                 self.add(
                     Entity::Coedge(c),
                     DefectKind::LoopNotConnected,
-                    format!("ends at vertex {end}, next starts at vertex {start}"),
+                    Reason::LoopEndVertex { end, start },
                 );
             }
             let a = &body.data.coedges[c.index()];
@@ -330,7 +321,7 @@ impl Checker<'_> {
                 self.add(
                     Entity::Coedge(c),
                     DefectKind::LoopOpenInParameterSpace,
-                    format!("pcurve end is {gap:e} from the next pcurve"),
+                    Reason::PcurveGap { gap: Mm(gap) },
                 );
             }
         }
@@ -349,7 +340,7 @@ impl Checker<'_> {
                     },
                     w[0],
                     w[1],
-                    12,
+                    AREA_ORDER,
                 );
                 area += part.unwrap_or(f64::NAN);
             }
@@ -358,12 +349,12 @@ impl Checker<'_> {
         let wanted = if rank == 0 { 1.0 } else { -1.0 };
         // NaN fails too.
         if outward.is_nan() || outward * wanted <= 0.0 {
-            let role = if rank == 0 { "outer" } else { "inner" };
-            self.add(
-                at,
-                DefectKind::LoopOrientation,
-                format!("{role} loop has signed area {outward:e} about the face normal"),
-            );
+            let reason = if rank == 0 {
+                Reason::OuterTurnsWrong { area: outward }
+            } else {
+                Reason::InnerTurnsWrong { area: outward }
+            };
+            self.add(at, DefectKind::LoopOrientation, reason);
         }
     }
 
@@ -399,14 +390,16 @@ impl Checker<'_> {
             self.add(
                 Entity::Coedge(id),
                 DefectKind::PcurveMismatch,
-                format!("surface point is {mismatch:e} from the edge or vertex"),
+                Reason::SurfaceMismatch { gap: Mm(mismatch) },
             );
         }
         if outside > self.tol.linear {
             self.add(
                 Entity::Coedge(id),
                 DefectKind::OutsideDomain,
-                format!("pcurve is {outside:e} outside the surface domain"),
+                Reason::OutsideDomain {
+                    excess: Mm(outside),
+                },
             );
         }
     }
@@ -441,11 +434,7 @@ impl Checker<'_> {
             }
             let at = Entity::Shell(s);
             if reached != faces.len() || faces.iter().any(|f| seen[f.index()] != stamp) {
-                self.add(
-                    at,
-                    DefectKind::ShellNotConnected,
-                    "faces are not edge-connected",
-                );
+                self.add(at, DefectKind::ShellNotConnected, Reason::ShellNotConnected);
             }
             if body.kind() != BodyKind::Solid {
                 continue;
@@ -477,7 +466,9 @@ impl Checker<'_> {
                 self.add(
                     at,
                     DefectKind::EulerPoincare,
-                    format!("V - E + 2F - L = {euler} is not 2 - 2 * genus"),
+                    Reason::EulerPoincare {
+                        count: euler as f64,
+                    },
                 );
             }
         }
@@ -498,12 +489,22 @@ impl Checker<'_> {
                 .then(|| body.summed_shell_volume(s))
                 .flatten();
             match quick.map_or_else(|| signed_volume(body, s), Ok) {
-                Err(e) => self.add(at, DefectKind::Integration, e.to_string()),
+                Err(e) => self.add(
+                    at,
+                    DefectKind::Integration,
+                    Reason::VolumeFailed {
+                        cause: e.to_string(),
+                    },
+                ),
                 Ok(v) if (void && v < 0.0) || (!void && v > 0.0) => {}
                 Ok(v) => self.add(
                     at,
                     DefectKind::ShellOrientation,
-                    format!("signed volume {v:e} contradicts void = {void}"),
+                    if void {
+                        Reason::VoidTurnedOut { volume: v }
+                    } else {
+                        Reason::ShellTurnedIn { volume: v }
+                    },
                 ),
             }
             let enclosed = || {
@@ -514,11 +515,7 @@ impl Checker<'_> {
                 })
             };
             if void && !enclosed() {
-                self.add(
-                    at,
-                    DefectKind::ShellOrientation,
-                    "void is not inside an outer shell",
-                );
+                self.add(at, DefectKind::ShellOrientation, Reason::VoidNotEnclosed);
             }
         }
     }
@@ -530,7 +527,7 @@ fn signed_volume(body: &Body, shell: ShellId) -> Result<f64, TopoError> {
     let b = body.shell_bounding_box(shell);
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
-    let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+    let noise = NOISE_ULPS * f64::EPSILON * (1.0 + centre.length() / size);
     let mut volume = 0.0;
     for &f in body.faces_of_shell(shell) {
         let flux = match flat_flux(body, f, centre) {
@@ -647,7 +644,7 @@ impl Body {
             loops,
         };
         if self.data.faces.is_empty() {
-            c.add(Entity::Body, DefectKind::Empty, "body has no faces");
+            c.add(Entity::Body, DefectKind::Empty, Reason::NoFaces);
         }
         let t = crate::timing::scope("check a edges");
         c.edges();
@@ -677,7 +674,7 @@ impl Body {
                 c.add(
                     Entity::Body,
                     DefectKind::ShellOrientation,
-                    "solid has no outer shell (inside out)",
+                    Reason::NoOuterShell,
                 );
             }
         }

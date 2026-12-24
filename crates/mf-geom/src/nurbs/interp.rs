@@ -6,6 +6,7 @@ use super::basis::{basis_derivs, find_span};
 use crate::error::GeomError;
 use crate::limits::MAX_DEGREE;
 use crate::point::Point;
+use crate::reasons::Reason;
 
 /// Returns `(knots, control points)` over the domain `[0, 1]`.
 pub(crate) fn interpolate<P: Point>(
@@ -16,20 +17,16 @@ pub(crate) fn interpolate<P: Point>(
     let n = data.len();
     let p = degree;
     if p == 0 || p > MAX_DEGREE || n <= p {
-        return Err(GeomError::InvalidNurbs(
-            "interpolation needs 1 <= degree < number of points",
-        ));
+        return Err(GeomError::InvalidNurbs(Reason::InterpolationDegree));
     }
     if data.iter().any(|q| !q.is_finite()) {
-        return Err(GeomError::InvalidVector(
-            "interpolation point is not finite",
-        ));
+        return Err(GeomError::InvalidVector(Reason::PointNotFinite));
     }
     let mut params = vec![0.0; n];
     for i in 1..n {
         let chord = (data[i] - data[i - 1]).length();
         if chord <= tol.linear {
-            return Err(GeomError::Degenerate("consecutive points coincide"));
+            return Err(GeomError::Degenerate(Reason::InterpolationCoincident));
         }
         params[i] = params[i - 1] + chord;
     }
@@ -55,7 +52,7 @@ pub(crate) fn interpolate<P: Point>(
             let col = span - p + j;
             if v != 0.0 {
                 if col + p < i || col > i + p {
-                    return Err(GeomError::Degenerate("interpolation system is singular"));
+                    return Err(GeomError::Degenerate(Reason::InterpolationSingular));
                 }
                 band[i * width + col + p - i] = v;
             }
@@ -65,7 +62,7 @@ pub(crate) fn interpolate<P: Point>(
     for k in 0..n {
         let pivot = band[k * width + p];
         if !pivot.is_finite() || pivot.abs() <= f64::MIN_POSITIVE {
-            return Err(GeomError::Degenerate("interpolation system is singular"));
+            return Err(GeomError::Degenerate(Reason::InterpolationSingular));
         }
         for i in k + 1..n.min(k + p + 1) {
             let f = band[i * width + k + p - i] / pivot;

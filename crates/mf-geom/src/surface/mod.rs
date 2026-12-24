@@ -25,6 +25,10 @@ use crate::limits::{MAX_GRID, ROUNDING_ULPS};
 use crate::measure::integrate_grid;
 use crate::project::SurfaceProjection;
 
+/// Grid cells per direction of the first area estimate that scales the
+/// integration tolerance.
+const ESTIMATE_CELLS: u32 = 4;
+
 /// Point and partial derivatives of a surface.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SurfaceDerivs {
@@ -149,10 +153,10 @@ pub trait ParamSurface {
             d.du.cross(d.dv).length()
         };
         let mut estimate = 0.0;
-        for i in 0..4 {
-            for j in 0..4 {
-                let u = u_range.lerp((2 * i + 1) as f64 / 8.0);
-                let v = v_range.lerp((2 * j + 1) as f64 / 8.0);
+        for i in 0..ESTIMATE_CELLS {
+            for j in 0..ESTIMATE_CELLS {
+                let u = u_range.lerp((2 * i + 1) as f64 / (2 * ESTIMATE_CELLS) as f64);
+                let v = v_range.lerp((2 * j + 1) as f64 / (2 * ESTIMATE_CELLS) as f64);
                 estimate += jacobian(u, v) / 16.0;
             }
         }

@@ -12,6 +12,22 @@ use super::input::FaceIn;
 use super::region::{holds, inside, loop_box, param_step};
 use crate::error::OpsError;
 
+use crate::reason::{Face, Reason};
+
+/// Steps along two curves leaving a corner in the same direction, as fractions
+/// of their ranges, at which their turning is compared, nearest first.
+const TURN_STEPS: [f64; 4] = [0.0, 0.02, 0.2, 0.6];
+/// Shortest step, as a fraction, at which two curves can be told apart.
+const TELLING_STEP: f64 = 0.02;
+
+/// Parameter steps within which two points of a face are the same.
+const SAME_STEPS: f64 = 64.0;
+/// Turning angles (radians) that differ by no more than this are equal.
+const SAME_TURN: f64 = 1e-12;
+/// A circle pcurve closer than this to a full turn (radians) and larger than
+/// this radius encloses area on its own.
+const FULL_CIRCLE_SLACK: f64 = 1e-6;
+
 /// Nodes of the arrangement: a vertex at one place of the parameter plane.
 fn nodes(halves: &[Half], eps: DVec2) -> Vec<[usize; 2]> {
     let mut seen: std::collections::BTreeMap<usize, Vec<(DVec2, usize)>> = Default::default();
@@ -20,7 +36,7 @@ fn nodes(halves: &[Half], eps: DVec2) -> Vec<[usize; 2]> {
         let list = seen.entry(v).or_default();
         let found = list.iter().find(|(q, _)| {
             let d = (p - *q).abs();
-            d.x <= 64.0 * eps.x && d.y <= 64.0 * eps.y
+            d.x <= SAME_STEPS * eps.x && d.y <= SAME_STEPS * eps.y
         });
         if let Some(&(_, n)) = found {
             return n;
@@ -65,9 +81,10 @@ fn choose(
     if let &[only] = out {
         return Some(only);
     }
+    // Ends of parameter curves this close (in parameter units) are one corner.
     const SAME: f64 = 1e-7;
     let measure = |i: usize| {
-        for step in [0.0, 0.02, 0.2, 0.6] {
+        for step in TURN_STEPS {
             let a = turn(back, &halves[i], clockwise, step, unit);
             if a > SAME && a < TAU - SAME {
                 return (a, step);
@@ -84,10 +101,10 @@ fn choose(
                 if (a - b).abs() > SAME {
                     a < b
                 } else {
-                    let far = step.max(other).max(0.02);
+                    let far = step.max(other).max(TELLING_STEP);
                     let x = turn(back, &halves[i], clockwise, far, unit);
                     let y = turn(back, &halves[j], clockwise, far, unit);
-                    if (x - y).abs() <= 1e-12 {
+                    if (x - y).abs() <= SAME_TURN {
                         return None;
                     }
                     x < y
@@ -122,7 +139,10 @@ pub(crate) fn area(cycle: &[Half]) -> f64 {
 fn circle_turn(cycle: &[Half]) -> Option<f64> {
     match cycle {
         [h] => match &h.pcurve {
-            Curve2::Circle(c) if h.range.length() >= TAU - 1e-6 && c.radius() > 1e-6 => {
+            Curve2::Circle(c)
+                if h.range.length() >= TAU - FULL_CIRCLE_SLACK
+                    && c.radius() > FULL_CIRCLE_SLACK =>
+            {
                 Some(if c.clockwise() { -1.0 } else { 1.0 })
             }
             _ => None,
@@ -139,7 +159,7 @@ pub(crate) fn trace(
     halves: Vec<Half>,
     mut twin: Vec<Option<usize>>,
 ) -> Result<Vec<Vec<Vec<Half>>>, OpsError> {
-    let fail = |what: &str| cx.unsupported(format!("{}: {what}", face.describe()));
+    let fail = |why: fn(Face) -> Reason| cx.unsupported(why(face.describe()));
     let eps = param_step(&face.surface, face.window, cx.tol.linear);
     let ends = nodes(&halves, eps);
     twin.resize(halves.len(), None);
@@ -193,12 +213,12 @@ pub(crate) fn trace(
                 .map(|v| v.iter().copied().filter(|&j| twin[i] != Some(j)).collect())
                 .unwrap_or_default();
             let next = choose(&halves, &back, &out, clockwise, unit)
-                .ok_or_else(|| fail("its loops cannot be traced (tangential edges)"))?;
+                .ok_or_else(|| fail(|face| Reason::LoopsTangential { face }))?;
             if next == start {
                 break;
             }
             if used[next] {
-                return Err(fail("its loops cannot be traced"));
+                return Err(fail(|face| Reason::LoopsUntraceable { face }));
             }
             i = next;
         }
@@ -220,7 +240,7 @@ pub(crate) fn trace(
         } else if a < 0.0 {
             holes.push((c, loop_));
         } else {
-            return Err(fail("a loop encloses no area"));
+            return Err(fail(|face| Reason::LoopNoArea { face }));
         }
     }
     let mut out: Vec<Vec<Vec<Half>>> = outers.iter().map(|o| vec![o.2.clone()]).collect();
@@ -244,7 +264,7 @@ pub(crate) fn trace(
             })
             .min_by(|a, b| a.1.1.total_cmp(&b.1.1))
             .map(|(k, _)| k)
-            .ok_or_else(|| fail("a hole lies in no outer loop"))?;
+            .ok_or_else(|| fail(|face| Reason::HoleWithoutOuter { face }))?;
         out[owner].push(hole);
     }
     Ok(out)

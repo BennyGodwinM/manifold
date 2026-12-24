@@ -14,6 +14,10 @@ use super::pcurve::{Pcurve, in_window, pcurve};
 use super::region::{Place, curve_distance};
 use crate::error::OpsError;
 
+use crate::limits::{BESIDE, MEET, ROUNDING};
+
+use crate::reason::Reason;
+
 /// An edge of the result graph.
 pub(crate) struct GraphEdge {
     pub curve: Curve3,
@@ -64,7 +68,7 @@ impl Store {
     /// The graph edge equal to this curve piece, if there is one.
     fn find(&self, cx: &Cx, curve: &Curve3, range: Interval, ends: [usize; 2]) -> Option<usize> {
         let key = [ends[0].min(ends[1]), ends[0].max(ends[1])];
-        let near = 4.0 * cx.tol.linear;
+        let near = MEET * cx.tol.linear;
         let list = self.by_ends.get(&key).into_iter().flatten();
         list.copied().find(|&i| {
             let e = &self.edges[i];
@@ -123,8 +127,8 @@ fn points_on(
             operation: cx.op,
             source,
         })?
-        .inflate(4.0 * cx.tol.linear);
-    let near = 2.0 * cx.tol.linear;
+        .inflate(MEET * cx.tol.linear);
+    let near = BESIDE * cx.tol.linear;
     let mut out = Vec::new();
     for v in m.pool.within(&bounds) {
         let p = m.pool.points[v];
@@ -185,14 +189,14 @@ fn curve_pieces(
     c: &IntersectionCurve,
 ) -> Result<Vec<(Interval, [usize; 2])>, OpsError> {
     let period = c.curve.period();
-    let whole = period.is_some_and(|p| c.range.length() >= p - 1e-9);
+    let whole = period.is_some_and(|p| c.range.length() >= p - ROUNDING);
     m.pool.index();
     let mut stops;
     if whole {
         // Closed: run from one vertex round to itself.
         stops = points_on(cx, m, &c.curve, c.range, [None, None])?;
         let start = c.curve.eval(c.range.lo);
-        let near = 2.0 * cx.tol.linear;
+        let near = BESIDE * cx.tol.linear;
         let at_start = m.pool.first_near(start, near);
         if let Some(v) = at_start {
             stops.insert(0, (c.range.lo, v));
@@ -219,7 +223,7 @@ fn curve_pieces(
             hi: w[1].0,
         };
         let mid = c.curve.eval(range.mid());
-        let short = w[0].1 == w[1].1 && mid.distance(m.pool.points[w[0].1]) <= 4.0 * cx.tol.linear;
+        let short = w[0].1 == w[1].1 && mid.distance(m.pool.points[w[0].1]) <= MEET * cx.tol.linear;
         if !short && range.hi > range.lo {
             out.push((range, [w[0].1, w[1].1]));
         }
@@ -244,10 +248,9 @@ fn covered(cx: &Cx, m: &Model, faces: [usize; 2], points: [DVec3; 3]) -> Result<
     }
     match mixed {
         None => Ok(true),
-        Some(f) => Err(cx.unsupported(format!(
-            "an intersection curve leaves {} between two vertices",
-            m.faces[f].describe()
-        ))),
+        Some(f) => Err(cx.unsupported(Reason::CurveLeavesFace {
+            face: m.faces[f].describe(),
+        })),
     }
 }
 
@@ -288,11 +291,10 @@ pub(crate) fn split(cx: &Cx, m: &mut Model, cuts: Cuts) -> Result<Graph, OpsErro
                     }
                     let [a, b] = pair.faces.map(|f| &m.faces[f]);
                     if !non_crossing(&a.surface, &b.surface, &c.curve, range, cx.tol) {
-                        return Err(cx.unsupported(format!(
-                            "{} and {} are tangent along a curve",
-                            a.describe(),
-                            b.describe()
-                        )));
+                        return Err(cx.unsupported(Reason::TangentAlongCurve {
+                            first: a.describe(),
+                            second: b.describe(),
+                        }));
                     }
                     contacts.push((c.curve.clone(), range));
                     continue;
@@ -329,10 +331,9 @@ pub(crate) fn split(cx: &Cx, m: &mut Model, cuts: Cuts) -> Result<Graph, OpsErro
                 let found = pcurve(&face.surface, &e.curve, e.range, cx.tol)
                     .and_then(|pc| in_window(&face.surface, face.window, pc, cx.tol));
                 i.pcurve = Some(found.ok_or_else(|| {
-                    cx.unsupported(format!(
-                        "no parameter-space curve on {} for an intersection edge",
-                        face.describe()
-                    ))
+                    cx.unsupported(Reason::NoIntersectionPcurve {
+                        face: face.describe(),
+                    })
                 })?);
             }
         }

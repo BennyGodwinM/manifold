@@ -11,6 +11,7 @@ use crate::entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
 use crate::name::{FaceName, Origin, assign};
+use crate::reason::Reason;
 use crate::splice::Kept;
 
 /// One coedge of a loop being added; see the crate conventions.
@@ -117,7 +118,7 @@ impl BodyBuilder {
         let id = LoopId::from_index(self.data.loops.len());
         let n = coedges.len();
         if face.index() >= self.data.faces.len() || n == 0 {
-            self.broken(Entity::Face(face), "unknown face or empty loop");
+            self.broken(Entity::Face(face), Reason::UnknownFaceOrEmptyLoop);
             return id;
         }
         let base = self.data.coedges.len();
@@ -155,7 +156,7 @@ impl BodyBuilder {
         id
     }
 
-    pub(crate) fn broken(&mut self, entity: Entity, reason: &'static str) {
+    pub(crate) fn broken(&mut self, entity: Entity, reason: Reason) {
         self.error
             .get_or_insert(TopoError::Structure { entity, reason });
     }

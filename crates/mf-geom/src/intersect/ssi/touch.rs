@@ -9,7 +9,52 @@ use mf_math::{DVec2, DVec3};
 use super::newton::{ROWS, Vector, root};
 use super::pair::{Mode, Pair, Point};
 use crate::error::GeomError;
+use crate::reasons::Reason;
 use crate::surface::Surface;
+
+/// Newton steps for a height over an analytic surface (quadratic convergence
+/// needs far fewer).
+const HEIGHT_STEPS: usize = 30;
+/// A normal line meeting the surface with a smaller cosine than this is
+/// treated as grazing it.
+const GRAZING: f64 = 1e-3;
+/// Newton step, as a share of the model scale, that no longer changes a height.
+const HEIGHT_STEP_GOAL: f64 = 1e-15;
+/// Residual asked of the height solve over a NURBS, as a share of the scale.
+const HEIGHT_GOAL: f64 = 1e-14;
+/// Iterations of the height solve over a NURBS.
+const HEIGHT_ITERATIONS: usize = 50;
+/// Share of the linear tolerance to which a height must be solved.
+const HEIGHT_ACCEPT: f64 = 1e-2;
+/// Residual asked of the contact point solve, as a share of the scale.
+const CONTACT_GOAL: f64 = 1e-12;
+/// Residual above this share of the scale means no contact point was found.
+const CONTACT_ACCEPT: f64 = 1e-6;
+/// Radius of the probing circle as a share of the local surface size.
+const PROBE_RADIUS: f64 = 4e-3;
+/// Offset of the sample angles, to miss symmetric directions.
+const SAMPLE_PHASE: f64 = 0.0137;
+/// Height differences below this share of the scale are rounding noise.
+const HEIGHT_NOISE: f64 = 1e-11;
+/// Share of the largest height difference that counts as clearly signed.
+const CLEAR_SIGN: f64 = 1e-4;
+/// Bisection steps for the direction of a ray: down to `f64` resolution of an
+/// angle between two samples.
+const RAY_BISECTIONS: usize = 50;
+/// Smallest height, as a share of the largest, above which the contact is an
+/// isolated point.
+const ISOLATED: f64 = 2e-2;
+/// Golden section steps for the flattest direction.
+const SECTION_STEPS: usize = 40;
+/// Sine of the angle between the normals below which a followed point is still
+/// tangent.
+const STILL_TANGENT: f64 = 1e-5;
+/// Probes around a near miss; a fixed fan that seeds Newton.
+const NEAR_MISS_PROBES: usize = 8;
+/// Smallest reach of a cone ruling across the tangent plane (rounding noise).
+const NO_REACH: f64 = 1e-12;
+/// Rounding allowance on a cosine at one.
+const COSINE_SLACK: f64 = 1e-9;
 
 /// Samples of the height difference on a circle around a contact.
 const SAMPLES: usize = 72;
@@ -46,15 +91,15 @@ impl Heights<'_> {
         let side = &self.pair.sides[i];
         if !side.is_nurbs() {
             let mut h = 0.0;
-            for _ in 0..30 {
+            for _ in 0..HEIGHT_STEPS {
                 let f = side.field(x + n * h)?;
                 let slope = f.grad.dot(n);
-                if slope.abs() < 1e-3 {
+                if slope.abs() < GRAZING {
                     return None;
                 }
                 let step = f.g / slope;
                 h -= step;
-                if step.abs() <= 1e-15 * self.pair.scale.max(1.0) {
+                if step.abs() <= HEIGHT_STEP_GOAL * self.pair.scale.max(1.0) {
                     break;
                 }
             }
@@ -68,9 +113,9 @@ impl Heights<'_> {
             r
         };
         let scale = [side.u.length(), side.v.length(), self.radius, 0.0];
-        let goal = 1e-14 * self.pair.scale.max(1.0);
-        let found = root(3, f, [uv.x, uv.y, 0.0, 0.0], scale, goal, 50);
-        (found.error <= 1e-2 * self.pair.tol.linear).then_some(found.x[2])
+        let goal = HEIGHT_GOAL * self.pair.scale.max(1.0);
+        let found = root(3, f, [uv.x, uv.y, 0.0, 0.0], scale, goal, HEIGHT_ITERATIONS);
+        (found.error <= HEIGHT_ACCEPT * self.pair.tol.linear).then_some(found.x[2])
     }
 
     fn difference(&self, x: DVec3) -> Option<f64> {
@@ -136,9 +181,9 @@ pub(crate) fn collinear(pair: &Pair, x0: Vector) -> Option<(Point, f64)> {
     if b.is_nurbs() {
         (scale[2], scale[3]) = (b.u.length(), b.v.length());
     }
-    let goal = 1e-12 * pair.scale.max(1.0);
+    let goal = CONTACT_GOAL * pair.scale.max(1.0);
     let found = root(n, f, x0, scale, goal, pair.max_iterations);
-    if found.error.is_nan() || found.error > 1e-6 * pair.scale {
+    if found.error.is_nan() || found.error > CONTACT_ACCEPT * pair.scale {
         return None;
     }
     let point = pair.point(found.x, None);
@@ -148,11 +193,11 @@ pub(crate) fn collinear(pair: &Pair, x0: Vector) -> Option<(Point, f64)> {
 /// Classifies the contact at a point of both surfaces with parallel normals.
 /// Also returns the heights needed to seed loops around a near miss.
 pub(crate) fn classify(pair: &Pair, at: Point) -> Result<Touch, GeomError> {
-    let flat = GeomError::Undecided("surfaces touch too flatly to resolve");
+    let flat = GeomError::Undecided(Reason::TouchTooFlat);
     let n = at.n[0];
     let e1 = perpendicular(n);
     let e2 = n.cross(e1);
-    let radius = 4e-3 * local_size(pair, at.p);
+    let radius = PROBE_RADIUS * local_size(pair, at.p);
     let h = Heights {
         pair,
         at,
@@ -161,18 +206,20 @@ pub(crate) fn classify(pair: &Pair, at: Point) -> Result<Touch, GeomError> {
         radius,
     };
     let base = h.difference(at.p).ok_or(flat.clone())?;
-    let angle = |i: usize| TAU * i as f64 / SAMPLES as f64 + 0.0137;
+    let angle = |i: usize| TAU * i as f64 / SAMPLES as f64 + SAMPLE_PHASE;
     let mut d = Vec::with_capacity(SAMPLES);
     for i in 0..SAMPLES {
         d.push(h.around(angle(i)).ok_or(flat.clone())? - base);
     }
     let top = d.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    if top.is_nan() || top <= 1e-11 * pair.scale.max(1.0) {
+    if top.is_nan() || top <= HEIGHT_NOISE * pair.scale.max(1.0) {
         return Err(flat);
     }
     let zone = radius * (pair.tol.linear / top).sqrt();
     let touch = |contact| Touch { at, contact, zone };
-    let clear: Vec<usize> = (0..SAMPLES).filter(|&i| d[i].abs() > 1e-4 * top).collect();
+    let clear: Vec<usize> = (0..SAMPLES)
+        .filter(|&i| d[i].abs() > CLEAR_SIGN * top)
+        .collect();
     let mut rays = Vec::new();
     for (k, &i) in clear.iter().enumerate() {
         let j = clear[(k + 1) % clear.len()];
@@ -183,7 +230,7 @@ pub(crate) fn classify(pair: &Pair, at: Point) -> Result<Touch, GeomError> {
         if hi < lo {
             hi += TAU;
         }
-        for _ in 0..50 {
+        for _ in 0..RAY_BISECTIONS {
             let mid = 0.5 * (lo + hi);
             let v = h.around(mid).ok_or(flat.clone())? - base;
             if (v > 0.0) == (d[i] > 0.0) {
@@ -200,13 +247,13 @@ pub(crate) fn classify(pair: &Pair, at: Point) -> Result<Touch, GeomError> {
     let lowest = (0..SAMPLES)
         .min_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs()))
         .unwrap_or(0);
-    if d[lowest].abs() > 2e-2 * top {
+    if d[lowest].abs() > ISOLATED * top {
         return Ok(touch(Contact::Isolated));
     }
     // Golden section for the flattest direction, then try to follow it.
     let step = PI * 2.0 / SAMPLES as f64;
     let (mut lo, mut hi) = (angle(lowest) - step, angle(lowest) + step);
-    for _ in 0..40 {
+    for _ in 0..SECTION_STEPS {
         let (a, b) = (lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618);
         let va = h.around(a).ok_or(flat.clone())? - base;
         let vb = h.around(b).ok_or(flat.clone())? - base;
@@ -225,7 +272,7 @@ pub(crate) fn classify(pair: &Pair, at: Point) -> Result<Touch, GeomError> {
             Some((at.p + step, dir)),
             Some(at.uv),
         )
-        .is_some_and(|q| q.n[0].cross(q.n[1]).length() <= 1e-5)
+        .is_some_and(|q| q.n[0].cross(q.n[1]).length() <= STILL_TANGENT)
     });
     Ok(touch(if follows {
         Contact::Along(dir)
@@ -240,7 +287,7 @@ pub(crate) fn around_near_miss(pair: &Pair, at: Point, gap: f64) -> Vec<Vector> 
     let n = at.n[0];
     let e1 = perpendicular(n);
     let e2 = n.cross(e1);
-    let radius = 4e-3 * local_size(pair, at.p);
+    let radius = PROBE_RADIUS * local_size(pair, at.p);
     let h = Heights {
         pair,
         at,
@@ -252,8 +299,8 @@ pub(crate) fn around_near_miss(pair: &Pair, at: Point, gap: f64) -> Vec<Vector> 
         return Vec::new();
     };
     let mut out = Vec::new();
-    for i in 0..8 {
-        let angle = PI * i as f64 / 4.0 + 0.0137;
+    for i in 0..NEAR_MISS_PROBES {
+        let angle = PI * i as f64 / 4.0 + SAMPLE_PHASE;
         let Some(v) = h.around(angle) else { continue };
         let change = v - base;
         // Only towards where the difference heads to zero.
@@ -278,17 +325,17 @@ pub(crate) fn apex_rays(pair: &Pair, i: usize, at: &Point) -> Vec<DVec3> {
     let across = m - a * m.dot(a);
     let reach = sin * across.length();
     let need = -a.dot(m) * cos;
-    if reach <= 1e-12 {
+    if reach <= NO_REACH {
         return Vec::new();
     }
     let ratio = need / reach;
-    if ratio.abs() > 1.0 + 1e-9 {
+    if ratio.abs() > 1.0 + COSINE_SLACK {
         return Vec::new();
     }
     let e1 = across.normalize();
     let e2 = a.cross(e1);
     let ray = |psi: f64| a * cos + (e1 * psi.cos() + e2 * psi.sin()) * sin;
-    if ratio.abs() >= 1.0 - 1e-9 {
+    if ratio.abs() >= 1.0 - COSINE_SLACK {
         return vec![ray(if ratio > 0.0 { 0.0 } else { PI })];
     }
     let psi = ratio.acos();

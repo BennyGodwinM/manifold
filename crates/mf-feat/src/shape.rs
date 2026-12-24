@@ -1,11 +1,11 @@
 //! Content-addressed level-of-detail meshes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use mf_math::Aabb3;
-use mf_tess::{LodSet, Mesh, tessellate_lods};
+use mf_tess::{FaceCache, LodSet, Mesh, tessellate_lods, tessellate_reusing};
 use mf_topo::Body;
 use rayon::prelude::*;
 use serde::{Serialize, Serializer};
@@ -84,13 +84,22 @@ pub fn lod_fingerprint(lods: &LodSet) -> Result<u128, FeatError> {
     hash_json(lods).map_err(|e| FeatError::Shape(e.to_string()))
 }
 
+fn address(body: &Arc<Body>) -> usize {
+    Arc::as_ptr(body) as usize
+}
+
 /// Meshes by shape key.
 #[derive(Debug, Clone)]
 pub struct ShapeCache {
     lods: LodSet,
     map: BTreeMap<ShapeKey, Arc<ShapeMeshes>>,
-    /// Split bodies by the key of the whole body.
-    splits: BTreeMap<ShapeKey, FeatureShapes>,
+    /// Split bodies by address. The weak pointer keeps the address from being
+    /// given to another body.
+    splits: HashMap<usize, (Weak<Body>, FeatureShapes)>,
+    /// Keys of whole bodies, by address in the same way.
+    keys: HashMap<usize, (Weak<Body>, ShapeKey)>,
+    /// Face meshes kept from one body to the next, for each level of detail.
+    faces: Vec<FaceCache>,
     tessellations: usize,
     /// When each shape was last in use, by a clock of [`ShapeCache::retain`].
     used: BTreeMap<ShapeKey, u64>,
@@ -108,7 +117,9 @@ impl ShapeCache {
         Self {
             lods,
             map: BTreeMap::new(),
-            splits: BTreeMap::new(),
+            splits: HashMap::new(),
+            keys: HashMap::new(),
+            faces: Vec::new(),
             tessellations: 0,
             used: BTreeMap::new(),
             clock: 0,
@@ -168,11 +179,41 @@ impl ShapeCache {
         self.tessellations
     }
 
+    /// How many faces have been triangulated for bodies shown by feature.
+    pub fn faces_meshed(&self) -> usize {
+        self.faces.iter().map(FaceCache::meshed).sum()
+    }
+
+    /// [`ShapeKey::of`], computed once for each body.
+    ///
+    /// # Errors
+    /// The body cannot be serialised.
+    pub fn key_of(&mut self, body: &Arc<Body>) -> Result<ShapeKey, FeatError> {
+        if let Some((_, key)) = self.keys.get(&address(body)) {
+            return Ok(*key);
+        }
+        let key = ShapeKey::of(body)?;
+        self.keys.insert(address(body), (Arc::downgrade(body), key));
+        Ok(key)
+    }
+
     /// Keys and, where missing, meshes for the bodies, in parallel. Results
     /// are in input order and do not depend on the number of threads.
     pub fn ensure(&mut self, bodies: &[Arc<Body>]) -> Vec<Result<ShapeKey, FeatError>> {
-        let keys: Vec<Result<ShapeKey, FeatError>> =
-            bodies.par_iter().map(|b| ShapeKey::of(b)).collect();
+        let known = &self.keys;
+        let keys: Vec<Result<ShapeKey, FeatError>> = bodies
+            .par_iter()
+            .map(|b| match known.get(&address(b)) {
+                Some((_, key)) => Ok(*key),
+                None => ShapeKey::of(b),
+            })
+            .collect();
+        for (body, key) in bodies.iter().zip(&keys) {
+            if let Ok(key) = key {
+                self.keys
+                    .insert(address(body), (Arc::downgrade(body), *key));
+            }
+        }
         let mut seen = BTreeSet::new();
         let missing: Vec<(ShapeKey, &Arc<Body>)> = keys
             .iter()
@@ -208,28 +249,44 @@ impl ShapeCache {
             .collect()
     }
 
-    /// The body tessellated once and divided by feature, meshes added to the
-    /// cache.
+    /// The body meshed and divided by feature, meshes added to the cache.
+    /// Only faces not met before are triangulated and only shapes not held
+    /// are built. A feature has one entry, or several if it has many faces.
     ///
     /// # Errors
-    /// The body cannot be hashed or meshed.
-    pub fn ensure_split(&mut self, body: &Body) -> Result<FeatureShapes, FeatError> {
-        let whole = ShapeKey::of(body)?;
-        if let Some(known) = self.splits.get(&whole)
+    /// The body cannot be meshed.
+    pub fn ensure_split(&mut self, body: &Arc<Body>) -> Result<FeatureShapes, FeatError> {
+        if let Some((_, known)) = self.splits.get(&address(body))
             && known.iter().all(|(_, key)| self.map.contains_key(key))
         {
             return Ok(known.clone());
         }
         let bad = |e: mf_tess::TessError| FeatError::Shape(e.to_string());
-        let levels = tessellate_lods(body, &self.lods).map_err(bad)?;
+        self.faces
+            .resize_with(self.lods.levels().len(), FaceCache::default);
+        let levels = self
+            .lods
+            .levels()
+            .par_iter()
+            .zip(&mut self.faces)
+            .map(|(level, faces)| tessellate_reusing(body, level, Some(faces)))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(bad)?;
         self.tessellations += 1;
         let mut out = FeatureShapes::new();
-        for (feature, hash, meshes) in split(body, &levels).map_err(bad)? {
+        let held = &self.map;
+        let shares = split(body, &levels, &|hash| held.contains_key(&ShapeKey(hash)));
+        for (feature, hash, meshes) in shares {
             let key = ShapeKey(hash);
-            self.insert(key, Arc::new(ShapeMeshes::new(meshes)));
+            if let Some(meshes) = meshes {
+                self.insert(key, Arc::new(ShapeMeshes::new(meshes)));
+            }
             out.push((feature, key));
         }
-        self.splits.insert(whole, out.clone());
+        self.splits
+            .insert(address(body), (Arc::downgrade(body), out.clone()));
         Ok(out)
     }
 
@@ -260,8 +317,14 @@ impl ShapeCache {
                 self.used.remove(&key);
             }
         }
+        let each = bytes / self.faces.len().max(1);
+        for faces in &mut self.faces {
+            faces.trim(each);
+        }
         let map = &self.map;
-        self.splits
-            .retain(|_, parts| parts.iter().all(|(_, key)| map.contains_key(key)));
+        self.splits.retain(|_, (body, parts)| {
+            body.strong_count() > 0 && parts.iter().all(|(_, key)| map.contains_key(key))
+        });
+        self.keys.retain(|_, (body, _)| body.strong_count() > 0);
     }
 }

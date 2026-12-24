@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use blend_common::*;
 use mf_math::DVec2;
+use mf_ops::Cause;
 use mf_ops::{BlendOptions, BooleanOptions, fillet_edges, primitives, tangent_chain, union};
 use mf_topo::{NameIndex, Role};
 
@@ -165,7 +166,11 @@ fn tangent_chain_round_a_rounded_prism() {
     };
     let error = fillet_edges(&b, &[one], r, &tol(), &alone).unwrap_err();
     println!("{error}");
-    assert!(error.to_string().contains("tangentially"), "{error}");
+    assert_eq!(
+        Cause::ops(&error).code(),
+        "ops.blend.chain_not_selected",
+        "{error}"
+    );
 }
 
 #[test]

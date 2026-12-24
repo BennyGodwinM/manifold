@@ -11,6 +11,22 @@ use super::tracer::Branch;
 use crate::curve::{Curve2, Curve3, NurbsCurve2, NurbsCurve3};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
+
+/// Pieces shorter than this many linear tolerances are dropped.
+const SHORTEST_PIECE: f64 = 10.0;
+
+/// Smallest parameter slack when closing a loop: as sharp as a march places a
+/// node that closes it.
+const CLOSING_SLACK: f64 = 1e-6;
+/// Share of a chord at which the point next to a singular or creased end is
+/// taken, to get the direction of travel there.
+const BESIDE_END: f64 = 1e-5;
+/// Smallest metric determinant and diagonal for which a parameter direction
+/// can be solved for (rounding noise).
+const METRIC_FLOOR: f64 = 1e-6;
+/// Share of a chord stepped inward from a crease to read its parameters.
+const INSIDE_CREASE: f64 = 1e-7;
 /// Splits a branch at its cuts and keeps what is inside both rectangles.
 /// Cuts at nodes lying on a seam that the curve goes through. A march passes
 /// over a border between two nodes; a seed may sit on one.
@@ -32,7 +48,7 @@ fn cut_at_seams(pair: &Pair, nodes: &mut [Node], closed: bool) {
                 let Some(period) = period else { continue };
                 let at = nodes[i].at.uv[s][k];
                 // As sharp as a march places a node that closes a loop.
-                let slack = side.slack(k).max(1e-6);
+                let slack = side.slack(k).max(CLOSING_SLACK);
                 let range = side.range(k);
                 let mut bounds = vec![range.lo];
                 if !full_period(range) {
@@ -87,7 +103,7 @@ pub(super) fn pieces(pair: &Pair, branch: &Branch) -> Vec<Vec<Node>> {
     }
     out.retain(|p| {
         let length: f64 = p.windows(2).map(|w| w[0].at.p.distance(w[1].at.p)).sum();
-        if p.len() < 2 || length <= 10.0 * pair.tol.linear {
+        if p.len() < 2 || length <= SHORTEST_PIECE * pair.tol.linear {
             return false;
         }
         let w = &p[(p.len() - 1) / 2..][..2];
@@ -103,7 +119,7 @@ fn values(p: DVec3, uv: [DVec2; 2]) -> Values {
 
 /// Parameters of the nodes of a piece, inside the rectangles and continuous.
 fn parameters(pair: &Pair, mode: Mode, nodes: &[Node]) -> Result<Vec<[DVec2; 2]>, GeomError> {
-    let outside = GeomError::Undecided("intersection piece left its rectangle");
+    let outside = GeomError::Undecided(Reason::PieceLeftPatch);
     let mut uv: Vec<[DVec2; 2]> = nodes.iter().map(|n| n.at.uv).collect();
     let n = nodes.len();
     let mid = (n - 1) / 2;
@@ -119,7 +135,7 @@ fn parameters(pair: &Pair, mode: Mode, nodes: &[Node]) -> Result<Vec<[DVec2; 2]>
                 .singular_points()
                 .iter()
                 .any(|q| q.distance(p) <= pair.tol.linear)
-                && let Some(m) = pair.between(&nodes[end].at, &nodes[next].at, 1e-5, mode)
+                && let Some(m) = pair.between(&nodes[end].at, &nodes[next].at, BESIDE_END, mode)
             {
                 uv[end][s].x = m.uv[s].x;
             }
@@ -143,7 +159,7 @@ fn rates(pair: &Pair, uv: [DVec2; 2], dir: DVec3) -> [Option<DVec2>; 2] {
         let (_, du, dv) = pair.sides[s].extended(uv[s]);
         let (a, b, c) = (du.dot(du), du.dot(dv), dv.dot(dv));
         let det = a * c - b * b;
-        if !(det > 1e-6 * a * c && a > 1e-6 && c > 1e-6) {
+        if !(det > METRIC_FLOOR * a * c && a > METRIC_FLOOR && c > METRIC_FLOOR) {
             return None;
         }
         let (g, h) = (dir.dot(du), dir.dot(dv));
@@ -191,9 +207,9 @@ pub(super) fn fit(
             let mut travel = nodes[i].dir;
             if (i == 0 || i + 1 == n) && !pair.creases.is_empty() {
                 for s in 0..2 {
-                    inner[s] = uv[i][s].lerp(uv[j][s], 1e-7);
+                    inner[s] = uv[i][s].lerp(uv[j][s], INSIDE_CREASE);
                 }
-                if let Some(q) = pair.between(&nodes[i].at, &nodes[j].at, 1e-5, mode)
+                if let Some(q) = pair.between(&nodes[i].at, &nodes[j].at, BESIDE_END, mode)
                     && let Some(d) = (q.p - nodes[i].at.p).try_normalize()
                 {
                     travel = d;
@@ -221,7 +237,7 @@ pub(super) fn fit(
     };
     let middle = |a: &Knot, b: &Knot| {
         let (pa, pb) = (point(&a.y), point(&b.y));
-        let fail = GeomError::Undecided("curve fitting lost the intersection");
+        let fail = GeomError::Undecided(Reason::FitLost);
         let m = pair.between(&pa, &pb, 0.5, mode).ok_or(fail.clone())?;
         let chord = pb.p - pa.p;
         let dir = match mode {

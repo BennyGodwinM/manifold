@@ -9,7 +9,25 @@ use super::touch::{Contact, Touch, apex_rays, around_near_miss, classify, collin
 use super::trace::{End, Node, Stop};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::{ParamSurface, Surface};
+
+/// Smallest distance, in linear tolerances, at which a point belongs to a
+/// contact.
+const CONTACT_REACH: f64 = 20.0;
+/// Pieces shorter than this many linear tolerances are not kept.
+const SHORTEST_PIECE: f64 = 10.0;
+/// Zone, in linear tolerances, of a contact found without one of its own.
+const BARE_ZONE: f64 = 10.0;
+
+/// Contacts closer than this share of the marching step are one.
+const SAME_CONTACT: f64 = 1e-4;
+/// Smallest capture radius of a branch point, as a share of the step.
+const SMALLEST_CAPTURE: f64 = 2e-3;
+/// Share of the step within which a node is at a stop.
+const AT_STOP: f64 = 1e-3;
+/// Sine of the angle between the normals above which the surfaces cross.
+const CROSSING: f64 = 1e-6;
 pub(super) struct Branch {
     pub nodes: Vec<Node>,
     pub closed: bool,
@@ -75,7 +93,7 @@ impl Tracer<'_> {
     pub fn near_touch(&self, p: DVec3) -> bool {
         self.touches
             .iter()
-            .any(|t| p.distance(t.at.p) <= (3.0 * t.zone).max(20.0 * self.pair.tol.linear))
+            .any(|t| p.distance(t.at.p) <= (3.0 * t.zone).max(CONTACT_REACH * self.pair.tol.linear))
     }
 
     /// Traces the whole curve through a regular point.
@@ -118,7 +136,7 @@ impl Tracer<'_> {
             .windows(2)
             .map(|w| w[0].at.p.distance(w[1].at.p))
             .sum();
-        if length > 10.0 * self.pair.tol.linear {
+        if length > SHORTEST_PIECE * self.pair.tol.linear {
             self.branches.push(Branch {
                 nodes,
                 closed,
@@ -153,18 +171,18 @@ impl Tracer<'_> {
     }
 
     pub fn add_touch(&mut self, t: Touch) {
-        let close = 3.0 * t.zone + self.pair.tol.linear * 20.0;
+        let close = 3.0 * t.zone + self.pair.tol.linear * CONTACT_REACH;
         if self
             .touches
             .iter()
-            .any(|o| o.at.p.distance(t.at.p) <= close.max(1e-4 * self.pair.step))
+            .any(|o| o.at.p.distance(t.at.p) <= close.max(SAME_CONTACT * self.pair.step))
         {
             return;
         }
         if let Contact::Branch(rays) = &t.contact {
             self.stops.push(Stop {
                 at: t.at,
-                capture: (3.0 * t.zone).max(2e-3 * self.pair.step),
+                capture: (3.0 * t.zone).max(SMALLEST_CAPTURE * self.pair.step),
             });
             self.rays.push((rays.clone(), vec![false; rays.len()]));
         }
@@ -190,9 +208,9 @@ impl Tracer<'_> {
                             Some(stop.at.uv),
                         )
                     })
-                    .ok_or(GeomError::Undecided("cannot leave a branch point"))?;
+                    .ok_or(GeomError::Undecided(Reason::BranchPointStuck))?;
                 let Some(tangent) = self.pair.tangent(&start, dir) else {
-                    return Err(GeomError::Undecided("cannot leave a branch point"));
+                    return Err(GeomError::Undecided(Reason::BranchPointStuck));
                 };
                 let mut head = Node {
                     at: stop.at,
@@ -248,7 +266,7 @@ impl Tracer<'_> {
             }
             let at = self.pair.point(x, None);
             let rays = apex_rays(&self.pair, i, &at);
-            let zone = self.pair.tol.linear * 10.0;
+            let zone = self.pair.tol.linear * BARE_ZONE;
             self.add_touch(Touch {
                 at,
                 contact: if rays.is_empty() {
@@ -264,7 +282,7 @@ impl Tracer<'_> {
             else {
                 continue;
             };
-            let close = 1e-3 * self.pair.step;
+            let close = AT_STOP * self.pair.step;
             if tried.iter().any(|p| p.distance(at.p) <= close)
                 || apexes.iter().any(|a| a.1.distance(at.p) <= close)
             {
@@ -296,7 +314,7 @@ impl Tracer<'_> {
             return Ok(());
         }
         let cross = q.n[0].cross(q.n[1]);
-        if cross.length() > 1e-6 {
+        if cross.length() > CROSSING {
             return self.through(q, Mode::Crossing, cross);
         }
         Ok(())

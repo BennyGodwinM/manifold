@@ -8,6 +8,12 @@ use super::super::implicit::{Field, field};
 use crate::error::GeomError;
 use crate::surface::{ParamSurface, Surface};
 
+/// Slack of a parameter that is a length, as a share of the linear tolerance.
+const LENGTH_SLACK: f64 = 0.01;
+/// Margin round the other surface's box, absolute and as a share of its
+/// diagonal; only limits an unbounded search.
+const BOX_MARGIN: (f64, f64) = (0.1, 0.01);
+
 /// Rounding slack on angular and knot parameters.
 const PARAM_SLACK: f64 = 1e-9;
 
@@ -88,7 +94,7 @@ impl Side {
             (Surface::Plane(_), _) | (Surface::Cylinder(_), 1) | (Surface::Cone(_), 1)
         );
         if length {
-            self.tol.linear * 0.01
+            self.tol.linear * LENGTH_SLACK
         } else {
             PARAM_SLACK
         }
@@ -201,7 +207,7 @@ impl Side {
     /// Cuts the rectangle to the part that can reach `other`; `false` if none
     /// of it can.
     pub fn limit_to(&mut self, other: Aabb3) -> bool {
-        let margin = 0.1 + 0.01 * other.diagonal().length();
+        let margin = BOX_MARGIN.0 + BOX_MARGIN.1 * other.diagonal().length();
         let mut some = true;
         let b = other.inflate(margin);
         let corners = b.corners();

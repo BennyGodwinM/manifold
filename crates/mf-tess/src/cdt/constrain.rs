@@ -5,7 +5,30 @@ use super::*;
 impl Mesh {
     /// Flips every unconstrained edge that is not Delaunay.
     pub(super) fn restore(&mut self) {
-        let mut stack: Vec<u32> = (0..self.t.len() as u32).rev().collect();
+        let stack = (0..self.t.len() as u32).rev().collect();
+        self.restore_from(stack);
+    }
+
+    /// [`Mesh::restore`] where only the triangles listed as changed, and those
+    /// beside them, can have such an edge. The flips come in the same order.
+    pub(super) fn restore_changed(&mut self) {
+        let mut look = vec![false; self.t.len()];
+        for &t in &self.changed {
+            look[t as usize] = true;
+            for n in self.t[t as usize].n {
+                if n != NONE {
+                    look[n as usize] = true;
+                }
+            }
+        }
+        let stack = (0..self.t.len() as u32)
+            .rev()
+            .filter(|&t| look[t as usize])
+            .collect();
+        self.restore_from(stack);
+    }
+
+    fn restore_from(&mut self, mut stack: Vec<u32>) {
         while let Some(t) = stack.pop() {
             for i in 0..3 {
                 if self.illegal(t, i)

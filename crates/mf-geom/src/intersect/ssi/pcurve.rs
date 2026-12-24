@@ -7,7 +7,22 @@ use super::side::Side;
 use crate::curve::{Circle2, Curve2, Curve3, Ellipse2, Line2, NurbsCurve2, ParamCurve};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::Surface;
+
+/// Shares of the tolerance within which a straight stand-in, and a marched
+/// pcurve, follow the curve: the rest is left to the curve's own error.
+const STRAIGHT_SHARE: f64 = 0.25;
+/// See [`STRAIGHT_SHARE`].
+const MARCH_SHARE: f64 = 0.5;
+
+/// Share of the range stepped away from a singular end, where the longitude is
+/// not defined.
+const PAST_SINGULAR: f64 = 1e-7;
+/// Smallest parameter gap, as a share of the step, that is still halved.
+const SMALLEST_GAP: f64 = 1e-9;
+/// Finite difference step for the derivative, as a share of the range.
+const DIFFERENCE_STEP: f64 = 1e-6;
 
 /// Samples used to follow the parameters of a piece continuously.
 const TRACK: usize = 64;
@@ -38,7 +53,7 @@ impl<'a> Track<'a> {
             .any(|&s| s.distance(p) <= side.tol.linear);
         if singular {
             let inward = if t < range.mid() { 1.0 } else { -1.0 };
-            let mut uv = side.params(curve.eval(t + inward * 1e-7 * range.length()));
+            let mut uv = side.params(curve.eval(t + inward * PAST_SINGULAR * range.length()));
             // The collapsed coordinate comes from nearby, the other is exact.
             uv.y = side.params(p).y;
             return uv;
@@ -70,7 +85,7 @@ impl<'a> Track<'a> {
                     .enumerate()
                     .filter(|p| p.1.is_some())
                     .fold(0.0, |m: f64, p| m.max(step[p.0]));
-                if turned > 0.5 && (next - last).abs() > 1e-9 * t.length() {
+                if turned > 0.5 && (next - last).abs() > SMALLEST_GAP * t.length() {
                     ahead.push(0.5 * (last + next));
                     continue;
                 }
@@ -177,14 +192,14 @@ pub(super) fn pcurve(
             },
         }
     };
-    let track = Track::new(side, curve, probe).ok_or(GeomError::Undecided(
-        "intersection piece left its rectangle",
-    ))?;
+    let track =
+        Track::new(side, curve, probe).ok_or(GeomError::Undecided(Reason::PieceLeftPatch))?;
     let (a, b) = (track.at(probe.lo), track.at(probe.hi));
     let rate = (b - a) / probe.length();
     let straight = (0..=16).all(|i| {
         let t = probe.lerp(i as f64 / 16.0);
-        side.eval(a + rate * (t - probe.lo)).distance(curve.eval(t)) <= 0.25 * cx.tol.linear
+        side.eval(a + rate * (t - probe.lo)).distance(curve.eval(t))
+            <= STRAIGHT_SHARE * cx.tol.linear
     });
     if straight && rate.length() > 0.0 {
         let line = Line2::new(a - rate * probe.lo, rate)?;
@@ -201,7 +216,7 @@ pub(super) fn pcurve(
     if !finite {
         return Err(GeomError::UnboundedRange);
     }
-    let h = 1e-6 * range.length();
+    let h = DIFFERENCE_STEP * range.length();
     let knot = |t: f64| {
         let uv = track.at(t);
         let d = if t - h < range.lo {
@@ -223,7 +238,9 @@ pub(super) fn pcurve(
     let knots = refine(
         seeds,
         |a, b| Ok(knot(0.5 * (a.s + b.s))),
-        |t, y| side.eval(DVec2::new(y[0], y[1])).distance(curve.eval(t)) <= 0.5 * cx.tol.linear,
+        |t, y| {
+            side.eval(DVec2::new(y[0], y[1])).distance(curve.eval(t)) <= MARCH_SHARE * cx.tol.linear
+        },
         cx.opts.max_cells,
     )?;
     let (k, values) = spline(&knots);

@@ -2,6 +2,7 @@
 //! curve and both pcurves share one knot vector.
 
 use crate::error::GeomError;
+use crate::reasons::Reason;
 
 pub(crate) const CHANNELS: usize = 7;
 pub(crate) type Values = [f64; CHANNELS];
@@ -66,11 +67,11 @@ pub(crate) fn refine(
                 continue;
             }
             if depth >= DEPTH || out.len() + stack.len() > limit {
-                return Err(GeomError::Undecided("curve fitting did not converge"));
+                return Err(GeomError::Undecided(Reason::FitNotConverged));
             }
             let m = middle(&a, &b)?;
             if !(m.s > a.s && m.s < b.s) {
-                return Err(GeomError::Undecided("curve fitting did not converge"));
+                return Err(GeomError::Undecided(Reason::FitNotConverged));
             }
             stack.push((b, depth + 1));
             stack.push((m, depth + 1));

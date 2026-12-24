@@ -13,6 +13,10 @@ use crate::error::GeomError;
 use crate::limits::SolveOptions;
 use crate::surface::{ParamSurface, Surface};
 
+/// Of the sagitta: an arc of curvature `k` leaves its tangent by `tol` after an
+/// angle of `sqrt(2 tol k)`.
+const SAGITTA: f64 = 2.0;
+
 /// A candidate contact.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Raw {
@@ -112,7 +116,7 @@ fn touching(curve: &Arc<DVec3>, target: &Target, t: f64, (u, v): (f64, f64)) -> 
         0.0
     };
     let tol = &target.tol;
-    angle <= tol.angular || angle * angle <= 2.0 * tol.linear * (bend - surface_bend).abs()
+    angle <= tol.angular || angle * angle <= SAGITTA * tol.linear * (bend - surface_bend).abs()
 }
 
 /// Surface parameters refined together with the point.

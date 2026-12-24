@@ -11,6 +11,14 @@ use super::arc::{Arc, Shape};
 use super::piece::{Piece, project};
 use crate::point::Point;
 
+/// Tolerances of length below which a piece is no overlap: each of its ends
+/// may be off by one.
+const SHORTEST: f64 = 2.0;
+
+/// Fewest and most samples checking an overlap; the degrees of the two curves
+/// set the number between them.
+const SAMPLE_RANGE: (usize, usize) = (17, 65);
+
 fn degree<P: Point>(arc: &Arc<P>) -> usize {
     match &arc.shape {
         Shape::Line { .. } => 1,
@@ -64,7 +72,7 @@ fn test<P: Point>(
     at(0.5)?;
     at(0.0)?;
     at(1.0)?;
-    let n = (2 * degree(a) * degree(b) + 3).clamp(17, 65);
+    let n = (2 * degree(a) * degree(b) + 3).clamp(SAMPLE_RANGE.0, SAMPLE_RANGE.1);
     let mut samples = Vec::with_capacity(n);
     let mut length = 0.0;
     for i in 0..n {
@@ -74,7 +82,7 @@ fn test<P: Point>(
         }
         samples.push((t, p));
     }
-    if length <= 2.0 * tol.linear {
+    if length <= SHORTEST * tol.linear {
         return None;
     }
     // Unwrap the parameters on b; they must run one way.

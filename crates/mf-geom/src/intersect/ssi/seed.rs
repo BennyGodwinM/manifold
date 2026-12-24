@@ -12,7 +12,12 @@ use super::pair::Pair;
 use super::side::Side;
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::{ParamSurface, Surface};
+
+/// Angle in radians by which normal cones must clear each other before the
+/// surfaces are taken to cross transversely; a margin over the cone estimate.
+const CONE_MARGIN: f64 = 0.05;
 
 #[derive(Clone)]
 enum Cell {
@@ -196,7 +201,9 @@ pub(crate) fn leaves(pair: &Pair, opts: &SolveOptions) -> Result<Vec<Leaf>, Geom
     while let Some((p, q, depth)) = stack.pop() {
         visited += 1;
         if visited > opts.max_cells {
-            return Err(GeomError::Undecided("surface-surface cell limit"));
+            return Err(GeomError::Undecided(Reason::CellLimit {
+                limit: opts.max_cells,
+            }));
         }
         let s = shape(a, &p);
         let (theta, other, size) = match (&p, &q) {
@@ -228,7 +235,7 @@ pub(crate) fn leaves(pair: &Pair, opts: &SolveOptions) -> Result<Vec<Leaf>, Geom
         };
         let total = s.spread + other;
         let unknown = s.normal == DVec3::ZERO;
-        let transverse = !unknown && theta > total + 0.05;
+        let transverse = !unknown && theta > total + CONE_MARGIN;
         let fine = s.spread <= 0.5 && other <= 0.5;
         let finest = s.spread <= 0.1 && other <= 0.1;
         let tiny = s.radius.max(size) <= 100.0 * tol;
@@ -238,13 +245,15 @@ pub(crate) fn leaves(pair: &Pair, opts: &SolveOptions) -> Result<Vec<Leaf>, Geom
                 u,
                 v,
                 other: b.is_nurbs().then(|| rect(b, &q)),
-                simple: !unknown && theta > 1.5 * total + 0.05,
+                simple: !unknown && theta > 1.5 * total + CONE_MARGIN,
                 may_touch: !transverse,
             });
             continue;
         }
         if depth >= opts.max_depth {
-            return Err(GeomError::Undecided("surface-surface depth limit"));
+            return Err(GeomError::Undecided(Reason::DepthLimit {
+                limit: opts.max_depth,
+            }));
         }
         if b.is_nurbs() && (size > s.radius || other > s.spread.max(0.5)) {
             for half in split(b, &q).into_iter().rev() {

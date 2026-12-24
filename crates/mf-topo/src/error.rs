@@ -5,6 +5,7 @@ use thiserror::Error;
 
 use crate::check::Defect;
 use crate::ids::Entity;
+use crate::reason::Reason;
 
 /// Errors from building, loading, transforming and integrating bodies.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -15,7 +16,7 @@ pub enum TopoError {
         /// Offending entity.
         entity: Entity,
         /// What is wrong.
-        reason: &'static str,
+        reason: Reason,
     },
     /// The body fails the validity check.
     #[error("invalid body ({} defects), first: {}", .0.len(), first(.0))]

@@ -12,6 +12,7 @@ use crate::nurbs::knots;
 use crate::nurbs::ops::{Hom, Spline};
 use crate::point::{Point, angle_between, segment_distance};
 use crate::project::CurveProjection;
+use crate::reasons::Reason;
 use crate::sample::refine;
 
 /// Rational or polynomial B-spline curve with a clamped knot vector. The domain
@@ -62,16 +63,14 @@ impl<P: Point> TryFrom<NurbsData<P>> for Nurbs<P> {
 /// Checks control points and weights of a curve or surface net.
 pub(crate) fn check_net<P: Point>(points: &[P], weights: Option<&[f64]>) -> Result<(), GeomError> {
     if points.iter().any(|p| !p.is_finite()) {
-        return Err(GeomError::InvalidNurbs("control point is not finite"));
+        return Err(GeomError::InvalidNurbs(Reason::ControlPointNotFinite));
     }
     if let Some(w) = weights {
         if w.len() != points.len() {
-            return Err(GeomError::InvalidNurbs(
-                "weight count differs from control point count",
-            ));
+            return Err(GeomError::InvalidNurbs(Reason::WeightCount));
         }
         if w.iter().any(|&w| !(w > 0.0 && w.is_finite())) {
-            return Err(GeomError::InvalidNurbs("weights must be positive"));
+            return Err(GeomError::InvalidNurbs(Reason::WeightNotPositive));
         }
     }
     Ok(())
@@ -198,7 +197,9 @@ impl<P: Point> Nurbs<P> {
     /// Same curve with the degree raised by `by`.
     pub fn elevate_degree(&self, by: usize) -> Result<Self, GeomError> {
         if self.degree + by.min(MAX_DEGREE + 1) > MAX_DEGREE {
-            return Err(GeomError::InvalidNurbs("degree would exceed the maximum"));
+            return Err(GeomError::InvalidNurbs(Reason::DegreeAboveMaximum {
+                maximum: MAX_DEGREE,
+            }));
         }
         Ok(self.rebuild(self.spline().elevate(by)))
     }

@@ -12,6 +12,7 @@ use crate::curve::circle::check_frame;
 use crate::curve::{Curve3, Line3, check_range, full_turn};
 use crate::error::GeomError;
 use crate::project::SurfaceProjection;
+use crate::reasons::Reason;
 
 /// Cone about frame `z` with radius `radius + v tan(half_angle)` at height `v`;
 /// `u` is the angle from frame `x`. A positive half angle widens upwards. The
@@ -54,12 +55,10 @@ impl Cone {
     /// Cone with `radius >= 0` at `v = 0` and `0 < |half_angle| < π/2`.
     pub fn new(frame: Frame, radius: f64, half_angle: f64) -> Result<Self, GeomError> {
         if !(radius >= 0.0 && radius.is_finite()) {
-            return Err(GeomError::InvalidDimension("cone radius must be >= 0"));
+            return Err(GeomError::InvalidDimension(Reason::ConeRadiusNegative));
         }
         if !(half_angle != 0.0 && half_angle.abs() < FRAC_PI_2) {
-            return Err(GeomError::InvalidDimension(
-                "cone half angle must be non-zero and below a right angle",
-            ));
+            return Err(GeomError::InvalidDimension(Reason::ConeHalfAngle));
         }
         Ok(Cone {
             frame,
@@ -190,7 +189,7 @@ impl ParamSurface for Cone {
     fn iso_curve_u(&self, v: f64) -> Result<Curve3, GeomError> {
         // At the apex rounding can leave a tiny radius; treat it as zero.
         if v == self.apex_v() {
-            return Err(GeomError::Degenerate("iso curve collapses to the apex"));
+            return Err(GeomError::Degenerate(Reason::IsoAtApex));
         }
         parallel(&self.frame, self.radius_at(v), v)
     }

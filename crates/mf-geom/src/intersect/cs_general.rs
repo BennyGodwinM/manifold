@@ -12,8 +12,13 @@ use super::piece::{Piece, within};
 use super::solve::{Eval, minimise};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::Surface;
 use mf_math::{DVec3, Interval};
+
+/// A piece deviating from straight by less than this share of the linear
+/// tolerance is solved as straight.
+const FLAT: f64 = 0.25;
 
 /// Local minimum of `|g|` along the curve within `[lo, hi]`.
 pub(crate) fn polish(
@@ -49,7 +54,9 @@ pub(crate) fn polish(
     } else if s.converged {
         Ok(None)
     } else {
-        Err(GeomError::Undecided("curve-surface iteration limit"))
+        Err(GeomError::Undecided(Reason::IterationLimit {
+            limit: opts.max_iterations,
+        }))
     }
 }
 
@@ -84,13 +91,15 @@ pub(crate) fn search(
         }
         cells += 1;
         if cells > opts.max_cells {
-            return Err(GeomError::Undecided("curve-surface cell limit"));
+            return Err(GeomError::Undecided(Reason::CellLimit {
+                limit: opts.max_cells,
+            }));
         }
         // The slope of g along the curve cannot vanish: at most one zero.
         let monotone = bend.is_finite()
             && p.half < 1.0
             && s.grad.dot(p.axis).abs() > bend * reach + p.half + tol.angular;
-        let flat = p.dev + curved <= 0.25 * tol.linear;
+        let flat = p.dev + curved <= FLAT * tol.linear;
         let last = flat || p.size() <= tol.linear;
         if monotone || last {
             let window = curve.window(p.lo, p.hi);
@@ -104,7 +113,9 @@ pub(crate) fn search(
             }
         }
         if depth >= opts.max_depth {
-            return Err(GeomError::Undecided("curve-surface depth limit"));
+            return Err(GeomError::Undecided(Reason::DepthLimit {
+                limit: opts.max_depth,
+            }));
         }
         for q in p.split(curve).into_iter().rev() {
             stack.push((q, depth + 1));

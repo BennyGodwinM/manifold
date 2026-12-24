@@ -4,6 +4,8 @@ use mf_geom::GeomError;
 use mf_topo::TopoError;
 use thiserror::Error;
 
+use crate::reason::Reason;
+
 /// Errors from modelling operations.
 #[derive(Debug, Clone, PartialEq, Error)]
 pub enum OpsError {
@@ -13,7 +15,7 @@ pub enum OpsError {
         /// Operation that rejected it.
         operation: &'static str,
         /// What is wrong.
-        reason: String,
+        reason: Reason,
     },
     /// The request is valid but this case is not implemented.
     #[error("{operation}: not supported: {reason}")]
@@ -21,7 +23,7 @@ pub enum OpsError {
         /// Operation that declined it.
         operation: &'static str,
         /// What is not supported.
-        reason: String,
+        reason: Reason,
     },
     /// The result of the operation would hold no material.
     #[error("{operation}: empty result: {reason}")]
@@ -29,7 +31,7 @@ pub enum OpsError {
         /// Operation that produced nothing.
         operation: &'static str,
         /// Why.
-        reason: String,
+        reason: Reason,
     },
     /// Building or querying the body failed.
     #[error("{operation}: {source}")]

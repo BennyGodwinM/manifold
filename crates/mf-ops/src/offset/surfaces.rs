@@ -8,6 +8,9 @@ use super::Cx;
 use super::solve::{signed, tangent_edge};
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+use mf_geom::Mm;
+
 /// `+1` if the face normal is the surface normal.
 fn sense(face: &Face) -> f64 {
     if face.reversed { -1.0 } else { 1.0 }
@@ -17,9 +20,10 @@ fn radius(cx: &Cx, id: FaceId, r: f64) -> Result<f64, OpsError> {
     if r > cx.tol.linear {
         Ok(r)
     } else {
-        Err(cx.invalid(format!(
-            "the offset is larger than the radius of face {id}: the radius would be {r}"
-        )))
+        Err(cx.invalid(Reason::OffsetBeyondRadius {
+            face: id.0,
+            radius: Mm(r),
+        }))
     }
 }
 
@@ -41,9 +45,7 @@ fn offset_one(cx: &Cx, id: FaceId, face: &Face, d: f64) -> Result<Surface, OpsEr
         Surface::Torus(t) => {
             let minor = radius(cx, id, t.minor() + by)?;
             if minor >= t.major() - cx.tol.linear {
-                return Err(cx.unsupported(format!(
-                    "face {id}: the offset torus would cross its own axis"
-                )));
+                return Err(cx.unsupported(Reason::TorusCrossesAxis { face: id.0 }));
             }
             Surface::Torus(Torus::new(t.frame(), t.major(), minor).map_err(g)?)
         }
@@ -60,7 +62,7 @@ fn offset_one(cx: &Cx, id: FaceId, face: &Face, d: f64) -> Result<Surface, OpsEr
             Surface::Cone(Cone::new(f, r, c.half_angle()).map_err(g)?)
         }
         Surface::Nurbs(_) => {
-            return Err(cx.unsupported(format!("face {id} is a freeform surface")));
+            return Err(cx.unsupported(Reason::FreeformFace { face: id.0 }));
         }
     })
 }
@@ -70,7 +72,9 @@ pub(super) fn offset(cx: &Cx, body: &Body, distance: &[f64]) -> Result<Vec<Surfa
     body.face_ids()
         .zip(distance)
         .map(|(id, &d)| {
-            let face = body.face(id).ok_or_else(|| cx.invalid("missing face"))?;
+            let face = body
+                .face(id)
+                .ok_or_else(|| cx.invalid(Reason::MissingFace))?;
             if d == 0.0 {
                 Ok(face.surface.clone())
             } else {
@@ -95,9 +99,7 @@ fn draft_plane(
     let n = f.z * outward;
     let along = n.cross(m);
     if along.length() <= cx.angle() {
-        return Err(cx.invalid(format!(
-            "face {id} is parallel to the neutral plane, so it has no neutral line"
-        )));
+        return Err(cx.invalid(Reason::ParallelToNeutral { face: id.0 }));
     }
     let l = along.normalize();
     // A point of both planes: from the face origin, within the face, to the
@@ -111,9 +113,7 @@ fn draft_plane(
     let reach = a.hypot(b);
     let want = angle.sin();
     if reach <= cx.angle() || want.abs() > reach {
-        return Err(cx.invalid(format!(
-            "face {id} cannot make that angle with the pulling direction about its neutral line"
-        )));
+        return Err(cx.invalid(Reason::AngleImpossible { face: id.0 }));
     }
     let (mid, half) = (b.atan2(a), (want / reach).clamp(-1.0, 1.0).acos());
     let wrap = |t: f64| {
@@ -123,7 +123,7 @@ fn draft_plane(
     let turn = if s.abs() <= t.abs() { s } else { t };
     let normal = n * turn.cos() + e * turn.sin();
     let frame = Frame::from_origin_zx(point, normal * outward, l, cx.tol)
-        .map_err(|e| cx.invalid(e.to_string()))?;
+        .map_err(|_| cx.invalid(Reason::NeutralFrame))?;
     Ok(Plane::new(frame))
 }
 
@@ -137,15 +137,11 @@ fn draft_cylinder(
 ) -> Result<Surface, OpsError> {
     let f = c.frame();
     if f.z.cross(pull).length() > cx.angle() {
-        return Err(cx.unsupported(format!(
-            "face {id}: only cylinders along the pulling direction can be drafted"
-        )));
+        return Err(cx.unsupported(Reason::CylinderNotAlongPull { face: id.0 }));
     }
     let m = neutral.frame().z;
     if m.cross(pull).length() > cx.angle() {
-        return Err(cx.unsupported(format!(
-            "face {id}: drafting a cylinder needs a neutral plane square to the pulling direction"
-        )));
+        return Err(cx.unsupported(Reason::CylinderNeutralTilted { face: id.0 }));
     }
     if angle.abs() <= cx.tol.angular {
         return Ok(Surface::Cylinder(*c));
@@ -177,27 +173,34 @@ pub(super) fn draft(
         let (da, db) = (chosen[a.0 as usize], chosen[b.0 as usize]);
         if da != db {
             let (inside, outside) = if da { (a, b) } else { (b, a) };
-            return Err(cx.unsupported(format!(
-                "face {inside} is tangent to face {outside}, which is not drafted"
-            )));
+            return Err(cx.unsupported(Reason::TangentNotDrafted {
+                face: inside.0,
+                neighbour: outside.0,
+            }));
         }
         if da {
-            let edge = body.edge(e).ok_or_else(|| cx.invalid("missing edge"))?;
+            let edge = body
+                .edge(e)
+                .ok_or_else(|| cx.invalid(Reason::MissingEdge))?;
             let p = edge.curve.eval(edge.range.mid());
             for f in [a, b] {
-                let face = body.face(f).ok_or_else(|| cx.invalid("missing face"))?;
+                let face = body
+                    .face(f)
+                    .ok_or_else(|| cx.invalid(Reason::MissingFace))?;
                 if signed(&face.surface, p, cx.tol).1.dot(pull).abs() > cx.angle() {
-                    return Err(cx.unsupported(format!(
-                        "tangent faces {a} and {b} can only be drafted if they stand along the \
-                         pulling direction"
-                    )));
+                    return Err(cx.unsupported(Reason::TangentNotUpright {
+                        first: a.0,
+                        second: b.0,
+                    }));
                 }
             }
         }
     }
     body.face_ids()
         .map(|id| {
-            let face = body.face(id).ok_or_else(|| cx.invalid("missing face"))?;
+            let face = body
+                .face(id)
+                .ok_or_else(|| cx.invalid(Reason::MissingFace))?;
             if !chosen[id.0 as usize] {
                 return Ok(face.surface.clone());
             }
@@ -209,9 +212,10 @@ pub(super) fn draft(
                 Surface::Cylinder(c) => draft_cylinder(cx, id, (c, out), pull, neutral, angle),
                 s => {
                     let p = s.eval(0.0, 0.0);
-                    Err(cx.unsupported(format!(
-                        "face {id} (near {p}) is neither planar nor cylindrical"
-                    )))
+                    Err(cx.unsupported(Reason::NotPlanarOrCylinder {
+                        face: id.0,
+                        near: p.to_string(),
+                    }))
                 }
             }
         })

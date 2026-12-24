@@ -80,7 +80,7 @@ edits without losing references, saved, reopened and identical. Booleans additio
 test: random pairs of primitives in random poses, volume of union + volume of intersection = sum of
 volumes, to 1e-8 relative.
 
-## Performance budgets (to be measured and filled in)
+## Performance budgets
 
 | Measure | Budget | Measured |
 |---|---|---|
@@ -91,6 +91,31 @@ volumes, to 1e-8 relative.
 | Scene delta after a one-instance edit | under 5 ms | 0.02 ms |
 | Tessellate a 500-face body at default quality | under 50 ms | 3.5 ms (mf-tess bench, release) |
 | `Body::check` on a 500-face prism | under 5 ms | 2.6 ms |
+
+### Stage 2 budgets
+
+Asserted in release by `crates/mf-session/tests/audit_perf.rs` (ignored by default; the command is
+in its header). A time over its budget fails the test, and a failing test fails the stage. Each
+repeatable measure is the median of three. Measured on the development PC, 2026-12-23.
+
+| Measure | Budget | Measured |
+|---|---|---|
+| Part of 200 features, built one feature at a time | under 3 s | 2.2 s |
+| That part: change the first feature (200 features rebuilt) | under 1 s | 381 ms |
+| That part: change the middle feature (100 rebuilt) | under 600 ms | 229 ms |
+| That part: change the last feature | under 30 ms | 20.5 ms |
+| That part: add one more sketch-based feature | under 30 ms | 21.3 ms |
+| That part: undo, redo, set a value back | under 50 ms each | 1.0 ms each |
+| Pattern of 30 x 30 holes in a plate: create | under 2 s | 1.3 to 1.5 s |
+| That plate: change the thickness of the pad under the pattern | under 1.5 s | 829 ms |
+| That plate: mass properties | under 50 ms | 20.6 ms |
+| Product: 10,000 instances inserted by one command each | under 6 s | 2.1 s |
+| Product: one more instance on 10,000 | under 5 ms | 0.06 ms |
+| 10,000 parameters created by one command each | under 2 s | 189 ms |
+| One more parameter on 10,000 | under 20 ms | 0.02 ms |
+
+The two pattern budgets are set by one boolean operation that cuts 900 loops into a single face,
+which costs about a second in the kernel; they leave headroom over that and are not a target.
 
 ## State log
 
@@ -209,6 +234,26 @@ volumes, to 1e-8 relative.
     node-error record this build cannot read is dropped on save (derived data; the text stays).
   - Local safety copies of earlier uncommitted states: `refs/backup/stage2-snapshot-1` and `-2`
     (not pushed; can be deleted now that the work is on `main`).
+  - STATE after the gate (session that followed the hand-over). Items 1 and 2 of NEXT above are
+    DONE on the state that was uncommitted, verified by the lead:
+    fmt clean, clippy clean, **1561 passed, 0 failed, 28 ignored**, no golden modified, release
+    `audit_perf` all budgets met (table "Stage 2 budgets" above; budgets added for "change first"
+    1000 ms and "change middle" 600 ms; 10,000 instances tightened to 6 s and 10,000 parameters to
+    2 s), `perf_scale` back to back with 080f37e shows no kernel change (pad on 50 / 200 / 800
+    features: 0.62 / 1.74 / 8.45 ms against 0.75 / 1.81 / 8.06 ms).
+    The lead scripts' volumes moved in the last one or two digits (largest relative difference
+    2.4e-15): mass is now summed from per-face integrals taken about each face's centre
+    (`mf-session/src/moments.rs`), so the order of the sum changed. 1 and 8 threads give the same
+    bits. NEW reference values, exact to the last digit from here on: lead-grid
+    46190.442631532336 / 92380.88526306453 / 93285.66394729837; lead-flange 47752.208334564915;
+    lead-tub 8472.0 / 26906.66666666667 / 30430.226666666662 / 8960.168307972812; lead-plate
+    23785.398163397444 / 23282.743338823067 / 23141.371669411536 / 35141.37166941154;
+    lead-bracket 23214.601836602556 / 24119.38052083642 / 23610.442510954876 /
+    31610.442510954883; lead-refs 23282.743338823067 / 23497.34517542564 / 23282.743338823067 /
+    22947.9644737231.
+    Seen and to be dealt with before the re-audit: `mf-session/src/moments.rs` has a literal face
+    limit (`MAX_FACES`) and a literal noise factor; `mf-app/src/pick/model.rs` meshes with
+    `TessOptions::default()` and `Tol::default()` and has a literal flatness limit.
 - FIRST JOBS FOR SESSION 2, in order:
   1. Read the result of the release rehearsal (`gh run list --workflow release.yml`; the run started
      2026-12-23 by `workflow_dispatch`, which publishes nothing) and of CI on the last commit; fix what failed.

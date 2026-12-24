@@ -9,6 +9,10 @@ use crate::error::GeomError;
 use crate::limits::SolveOptions;
 use crate::point::Point;
 
+/// Largest parameter slack as a share of the range, so that a slow curve
+/// (near a singular point) cannot widen it to the whole arc.
+const SLACK_CAP: f64 = 1e-3;
+
 pub(crate) enum Shape<P: Point> {
     Line { origin: P, dir: P },
     Conic(Conic<P>),
@@ -118,7 +122,7 @@ impl<P: Point> Arc<P> {
     /// thousandth of the range.
     pub fn slack(&self, t: f64, tol: &Tol) -> f64 {
         let speed = self.derivs(t)[1].length();
-        let cap = 1e-3 * (self.range.hi - self.range.lo);
+        let cap = SLACK_CAP * (self.range.hi - self.range.lo);
         if speed > 0.0 {
             (tol.linear / speed).min(cap)
         } else {

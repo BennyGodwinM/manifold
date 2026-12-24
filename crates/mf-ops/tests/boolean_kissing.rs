@@ -8,6 +8,7 @@ use std::f64::consts::PI;
 
 use boolean_common::*;
 use mf_math::{DQuat, DVec3, Frame};
+use mf_ops::Cause;
 use mf_ops::{BooleanOptions, OpsError, intersect, mass_properties, primitives, subtract, union};
 use mf_topo::Body;
 
@@ -245,7 +246,8 @@ fn kissing_pairs_are_right_or_declined() {
                 (Err(OpsError::EmptyResult { .. }), _) => false,
                 (Err(e), _) => {
                     // The refusal of a zero wall is the right answer.
-                    if matches!(w, Want::Refusal) && e.to_string().contains("zero thickness") {
+                    if matches!(w, Want::Refusal) && Cause::ops(e).code() == "ops.boolean.zero_wall"
+                    {
                         counts[kind][1] += 1;
                     } else {
                         counts[kind][2] += 1;

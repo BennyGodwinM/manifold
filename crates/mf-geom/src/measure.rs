@@ -7,6 +7,12 @@ use crate::error::GeomError;
 use crate::limits::{MAX_AREA_CELLS, MAX_AREA_DEPTH, MAX_PANELS, SolveOptions};
 use crate::point::Point;
 
+/// Rounding units by which quadrature ends are moved inside a span, so that the
+/// integrand is read on the right side of a break.
+const INSET_ROUNDING: f64 = 8.0 * f64::EPSILON;
+/// Rounding units of a sum below which splitting a panel cannot improve it.
+const SUM_ROUNDING: f64 = 16.0 * f64::EPSILON;
+
 /// Splits `[a, b]` at the minima of the speed. Near a cusp `|C'|` has an
 /// almost sharp corner there, which fools a quadrature error estimate unless it
 /// is a panel end.
@@ -18,7 +24,7 @@ fn split_at_slow_points<C: ParamCurve + ?Sized>(curve: &C, a: f64, b: f64) -> Ve
     };
     let mut out = vec![a];
     // Probe just inside the ends, so a kink at a knot is seen from this side.
-    let inset = (b - a) * 8.0 * f64::EPSILON;
+    let inset = (b - a) * INSET_ROUNDING;
     let (first, last) = (a + inset, b - inset);
     let mut lo = first;
     let mut falling = slope(lo) < 0.0;
@@ -211,7 +217,7 @@ pub(crate) fn integrate_grid(
         }
         let sum: f64 = values.iter().sum();
         // Also accept results that agree to rounding.
-        if (sum - whole).abs() <= share.max(16.0 * f64::EPSILON * sum.abs())
+        if (sum - whole).abs() <= share.max(SUM_ROUNDING * sum.abs())
             || depth >= MAX_AREA_DEPTH
             || splits >= MAX_AREA_CELLS
         {

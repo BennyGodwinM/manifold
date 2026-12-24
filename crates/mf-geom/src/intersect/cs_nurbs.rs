@@ -9,7 +9,12 @@ use super::piece::{Piece, within};
 use super::solve::{Eval, minimise};
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::{NurbsSurface, ParamSurface};
+
+/// A piece deviating from straight by less than this share of the linear
+/// tolerance is solved as straight.
+const FLAT: f64 = 0.25;
 
 const NARROW: f64 = 0.35;
 
@@ -75,7 +80,9 @@ fn polish(
     } else if s.converged {
         Ok(None)
     } else {
-        Err(GeomError::Undecided("curve-surface iteration limit"))
+        Err(GeomError::Undecided(Reason::IterationLimit {
+            limit: opts.max_iterations,
+        }))
     }
 }
 
@@ -98,14 +105,16 @@ pub(crate) fn search(
     }
     let (du, dv) = surface.domain();
     let mut cells = 0_usize;
-    let flat = 0.25 * tol.linear;
+    let flat = FLAT * tol.linear;
     while let Some((p, q, depth)) = stack.pop() {
         if skip.iter().any(|i| p.lo >= i.lo && p.hi <= i.hi) || apart(&p, &q, tol) {
             continue;
         }
         cells += 1;
         if cells > opts.max_cells {
-            return Err(GeomError::Undecided("curve-surface cell limit"));
+            return Err(GeomError::Undecided(Reason::CellLimit {
+                limit: opts.max_cells,
+            }));
         }
         let crossing = p.half <= NARROW
             && q.spread <= NARROW
@@ -135,7 +144,9 @@ pub(crate) fn search(
             }
         }
         if depth >= opts.max_depth {
-            return Err(GeomError::Undecided("curve-surface depth limit"));
+            return Err(GeomError::Undecided(Reason::DepthLimit {
+                limit: opts.max_depth,
+            }));
         }
         if p.size() >= q.size() {
             for half in p.split(curve).into_iter().rev() {

@@ -7,6 +7,12 @@ use crate::curve::Curve3;
 use crate::limits::{ROUNDING_ULPS, SolveOptions};
 use crate::surface::{NurbsSurface, ParamSurface, SurfaceDerivs};
 
+/// Rounding units within which two values or two distances are the same.
+const SAME_VALUE: f64 = 4.0 * f64::EPSILON;
+
+/// Step halvings of one line search: below 2^-48 a step is rounding noise.
+const HALVINGS: usize = 48;
+
 /// One knot cell of the surface.
 #[derive(Clone, Copy)]
 struct Cell {
@@ -73,7 +79,7 @@ fn polish(
         };
         let mut advanced = false;
         'directions: for (mut tu, mut tv) in [(su, sv), (alone_u, 0.0), (0.0, alone_v)] {
-            for _ in 0..48 {
+            for _ in 0..HALVINGS {
                 let nu = cell.u.clamp(u + tu);
                 let nv = cell.v.clamp(v + tv);
                 if nu == u && nv == v {
@@ -81,7 +87,7 @@ fn polish(
                 }
                 let trial = SurfaceProjection::new(nu, nv, at(nu, nv).p, p);
                 // Rounding noise in the distance must not stop convergence.
-                if trial.distance <= current.distance * (1.0 + 4.0 * f64::EPSILON) {
+                if trial.distance <= current.distance * (1.0 + SAME_VALUE) {
                     current = trial;
                     (su, sv) = (nu - u, nv - v);
                     u = nu;
@@ -93,7 +99,7 @@ fn polish(
                 tv *= 0.5;
             }
         }
-        let tiny = |step: f64, x: f64| step.abs() <= 4.0 * f64::EPSILON * x.abs().max(1.0);
+        let tiny = |step: f64, x: f64| step.abs() <= SAME_VALUE * x.abs().max(1.0);
         if !advanced || (tiny(su, u) && tiny(sv, v)) {
             break;
         }

@@ -14,6 +14,15 @@ use crate::curve::{Curve3, Ellipse3, Line3};
 use crate::error::GeomError;
 use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface, Torus};
 
+/// Rounding noise of an angle computed from `atan2`: the angular tolerance is
+/// not taken finer than this.
+const ANGLE_NOISE: f64 = 1e-10;
+/// Semi-axes closer than this share of the linear tolerance are one circle.
+const ROUND_AXES: f64 = 1e-3;
+/// Share of a right angle below which a preferred x direction is too short to
+/// normalise well.
+const SHORT_X: f64 = 1e-3;
+
 /// `None` when the pair needs the general method.
 pub(crate) fn solve(
     plane: &Plane,
@@ -146,7 +155,7 @@ impl Flat {
         let e2 = self.n.cross(e1);
         let gamma = c.abs().atan2(sin_plane);
         let (sa, k) = alpha.sin_cos();
-        let parabolic = (gamma - alpha).abs() <= tol.angular.max(1e-10);
+        let parabolic = (gamma - alpha).abs() <= tol.angular.max(ANGLE_NOISE);
         let mut out = Closed::default();
         if h.abs() <= tol.linear {
             // Through the apex: rulings, or the apex alone.
@@ -182,7 +191,7 @@ impl Flat {
             let center = base + e1 * (-h * c * sin_plane / a2);
             let major = h.abs() * k * sa / -a2;
             let minor = h.abs() * sa / (-a2).sqrt();
-            if major - minor <= 1e-3 * tol.linear {
+            if major - minor <= ROUND_AXES * tol.linear {
                 out.curves
                     .push(circle(center, self.n, g.x_in(self.n, e1), major, false)?);
             } else {
@@ -244,7 +253,7 @@ trait XIn {
 impl XIn for Frame {
     fn x_in(&self, n: DVec3, fallback: DVec3) -> DVec3 {
         let p = self.x - n * self.x.dot(n);
-        if p.length() > FRAC_PI_2 * 1e-3 {
+        if p.length() > FRAC_PI_2 * SHORT_X {
             p.normalize()
         } else {
             fallback

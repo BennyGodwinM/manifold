@@ -14,7 +14,17 @@ use super::{Coincidence, ContactPoint, SurfaceSurface, plane};
 use crate::curve::Curve3;
 use crate::error::GeomError;
 use crate::limits::SolveOptions;
+use crate::reasons::Reason;
 use crate::surface::{ParamSurface, Surface};
+
+/// Largest sine of the angle between the normals of two surfaces that lie on
+/// each other; coarse because the points only agree to the tolerance.
+const SAME_NORMAL: f64 = 1e-4;
+/// Rounding allowance on the edge of a cell, relative to the parameter.
+const CELL_EDGE_SLACK: f64 = 1e-9;
+/// Grid points per direction of the coincidence test; a fixed probe whose
+/// answer is confirmed by the marching.
+const COINCIDENCE_SAMPLES: u32 = 9;
 
 type Operand<'a> = (&'a Surface, (Interval, Interval));
 
@@ -93,11 +103,11 @@ fn assemble(
 fn coincidence(sides: &[Side; 2], tol: &Tol) -> Result<Option<Coincidence>, GeomError> {
     let [a, b] = sides;
     let (mut over, mut on, mut same) = (0, 0, 0);
-    for i in 0..9 {
-        for j in 0..9 {
+    for i in 0..COINCIDENCE_SAMPLES {
+        for j in 0..COINCIDENCE_SAMPLES {
             let uv = DVec2::new(
-                a.u.lerp((i as f64 + 0.5) / 9.0),
-                a.v.lerp((j as f64 + 0.5) / 9.0),
+                a.u.lerp((i as f64 + 0.5) / f64::from(COINCIDENCE_SAMPLES)),
+                a.v.lerp((j as f64 + 0.5) / f64::from(COINCIDENCE_SAMPLES)),
             );
             let p = a.eval(uv);
             let foot = b.surface.closest_point(p, tol);
@@ -111,7 +121,7 @@ fn coincidence(sides: &[Side; 2], tol: &Tol) -> Result<Option<Coincidence>, Geom
             }
             over += 1;
             let n = a.normal(uv);
-            if off.length() <= tol.linear && n.cross(normal).length() <= 1e-4 {
+            if off.length() <= tol.linear && n.cross(normal).length() <= SAME_NORMAL {
                 on += 1;
                 same += usize::from(n.dot(normal) > 0.0);
             }
@@ -126,9 +136,7 @@ fn coincidence(sides: &[Side; 2], tol: &Tol) -> Result<Option<Coincidence>, Geom
         }));
     }
     if 3 * on > over {
-        return Err(GeomError::Undecided(
-            "surfaces coincide over part of a patch",
-        ));
+        return Err(GeomError::Undecided(Reason::PartialCoincidence));
     }
     Ok(None)
 }
@@ -175,7 +183,7 @@ fn general(
         sides,
         tol: *tol,
         max_iterations: opts.max_iterations,
-        max_nodes: 100_000,
+        max_nodes: opts.max_march_nodes,
         scale,
         step,
         creases,
@@ -289,7 +297,7 @@ pub(super) fn reaching(
     if i == 1 && !side.is_nurbs() {
         return Some(whole);
     }
-    let near = 1e-9 * (1.0 + x.abs());
+    let near = CELL_EDGE_SLACK * (1.0 + x.abs());
     cells
         .iter()
         .filter_map(|l| {

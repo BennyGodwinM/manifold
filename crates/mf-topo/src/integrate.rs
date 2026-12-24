@@ -18,7 +18,10 @@ use crate::entity::Coedge;
 use crate::error::TopoError;
 use crate::ids::{Entity, FaceId, ShellId};
 
+/// Gauss order across a face: integrands are low-degree polynomials and
+/// trigonometric terms over one smooth piece.
 const INNER_ORDER: usize = 16;
+/// Gauss order along a pcurve, for the same reason.
 const OUTER_ORDER: usize = 12;
 /// Deepest bisection of one segment.
 const MAX_DEPTH: usize = 30;
@@ -30,6 +33,17 @@ const CROSS_SAMPLES: usize = 16;
 const MAX_PERIODS: f64 = 3.0;
 /// Relative accuracy used to find the sign and size of shell volumes.
 pub(crate) const SHELL_ACCURACY: f64 = 1e-8;
+/// Rounding noise of a quadrature sum in machine epsilons: a property of
+/// double precision, below which no accuracy can be asked for.
+pub(crate) const NOISE_ULPS: f64 = 64.0;
+/// An error this many times the threshold, with no refinement left, means the
+/// integral has not converged at all rather than stalled on round-off.
+const GROSS_ERROR: f64 = 1e6;
+/// Halvings that take any parameter interval down to adjacent doubles.
+const CROSS_BISECTIONS: usize = 60;
+/// Farthest a face may lie from the origin of a periodic parameter, in periods;
+/// farther out the parameter itself loses digits. A unitless ratio.
+const MAX_OFFSET_PERIODS: f64 = 1e3;
 
 /// Gauss-Legendre nodes and weights on `[-1, 1]`, innermost pair first (the
 /// summation order of [`mf_math::quad::gauss_legendre`]).
@@ -104,7 +118,7 @@ fn adaptive<const N: usize>(
         if worst > 0.0 && depth < MAX_DEPTH && panels < MAX_PANELS && mid != lo && mid != hi {
             stack.push((mid, hi, right, depth + 1));
             stack.push((lo, mid, left, depth + 1));
-        } else if worst > 1e6 {
+        } else if worst > GROSS_ERROR {
             return None;
         } else {
             for i in 0..N {
@@ -133,7 +147,7 @@ fn segments(c: &Coedge, shift: DVec2, u_cuts: &[f64], v_cuts: &[f64]) -> Vec<f64
                     }
                     if a * b < 0.0 {
                         let (mut lo, mut hi) = (at(i), at(i + 1));
-                        for _ in 0..60 {
+                        for _ in 0..CROSS_BISECTIONS {
                             let mid = 0.5 * lo + 0.5 * hi;
                             if ((c.pcurve.eval(mid) + shift)[axis] - cut) * a > 0.0 {
                                 lo = mid;
@@ -158,7 +172,9 @@ pub(crate) fn bounded(surface: &Surface, u: Interval, v: Interval) -> bool {
     let ok = |r: Interval, p: Option<f64>| {
         r.lo.is_finite()
             && r.hi.is_finite()
-            && p.is_none_or(|p| r.length() <= MAX_PERIODS * p && r.lo.abs() <= 1e3 * p)
+            && p.is_none_or(|p| {
+                r.length() <= MAX_PERIODS * p && r.lo.abs() <= MAX_OFFSET_PERIODS * p
+            })
     };
     ok(u, pu) && ok(v, pv)
 }
@@ -187,7 +203,7 @@ pub fn integrate_face<const N: usize>(
     let u_cuts = cuts(surface.breaks_u(u));
     let v_cuts = cuts(surface.breaks_v(v));
     let u0 = u.lo;
-    let accuracy = accuracy.max(64.0 * f64::EPSILON);
+    let accuracy = accuracy.max(NOISE_ULPS * f64::EPSILON);
     let thresh: [f64; N] = std::array::from_fn(|i| accuracy * scale[i].abs());
     let rational = matches!(surface, Surface::Nurbs(_));
     let inner_thresh: [f64; N] = std::array::from_fn(|i| thresh[i] / v.length().max(1.0));
@@ -255,7 +271,7 @@ pub(crate) fn face_flux(body: &Body, id: FaceId) -> Option<Flux> {
         if let Some(flux) = flat_flux(body, id, centre) {
             return Some(flux);
         }
-        let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+        let noise = NOISE_ULPS * f64::EPSILON * (1.0 + centre.length() / size);
         let (l2, l3) = (size * size, size * size * size);
         let [flux, x, y, z] = integrate_face(
             body,
@@ -358,7 +374,7 @@ pub fn shell_volume(body: &Body, shell: ShellId) -> Result<f64, TopoError> {
     let b = body.shell_bounding_box(shell);
     let centre = b.center();
     let size = b.diagonal().length().max(f64::MIN_POSITIVE);
-    let noise = 64.0 * f64::EPSILON * (1.0 + centre.length() / size);
+    let noise = NOISE_ULPS * f64::EPSILON * (1.0 + centre.length() / size);
     let mut volume = 0.0;
     for &f in body.faces_of_shell(shell) {
         let reversed = body.face(f).is_some_and(|f| f.reversed);

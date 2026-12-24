@@ -5,11 +5,11 @@ use mf_diag::msg;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use crate::moments::Props;
 use mf_doc::product::{DEFINITIONS_KIND, INSTANCE_KIND, SOURCE_NODE};
 use mf_doc::{Document, NodeId, Value};
 use mf_feat::ShapeKey;
 use mf_math::{DMat3, DMat4, DVec3, Tol, Transform};
-use mf_ops::{MassProps, mass_properties};
 use mf_topo::Body;
 use serde::Serialize;
 use serde_json::json;
@@ -33,7 +33,7 @@ pub struct Mass {
     pub inertia: [[f64; 3]; 3],
 }
 
-fn combine(parts: &[(MassProps, DMat4)]) -> Mass {
+fn combine(parts: &[(Props, DMat4)]) -> Mass {
     let volume: f64 = parts.iter().map(|(p, _)| p.volume).sum();
     let area: f64 = parts.iter().map(|(p, _)| p.area).sum();
     let moment = parts.iter().fold(DVec3::ZERO, |s, (p, m)| {
@@ -117,7 +117,7 @@ impl Session {
             .ok_or(SessionError::UnknownDocument(id))?;
         let doc = &open.document;
         let target = doc.get(node)?;
-        let (solids, mut bodies) = display::solids(doc, &self.features);
+        let (solids, mut bodies) = display::solids(doc, &self.features, &mut open.cache);
         // Inside a body, a feature stands for the body as it is after it.
         if display::enclosing_body(doc, &self.features, node).is_some() {
             return solids
@@ -201,7 +201,8 @@ impl Session {
             linear: t.linear,
             angular: t.angular,
         };
-        let mut known: BTreeMap<ShapeKey, MassProps> = BTreeMap::new();
+        let accuracy = self.options.mass_accuracy;
+        let mut known: BTreeMap<ShapeKey, Props> = BTreeMap::new();
         let mut parts = Vec::with_capacity(solids.len());
         for (body, key, m) in solids {
             if !Transform::from_mat4(m, &tol).is_ok_and(|t| t.is_rigid(&tol)) {
@@ -210,11 +211,15 @@ impl Session {
             let props = match known.get(&key) {
                 Some(p) => *p,
                 None => {
-                    let p = mass_properties(&body, self.options.mass_accuracy).map_err(|e| {
+                    // Faces met before are not integrated again.
+                    let faces = &mut self.open_mut()?.faces;
+                    let p = faces.properties(&body, accuracy).ok_or_else(|| {
                         failed(msg!(
                             "session.measure.failed",
                             name = &name,
-                            reason = e.to_string()
+                            reason = mf_ops::mass_properties(&body, accuracy)
+                                .err()
+                                .map_or_else(String::new, |e| e.to_string())
                         ))
                     })?;
                     known.insert(key, p);

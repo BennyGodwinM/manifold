@@ -39,8 +39,16 @@ use mf_topo::{Body, BodyKind};
 
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+
+/// Default of [`BooleanOptions::volume_accuracy`]: far finer than the slack.
+const DEFAULT_VOLUME_ACCURACY: f64 = 1e-6;
+/// Default of [`BooleanOptions::volume_slack`]: above the error of the
+/// integrals, far below the volume of a lost or doubled piece.
+const DEFAULT_VOLUME_SLACK: f64 = 1e-5;
+
 /// Limits and switches of a boolean operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BooleanOptions {
     /// Effort of the intersection searches.
     pub solve: SolveOptions,
@@ -77,6 +85,12 @@ pub struct BooleanOptions {
     /// operand are then only compared with their originals, and their volume
     /// integrals are reused. The result is the same either way.
     pub full_check: bool,
+    /// Relative accuracy, in (0, 1), of the volumes the guard integrates anew.
+    /// 1e-6 by default.
+    pub volume_accuracy: f64,
+    /// How far the volume of a result may leave the bounds its operands set,
+    /// as a share of their volumes together. 1e-5 by default.
+    pub volume_slack: f64,
 }
 
 impl Default for BooleanOptions {
@@ -91,6 +105,8 @@ impl Default for BooleanOptions {
             merge_faces: false,
             merge_instances: false,
             full_check: false,
+            volume_accuracy: DEFAULT_VOLUME_ACCURACY,
+            volume_slack: DEFAULT_VOLUME_SLACK,
         }
     }
 }
@@ -120,10 +136,10 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    pub fn unsupported(&self, reason: impl Into<String>) -> OpsError {
+    pub fn unsupported(&self, reason: Reason) -> OpsError {
         OpsError::Unsupported {
             operation: self.op,
-            reason: reason.into(),
+            reason,
         }
     }
 }
@@ -149,15 +165,15 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
         tol,
         opts,
     };
-    let invalid = |reason: &str| OpsError::InvalidInput {
+    let invalid = |reason: Reason| OpsError::InvalidInput {
         operation: op.name(),
-        reason: reason.to_owned(),
+        reason,
     };
     if !(tol.linear > 0.0 && tol.angular > 0.0) {
-        return Err(invalid("tolerances must be positive"));
+        return Err(invalid(Reason::BadTolerance));
     }
     if a.kind() != BodyKind::Solid || b.kind() != BodyKind::Solid {
-        return Err(invalid("both bodies must be solids"));
+        return Err(invalid(Reason::NotBothSolids));
     }
     match local::applies(a, &cx).and_then(|()| local::run(op, &cx, a, b)) {
         Ok(body) => {
@@ -168,7 +184,9 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
     }
     let faces = a.face_ids().len() + b.face_ids().len();
     if faces > opts.max_faces {
-        return Err(invalid("too many faces for the face limit"));
+        return Err(invalid(Reason::TooManyFaces {
+            limit: opts.max_faces,
+        }));
     }
     let t = scope("bool 1 model");
     let mut model = input::Model::new(&cx, a, b)?;
@@ -193,7 +211,7 @@ fn run(op: Op, a: &Body, b: &Body, tol: &Tol, opts: &BooleanOptions) -> Result<B
     if kept.is_empty() {
         return Err(OpsError::EmptyResult {
             operation: cx.op,
-            reason: "no face of either body bounds the result".to_owned(),
+            reason: Reason::NothingBounds,
         });
     }
     let sheets: Vec<_> = kept.iter().map(|k| (k.face, k.loops.as_slice())).collect();

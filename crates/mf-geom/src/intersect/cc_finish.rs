@@ -11,6 +11,10 @@ use crate::error::GeomError;
 use crate::limits::SolveOptions;
 use crate::point::Point;
 
+/// Of the sagitta: an arc of curvature `k` leaves its tangent by `tol` after an
+/// angle of `sqrt(2 tol k)`.
+const SAGITTA: f64 = 2.0;
+
 /// A candidate contact.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Raw {
@@ -166,5 +170,5 @@ fn touching<P: Point>(a: &[P; 4], b: &[P; 4], tol: &Tol) -> bool {
     };
     let angle = line_angle(a[1], b[1]);
     let curvature = (bend(a) - bend(b)).length();
-    angle <= tol.angular || angle * angle <= 2.0 * tol.linear * curvature
+    angle <= tol.angular || angle * angle <= SAGITTA * tol.linear * curvature
 }

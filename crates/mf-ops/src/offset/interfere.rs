@@ -14,6 +14,15 @@ use mf_topo::{Body, EdgeId, FaceId};
 use super::Cx;
 use crate::error::OpsError;
 
+use crate::limits::MISSED;
+
+use crate::reason::Reason;
+
+/// Tolerances, and share of the part's size, by which face boxes are widened
+/// when looking for faces that run into each other.
+const BOX_MARGIN: f64 = 100.0;
+const BOX_SHARE: f64 = 1e-4;
+
 /// Samples per coedge of the parameter-space outline.
 const OUTLINE: usize = 256;
 /// Samples along an intersection curve.
@@ -56,7 +65,7 @@ fn trimmed(cx: &Cx, body: &Body, id: FaceId) -> Option<Trimmed> {
         boxed = boxed.union(&e.curve.bounding_box(e.range).ok()?);
     }
     let size = boxed.diagonal().length();
-    let margin = (100.0 * cx.tol.linear).max(1e-4 * size);
+    let margin = (BOX_MARGIN * cx.tol.linear).max(BOX_SHARE * size);
     let mut bounding = Vec::with_capacity(edges.len());
     for &e in &edges {
         if !matches!(body.faces_of_edge(e)[..], [a, b] if a == b) {
@@ -125,7 +134,7 @@ fn well_inside(cx: &Cx, body: &Body, f: &Trimmed, p: DVec3) -> bool {
         return false;
     };
     let r = face.surface.closest_point(p, cx.tol);
-    if r.distance > 10.0 * cx.tol.linear {
+    if r.distance > MISSED * cx.tol.linear {
         return false;
     }
     let shifts = |period: Option<f64>| match period {
@@ -199,11 +208,10 @@ pub(super) fn check(cx: &Cx, body: &Body) -> Result<(), OpsError> {
         tree.visit(|b| b.intersects(&a.boxed), &mut near);
         for b in near.iter().filter(|&&j| j > i).map(|&j| &faces[j]) {
             if pair(cx, body, a, b)? {
-                return Err(cx.invalid(format!(
-                    "the result would intersect itself (faces {} and {}): the change is larger \
-                     than the part allows",
-                    a.id, b.id
-                )));
+                return Err(cx.invalid(Reason::SelfIntersects {
+                    first: a.id.0,
+                    second: b.id.0,
+                }));
             }
         }
     }

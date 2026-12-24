@@ -7,6 +7,7 @@ use super::conic::Conic;
 use super::{Curve2, Curve3, Ellipse2, Ellipse3, Nurbs, ParamCurve, check_range, full_turn};
 use crate::error::GeomError;
 use crate::project::CurveProjection;
+use crate::reasons::Reason;
 
 /// Circle of `radius` in the XY plane of `frame`, centred at its origin. The
 /// parameter is the angle from frame `x` towards frame `y`.
@@ -74,7 +75,7 @@ impl TryFrom<Circle2Data> for Circle2 {
     type Error = GeomError;
     fn try_from(d: Circle2Data) -> Result<Self, GeomError> {
         if (d.x_dir.length() - 1.0).abs() > Tol::default().angular {
-            return Err(GeomError::InvalidVector("circle x direction must be unit"));
+            return Err(GeomError::InvalidVector(Reason::DirectionNotUnit));
         }
         let mut c = Circle2::new(d.center, d.x_dir, d.radius, d.clockwise)?;
         c.x_dir = d.x_dir;
@@ -93,7 +94,7 @@ pub(crate) fn check_frame(f: &Frame) -> Result<(), GeomError> {
     if unit && square && f.origin.is_finite() {
         Ok(())
     } else {
-        Err(GeomError::InvalidVector("frame is not orthonormal"))
+        Err(GeomError::InvalidVector(Reason::FrameNotOrthonormal))
     }
 }
 
@@ -101,7 +102,7 @@ pub(crate) fn positive(r: f64) -> Result<(), GeomError> {
     if r > 0.0 && r.is_finite() {
         Ok(())
     } else {
-        Err(GeomError::InvalidDimension("radius must be positive"))
+        Err(GeomError::InvalidDimension(Reason::RadiusNotPositive))
     }
 }
 
@@ -110,7 +111,7 @@ impl Circle3 {
     pub fn new(frame: Frame, radius: f64) -> Result<Self, GeomError> {
         positive(radius)?;
         if !frame.origin.is_finite() {
-            return Err(GeomError::InvalidVector("centre is not finite"));
+            return Err(GeomError::InvalidVector(Reason::PointNotFinite));
         }
         Ok(Circle3 { frame, radius })
     }
@@ -152,9 +153,9 @@ impl Circle2 {
         positive(radius)?;
         let x_dir = x_dir
             .try_normalize()
-            .ok_or(GeomError::InvalidVector("x direction is zero"))?;
+            .ok_or(GeomError::InvalidVector(Reason::DirectionZero))?;
         if !center.is_finite() {
-            return Err(GeomError::InvalidVector("centre is not finite"));
+            return Err(GeomError::InvalidVector(Reason::PointNotFinite));
         }
         Ok(Circle2 {
             center,

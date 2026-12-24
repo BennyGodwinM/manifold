@@ -14,14 +14,14 @@ use mf_topo::{Body, BodyBuilder, BodyKind, CoedgeSpec, EdgeId, FaceName, Role, V
 
 use crate::error::OpsError;
 
+use crate::reason::{Quantity, Reason};
+use mf_geom::Mm;
+
 /// Most vertices accepted for a prism polygon.
 pub const MAX_POLYGON: usize = 10_000;
 
-pub(crate) fn bad(operation: &'static str, reason: impl Into<String>) -> OpsError {
-    OpsError::InvalidInput {
-        operation,
-        reason: reason.into(),
-    }
+pub(crate) fn bad(operation: &'static str, reason: Reason) -> OpsError {
+    OpsError::InvalidInput { operation, reason }
 }
 
 pub(crate) fn geom<T>(op: &'static str, r: Result<T, mf_geom::GeomError>) -> Result<T, OpsError> {
@@ -35,30 +35,24 @@ pub(crate) fn geom<T>(op: &'static str, r: Result<T, mf_geom::GeomError>) -> Res
 /// geometry built in it survives reloading bit for bit.
 pub(crate) fn check_frame(op: &'static str, f: &Frame, tol: &Tol) -> Result<Frame, OpsError> {
     if !(tol.linear > 0.0 && tol.angular > 0.0) {
-        return Err(bad(op, "tolerances must be positive"));
+        return Err(bad(op, Reason::BadTolerance));
     }
     let unit = [f.x, f.y, f.z]
         .iter()
         .all(|a| (a.length() - 1.0).abs() <= tol.angular);
     let square = f.x.dot(f.y).abs() <= tol.angular && f.x.cross(f.y).distance(f.z) <= tol.angular;
     if unit && square && f.origin.is_finite() {
-        Frame::from_origin_zx(f.origin, f.z, f.x, tol).map_err(|e| bad(op, e.to_string()))
+        Frame::from_origin_zx(f.origin, f.z, f.x, tol).map_err(|_| bad(op, Reason::BadFrame))
     } else {
-        Err(bad(
-            op,
-            "frame is not a finite right-handed orthonormal frame",
-        ))
+        Err(bad(op, Reason::BadFrame))
     }
 }
 
-fn size(op: &'static str, name: &str, x: f64, tol: &Tol) -> Result<(), OpsError> {
+fn size(op: &'static str, name: Quantity, x: f64, tol: &Tol) -> Result<(), OpsError> {
     if x.is_finite() && x > tol.linear {
         Ok(())
     } else {
-        Err(bad(
-            op,
-            format!("{name} must exceed the tolerance, got {x}"),
-        ))
+        Err(bad(op, Reason::MustExceedTolerance { name, value: Mm(x) }))
     }
 }
 
@@ -120,9 +114,9 @@ pub(crate) fn finish(op: &'static str, b: BodyBuilder, tol: &Tol) -> Result<Body
 /// 4 `-z`, 5 `+z`.
 pub fn block(frame: Frame, dx: f64, dy: f64, dz: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "block";
-    size(OP, "dx", dx, tol)?;
-    size(OP, "dy", dy, tol)?;
-    size(OP, "dz", dz, tol)?;
+    size(OP, Quantity::Width, dx, tol)?;
+    size(OP, Quantity::Depth, dy, tol)?;
+    size(OP, Quantity::Tall, dz, tol)?;
     let rect = [
         DVec2::ZERO,
         DVec2::new(dx, 0.0),
@@ -139,7 +133,7 @@ pub fn block(frame: Frame, dx: f64, dy: f64, dz: f64, tol: &Tol) -> Result<Body,
 pub fn prism(frame: Frame, polygon: &[DVec2], height: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "prism";
     let frame = check_frame(OP, &frame, tol)?;
-    size(OP, "height", height, tol)?;
+    size(OP, Quantity::Height, height, tol)?;
     let ccw = simple_polygon(OP, polygon, tol)?;
     let n = ccw.len();
     let turned = ccw.first() != polygon.first();
@@ -153,33 +147,33 @@ pub fn prism(frame: Frame, polygon: &[DVec2], height: f64, tol: &Tol) -> Result<
 fn simple_polygon(op: &'static str, p: &[DVec2], tol: &Tol) -> Result<Vec<DVec2>, OpsError> {
     let n = p.len();
     if !(3..=MAX_POLYGON).contains(&n) {
-        return Err(bad(
-            op,
-            format!("polygon needs 3 to {MAX_POLYGON} vertices"),
-        ));
+        return Err(bad(op, Reason::PolygonCount { limit: MAX_POLYGON }));
     }
     if p.iter().any(|q| !q.is_finite()) {
-        return Err(bad(op, "polygon vertex is not finite"));
+        return Err(bad(op, Reason::PolygonNotFinite));
     }
     // Every vertex must stand clear of every edge it does not belong to; this
     // covers repeated points, touching edges and edges folding back.
     for i in 0..n {
         let (a, b) = (p[i], p[(i + 1) % n]);
         if a.distance(b) <= tol.linear {
-            return Err(bad(
-                op,
-                format!("polygon edge {i} is shorter than the tolerance"),
-            ));
+            return Err(bad(op, Reason::PolygonShortEdge { edge: i }));
         }
         for (k, &q) in p.iter().enumerate() {
             if k != i && k != (i + 1) % n && segment_distance(q, a, b) <= tol.linear {
-                return Err(bad(op, format!("polygon vertex {k} touches edge {i}")));
+                return Err(bad(op, Reason::PolygonVertexTouches { vertex: k, edge: i }));
             }
         }
         for j in i + 2..n {
             let (c, d) = (p[j], p[(j + 1) % n]);
             if (j + 1) % n != i && crosses(a, b, c, d) {
-                return Err(bad(op, format!("polygon edges {i} and {j} cross")));
+                return Err(bad(
+                    op,
+                    Reason::PolygonCross {
+                        first: i,
+                        second: j,
+                    },
+                ));
             }
         }
     }
@@ -310,8 +304,8 @@ fn extrude(
 pub fn cylinder(frame: Frame, radius: f64, height: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "cylinder";
     let frame = check_frame(OP, &frame, tol)?;
-    size(OP, "radius", radius, tol)?;
-    size(OP, "height", height, tol)?;
+    size(OP, Quantity::SphereRadius, radius, tol)?;
+    size(OP, Quantity::Height, height, tol)?;
     let side = Surface::Cylinder(geom(OP, Cylinder::new(frame, radius))?);
     revolved(OP, frame, side, [radius, radius], height, tol)
 }
@@ -329,14 +323,17 @@ pub fn cone(
 ) -> Result<Body, OpsError> {
     const OP: &str = "cone";
     let frame = check_frame(OP, &frame, tol)?;
-    size(OP, "height", height, tol)?;
-    for (name, r) in [("bottom radius", r_bottom), ("top radius", r_top)] {
+    size(OP, Quantity::Height, height, tol)?;
+    for (name, r) in [
+        (Quantity::BottomRadius, r_bottom),
+        (Quantity::TopRadius, r_top),
+    ] {
         if r != 0.0 {
             size(OP, name, r, tol)?;
         }
     }
     if r_bottom == 0.0 && r_top == 0.0 {
-        return Err(bad(OP, "both radii are zero"));
+        return Err(bad(OP, Reason::BothRadiiZero));
     }
     if (r_top - r_bottom).abs() <= tol.linear {
         return cylinder(frame, r_bottom.max(r_top), height, tol);
@@ -424,7 +421,7 @@ fn revolved(
 pub fn sphere(frame: Frame, radius: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "sphere";
     let frame = check_frame(OP, &frame, tol)?;
-    size(OP, "radius", radius, tol)?;
+    size(OP, Quantity::SphereRadius, radius, tol)?;
     let surface = Surface::Sphere(geom(OP, Sphere::new(frame, radius))?);
     let mut b = BodyBuilder::new(BodyKind::Solid);
     let south = b.vertex(frame.origin - frame.z * radius);
@@ -467,9 +464,9 @@ pub fn sphere(frame: Frame, radius: f64, tol: &Tol) -> Result<Body, OpsError> {
 pub fn torus(frame: Frame, major: f64, minor: f64, tol: &Tol) -> Result<Body, OpsError> {
     const OP: &str = "torus";
     let frame = check_frame(OP, &frame, tol)?;
-    size(OP, "minor radius", minor, tol)?;
-    size(OP, "major radius", major, tol)?;
-    size(OP, "major minus minor radius", major - minor, tol)?;
+    size(OP, Quantity::MinorRadius, minor, tol)?;
+    size(OP, Quantity::MajorRadius, major, tol)?;
+    size(OP, Quantity::RingOpening, major - minor, tol)?;
     let surface = Surface::Torus(geom(OP, Torus::new(frame, major, minor))?);
     let mut b = BodyBuilder::new(BodyKind::Solid);
     let v = b.vertex(frame.origin + frame.x * (major + minor));

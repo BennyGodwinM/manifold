@@ -2,36 +2,39 @@
 
 use crate::error::GeomError;
 use crate::limits::MAX_DEGREE;
+use crate::reasons::Reason;
 
 /// Checks a clamped knot vector for `count` control points of degree `degree`:
 /// finite, non-decreasing, length `count + degree + 1`, end multiplicity
 /// exactly `degree + 1`, interior multiplicity at most `degree`.
 pub fn validate(degree: usize, count: usize, knots: &[f64]) -> Result<(), GeomError> {
-    let bad = |m| Err(GeomError::InvalidNurbs(m));
+    let bad = |reason| Err(GeomError::InvalidNurbs(reason));
     if degree == 0 || degree > MAX_DEGREE {
-        return bad("degree must be between 1 and 25");
+        return bad(Reason::DegreeOutOfRange {
+            maximum: MAX_DEGREE,
+        });
     }
     if count <= degree {
-        return bad("need at least degree + 1 control points");
+        return bad(Reason::TooFewControlPoints);
     }
     if knots.len() != count + degree + 1 {
-        return bad("knot count must be control point count + degree + 1");
+        return bad(Reason::KnotCount);
     }
     if knots.iter().any(|k| !k.is_finite()) || knots.windows(2).any(|w| w[0] > w[1]) {
-        return bad("knots must be finite and non-decreasing");
+        return bad(Reason::KnotOrder);
     }
     let (a, b) = (knots[0], knots[count]);
     if a >= knots[count + degree] || !(knots[count + degree] - a).is_finite() {
-        return bad("knot domain is empty");
+        return bad(Reason::KnotDomainEmpty);
     }
     if knots[degree] != a || knots[count + degree] != b || knots[degree + 1] == a {
-        return bad("knot vector must be clamped with end multiplicity degree + 1");
+        return bad(Reason::KnotsNotClamped);
     }
     if knots[count - 1] == b {
-        return bad("knot vector must be clamped with end multiplicity degree + 1");
+        return bad(Reason::KnotsNotClamped);
     }
     if interior(degree, knots).iter().any(|&(_, m)| m > degree) {
-        return bad("interior knot multiplicity exceeds the degree");
+        return bad(Reason::KnotMultiplicity);
     }
     Ok(())
 }

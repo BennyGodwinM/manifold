@@ -4,6 +4,19 @@
 
 use mf_math::{DVec3, Tol};
 
+/// Share of the linear tolerance below which a step in model space changes
+/// nothing.
+const TINY_STEP: f64 = 1e-7;
+/// Floor of a column's scaling as a share of the largest, so that a flat
+/// parameter cannot make the system singular.
+const SCALE_FLOOR: f64 = 1e-12;
+/// Damping below this is rounding noise: take plain Gauss-Newton steps.
+const DAMPING_OFF: f64 = 1e-12;
+/// First damping tried after a rejected undamped step.
+const DAMPING_FIRST: f64 = 1e-9;
+/// Damping at which a step is far below `f64` resolution: stop.
+const DAMPING_MAX: f64 = 1e18;
+
 /// Residual, its first derivatives `j[i]` and second derivatives `k[i][l]`
 /// (upper triangle).
 pub(crate) struct Eval {
@@ -89,7 +102,7 @@ pub(crate) fn minimise(
         converged,
     };
     // Model-space step below which nothing changes at this tolerance.
-    let tiny = 1e-7 * tol.linear;
+    let tiny = TINY_STEP * tol.linear;
     loop {
         if e.r == DVec3::ZERO {
             return done(x, &e, true);
@@ -103,7 +116,7 @@ pub(crate) fn minimise(
             g[i] = e.r.dot(e.j[i]);
             scale[i] = e.j[i]
                 .length_squared()
-                .max(1e-12 * big)
+                .max(SCALE_FLOOR * big)
                 .max(f64::MIN_POSITIVE);
             free[i] = !(x[i] <= lo[i] && g[i] > 0.0 || x[i] >= hi[i] && g[i] < 0.0);
             for k in 0..=i {
@@ -135,7 +148,7 @@ pub(crate) fn minimise(
                     x = next;
                     e = trial;
                     lambda *= 0.1;
-                    if lambda < 1e-12 {
+                    if lambda < DAMPING_OFF {
                         lambda = 0.0;
                     }
                     if size <= tiny {
@@ -147,8 +160,8 @@ pub(crate) fn minimise(
                     return done(x, &e, true);
                 }
             }
-            lambda = (lambda * 10.0).max(1e-9);
-            if lambda > 1e18 {
+            lambda = (lambda * 10.0).max(DAMPING_FIRST);
+            if lambda > DAMPING_MAX {
                 return done(x, &e, true);
             }
         }

@@ -5,6 +5,11 @@ use mf_math::{DVec2, DVec3, Interval, Sign, orient2d};
 
 use super::input::{FaceIn, Model};
 
+use crate::limits::{BESIDE, MEET, ROUNDING};
+
+/// Units of the parameter step by which a window is widened against rounding.
+const WINDOW_STEPS: f64 = 64.0;
+
 /// Deepest bisection of a pcurve while counting crossings.
 const DEPTH: u32 = 30;
 
@@ -62,7 +67,8 @@ pub(crate) fn loop_box<'a>(
         lo = lo.min(b.min + shift);
         hi = hi.max(b.max + shift);
     }
-    let margin = eps * 64.0 + DVec2::splat(1e-9) * (1.0 + lo.abs().max(hi.abs()).max_element());
+    let margin =
+        eps * WINDOW_STEPS + DVec2::splat(ROUNDING) * (1.0 + lo.abs().max(hi.abs()).max_element());
     Some(mf_math::Aabb2 {
         min: lo - margin,
         max: hi + margin,
@@ -179,7 +185,7 @@ impl Model {
     /// Where the point `p`, which lies on the surface of `face`, is with respect
     /// to the face. `On` means within tolerance of an edge that is not a seam.
     pub fn place(&self, face: &FaceIn, p: DVec3, tol: &mf_math::Tol) -> Place {
-        let near = 2.0 * tol.linear;
+        let near = BESIDE * tol.linear;
         for &(e, seam) in &face.edges {
             let e = &self.edges[e];
             if !seam && e.bounds.contains(p) && curve_distance(&e.curve, e.range, p, tol).0 <= near
@@ -191,7 +197,7 @@ impl Model {
             return Place::Out;
         }
         let foot = face.surface.closest_point(p, tol);
-        let eps = param_step(&face.surface, face.window, 4.0 * tol.linear);
+        let eps = param_step(&face.surface, face.window, MEET * tol.linear);
         let mut q = into_window(&face.surface, face.window, DVec2::new(foot.u, foot.v), eps);
         // On a seam or a pole, step off it into the rectangle: `p` is away
         // from every true boundary, so the answer does not change.

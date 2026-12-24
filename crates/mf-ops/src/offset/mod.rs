@@ -36,6 +36,9 @@ use crate::error::OpsError;
 
 pub use mf_geom::Plane as NeutralPlane;
 
+use crate::reason::Reason;
+use mf_geom::{Mm, Rad};
+
 /// Side of the original boundary a shell's wall grows on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShellDirection {
@@ -85,17 +88,17 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Cx<'_> {
-    pub fn invalid(&self, reason: impl Into<String>) -> OpsError {
+    pub fn invalid(&self, reason: Reason) -> OpsError {
         OpsError::InvalidInput {
             operation: self.op,
-            reason: reason.into(),
+            reason,
         }
     }
 
-    pub fn unsupported(&self, reason: impl Into<String>) -> OpsError {
+    pub fn unsupported(&self, reason: Reason) -> OpsError {
         OpsError::Unsupported {
             operation: self.op,
-            reason: reason.into(),
+            reason,
         }
     }
 
@@ -113,13 +116,15 @@ impl Cx<'_> {
 
     fn check_input(&self, body: &Body) -> Result<(), OpsError> {
         if !(self.tol.linear > 0.0 && self.tol.angular > 0.0) {
-            return Err(self.invalid("tolerances must be positive"));
+            return Err(self.invalid(Reason::BadTolerance));
         }
         if body.kind() != BodyKind::Solid {
-            return Err(self.invalid("the body must be a solid"));
+            return Err(self.invalid(Reason::NotSolid));
         }
         if body.face_ids().len() > self.opts.max_faces {
-            return Err(self.invalid("too many faces for the face limit"));
+            return Err(self.invalid(Reason::TooManyFaces {
+                limit: self.opts.max_faces,
+            }));
         }
         Ok(())
     }
@@ -127,7 +132,7 @@ impl Cx<'_> {
     fn known(&self, body: &Body, id: FaceId) -> Result<(), OpsError> {
         match body.face(id) {
             Some(_) => Ok(()),
-            None => Err(self.invalid(format!("face {id} is not a face of the body"))),
+            None => Err(self.invalid(Reason::FaceNotInBody { face: id.0 })),
         }
     }
 
@@ -136,7 +141,7 @@ impl Cx<'_> {
         if d.is_finite() && d.abs() > self.tol.linear {
             Ok(())
         } else {
-            Err(self.invalid(format!("the thickness must not be zero, got {d}")))
+            Err(self.invalid(Reason::ZeroThickness { thickness: Mm(d) }))
         }
     }
 }
@@ -159,14 +164,14 @@ pub fn offset_faces(
     };
     cx.check_input(body)?;
     if faces.is_empty() {
-        return Err(cx.invalid("no face was given"));
+        return Err(cx.invalid(Reason::NoFaces));
     }
     let mut distance = vec![0.0; body.face_ids().len()];
     for &(id, d) in faces {
         cx.known(body, id)?;
         cx.thickness(d)?;
         if distance[id.0 as usize] != 0.0 {
-            return Err(cx.invalid(format!("face {id} is listed twice")));
+            return Err(cx.invalid(Reason::FaceListedTwice { face: id.0 }));
         }
         distance[id.0 as usize] = d;
     }
@@ -244,15 +249,13 @@ pub fn draft_faces(
     };
     cx.check_input(body)?;
     if faces.is_empty() {
-        return Err(cx.invalid("no face was given"));
+        return Err(cx.invalid(Reason::NoFaces));
     }
     if !(angle.is_finite() && angle.abs() < std::f64::consts::FRAC_PI_2 - cx.angle()) {
-        return Err(cx.invalid(format!(
-            "the draft angle must be below a right angle, got {angle} rad"
-        )));
+        return Err(cx.invalid(Reason::DraftTooSteep { angle: Rad(angle) }));
     }
     let Some(pull) = pull.try_normalize().filter(|p| p.is_finite()) else {
-        return Err(cx.invalid("the pulling direction is zero or not finite"));
+        return Err(cx.invalid(Reason::BadPull));
     };
     let mut chosen = vec![false; body.face_ids().len()];
     for &id in faces {

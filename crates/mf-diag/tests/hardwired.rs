@@ -12,8 +12,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Crates whose text and numbers are checked. The kernel crates (`mf-ops`,
-/// `mf-topo`, `mf-geom`, `mf-math`) are inventoried separately.
+/// Crates whose text and numbers are checked; the kernel has its own test below
+/// (`mf-math`, under the kernel, is inventoried separately).
 const CRATES: &[&str] = &[
     "mf-expr",
     "mf-sketch",
@@ -25,6 +25,48 @@ const CRATES: &[&str] = &[
     "mf-tess",
     "mf-render",
 ];
+
+/// The kernel: its words are the reason tables below, and no factor of a
+/// tolerance is a bare number either.
+const KERNEL: &[&str] = &["mf-geom", "mf-topo", "mf-ops"];
+
+/// The one place each kernel crate writes words: the reasons it gives.
+const REASONS: &[&str] = &[
+    "mf-geom/src/reason.rs",
+    "mf-geom/src/reasons.rs",
+    "mf-topo/src/reason.rs",
+    "mf-ops/src/reason.rs",
+];
+
+/// Literal text of the kernel outside the reason tables: `(file, how the literal
+/// starts, why)`.
+const KERNEL_TEXT_ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "mf-ops/src/boolean/local",
+        "",
+        "why the local way was not taken: read by tests through `route`, never an error",
+    ),
+    (
+        "mf-ops/src/blend/build.rs",
+        "the body cannot be spliced",
+        "the same, for blends",
+    ),
+    ("mf-ops/src/boolean/", "bool ", "names of timing scopes"),
+    ("mf-topo/src/builder.rs", "topo ", "names of timing scopes"),
+    ("mf-topo/src/check.rs", "topo ", "names of timing scopes"),
+    (
+        "mf-topo/src/ids.rs",
+        "",
+        "how an entity is written in logs; a message words it from its own key",
+    ),
+    ("mf-topo/src/builder.rs", "build ", "names of timing scopes"),
+    ("mf-topo/src/check.rs", "check ", "names of timing scopes"),
+];
+
+/// Calls and attributes of the kernel whose text no user reads: the `Display`
+/// of an error type (for logs; the program words the code), timing scopes and
+/// generated documentation.
+const KERNEL_UNSEEN: &[&str] = &["#[error(", "#[serde(", "scope(", "#[doc", "concat!("];
 
 /// Files that are string tables: the one place words are written.
 const TABLES: &[&str] = &[
@@ -832,4 +874,118 @@ fn every_undo_step_has_a_key() {
         }
     }
     assert!(missing.is_empty(), "no `undo.*` key for {missing:?}");
+}
+
+/// Whether the number at `start..end` multiplies a tolerance.
+fn scales_tolerance(code: &[u8], start: usize, end: usize) -> bool {
+    const TOLERANCES: [&str; 3] = ["tol.linear", "tol.angular", "cx.angle()"];
+    let text = String::from_utf8_lossy(code).into_owned();
+    let path = |c: char| c.is_alphanumeric() || "_.()".contains(c);
+    let after = text[end..].trim_start();
+    let forward = after.strip_prefix('*').is_some_and(|rest| {
+        let rest = rest.trim_start();
+        let term = &rest[..rest.find(|c| !path(c)).unwrap_or(rest.len())];
+        TOLERANCES.iter().any(|t| term.contains(t))
+    });
+    let before = text[..start].trim_end();
+    let backward = before.strip_suffix('*').is_some_and(|rest| {
+        let rest = rest.trim_end();
+        let at = rest.rfind(|c| !path(c)).map_or(0, |n| n + 1);
+        TOLERANCES.iter().any(|t| rest[at..].contains(t))
+    });
+    forward || backward
+}
+
+/// Numbers that scale a tolerance, other than one.
+fn scan_factors(file: &str, text: &str, source: &Source, skip: &[(usize, usize)]) -> Vec<Finding> {
+    let code = &source.code;
+    let part = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'.';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < code.len() {
+        if !code[i].is_ascii_digit() || (i > 0 && part(code[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < code.len() && part(code[i]) {
+            i += 1;
+        }
+        let token = String::from_utf8_lossy(&code[start..i]).into_owned();
+        let one = token.replace('_', "").parse::<f64>() == Ok(1.0);
+        if !one
+            && !skip.iter().any(|&(a, b)| start >= a && start < b)
+            && scales_tolerance(code, start, i)
+        {
+            let line = line_of(code, start);
+            out.push(Finding {
+                file: file.to_owned(),
+                line,
+                text: format!(
+                    "{token}: {}",
+                    text.lines().nth(line - 1).unwrap_or("").trim()
+                ),
+            });
+        }
+    }
+    out
+}
+
+#[test]
+fn the_kernel_gives_reasons_as_data_and_names_its_numbers() {
+    let root = std::env::var_os("MF_SCAN_ROOT").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join(".."),
+        PathBuf::from,
+    );
+    let (mut words, mut numbers) = (Vec::new(), Vec::new());
+    for name in KERNEL {
+        let mut files = Vec::new();
+        sources(&root.join(name).join("src"), &mut files);
+        files.sort();
+        assert!(!files.is_empty(), "no sources for {name}");
+        for path in files {
+            let relative = path
+                .strip_prefix(&root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if test_only(&relative) {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let source = lex(&text);
+            let skip = test_ranges(&source.code);
+            if !REASONS.contains(&relative.as_str()) {
+                let mut found = Vec::new();
+                scan_text(&relative, &source, &skip, &mut found);
+                let unseen = |f: &Finding| {
+                    KERNEL_TEXT_ALLOWED.iter().any(|(file, start, _)| {
+                        f.file.starts_with(file) && f.text.starts_with(start)
+                    }) || text.lines().nth(f.line - 1).is_some_and(|line| {
+                        // The literal may stand on the line after the call.
+                        let above = text.lines().nth(f.line.saturating_sub(2)).unwrap_or("");
+                        KERNEL_UNSEEN
+                            .iter()
+                            .any(|call| line.contains(call) || above.contains(call))
+                    })
+                };
+                words.extend(found.into_iter().filter(|f| !unseen(f)));
+            }
+            scan_numbers(&relative, &text, &source, &skip, &mut numbers);
+            numbers.extend(scan_factors(&relative, &text, &source, &skip));
+        }
+    }
+    assert!(
+        words.is_empty(),
+        "{}",
+        report("sentences outside the reason tables", &words)
+    );
+    assert!(
+        numbers.is_empty(),
+        "{}",
+        report(
+            "bare tolerances or factors: use a commented constant or an option",
+            &numbers
+        )
+    );
 }

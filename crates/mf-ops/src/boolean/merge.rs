@@ -25,6 +25,12 @@ use super::split::Graph;
 use super::trace::trace;
 use crate::error::OpsError;
 
+use crate::limits::MEET;
+
+/// Distance in parameter space within which two loop ends are the same corner
+/// of a merged face.
+const SAME_UV: f64 = 1e-4;
+
 /// The outward normal of a result face on a plane, and a point of the plane.
 fn flat(k: &Kept) -> Option<(DVec3, DVec3)> {
     let Surface::Plane(p) = &k.surface else {
@@ -89,7 +95,8 @@ pub(super) fn may_join(cx: &Cx, a: &Face, b: &Face) -> bool {
     match (&a.surface, &b.surface) {
         (Surface::Plane(p), Surface::Plane(q)) => {
             let (f, g) = (p.frame(), q.frame());
-            cx.tol.parallel(f.z, g.z) && (g.origin - f.origin).dot(f.z).abs() <= 4.0 * cx.tol.linear
+            cx.tol.parallel(f.z, g.z)
+                && (g.origin - f.origin).dot(f.z).abs() <= MEET * cx.tol.linear
         }
         (s, t) => std::mem::discriminant(s) == std::mem::discriminant(t),
     }
@@ -136,7 +143,7 @@ fn joinable(cx: &Cx, m: &Model, a: &Kept, b: &Kept) -> bool {
 
 /// Whether the two uses of a shared edge lie at one place of the plane.
 fn coincide(a: &Half, b: &Half) -> bool {
-    let close = |p: DVec2, q: DVec2| p.distance(q) <= 1e-4;
+    let close = |p: DVec2, q: DVec2| p.distance(q) <= SAME_UV;
     close(a.point(0.0), b.point(1.0)) && close(a.point(1.0), b.point(0.0))
 }
 

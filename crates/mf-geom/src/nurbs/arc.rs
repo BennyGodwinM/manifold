@@ -11,6 +11,11 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use mf_math::angle::normalize_positive;
 
 use crate::error::GeomError;
+use crate::reasons::Reason;
+
+/// Rounding units taken off the span count, so that an exact quarter turn is
+/// one span.
+const SPAN_ROUNDING: f64 = 8.0 * f64::EPSILON;
 
 /// Longest accepted arc, in full turns (bounds the number of segments).
 const MAX_TURNS: f64 = 2.0;
@@ -18,7 +23,7 @@ const MAX_TURNS: f64 = 2.0;
 /// Number of segments used for the sweep `theta`.
 fn segments(theta: f64) -> usize {
     // The factor keeps exact multiples of a quarter turn from rounding up.
-    ((theta / FRAC_PI_2) * (1.0 - 8.0 * f64::EPSILON))
+    ((theta / FRAC_PI_2) * (1.0 - SPAN_ROUNDING))
         .ceil()
         .max(1.0) as usize
 }
@@ -36,9 +41,7 @@ pub(crate) fn unit_arc(lo: f64, hi: f64) -> Result<ArcData, GeomError> {
         return Err(GeomError::EmptyRange);
     }
     if theta > MAX_TURNS * TAU {
-        return Err(GeomError::NotRepresentable(
-            "arcs longer than two turns are not converted",
-        ));
+        return Err(GeomError::NotRepresentable(Reason::ArcTooLong));
     }
     let n = segments(theta);
     let step = theta / n as f64;

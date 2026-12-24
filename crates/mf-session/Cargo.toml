@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 mf-expr = { path = "../mf-expr" }
 mf-math = { path = "../mf-math" }
+mf-geom = { path = "../mf-geom" }
 mf-topo = { path = "../mf-topo" }
 mf-ops = { path = "../mf-ops" }
 mf-sketch = { path = "../mf-sketch" }

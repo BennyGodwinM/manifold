@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use boolean_common::*;
 use mf_math::DVec3;
+use mf_ops::Cause;
 use mf_ops::{BooleanOptions, OpsError, intersect, subtract, union};
 use mf_topo::{Body, FaceName, NameIndex, Resolution, Role, SubShapeName};
 
@@ -144,7 +145,7 @@ fn steinmetz_solid() {
     outcome(union(&a, &b, &tol(), &opts), 2.0 * each - common).unwrap();
     // A minus B falls into two parts meeting at two points: not manifold.
     let e = subtract(&a, &b, &tol(), &opts).unwrap_err();
-    assert!(e.to_string().contains("NonManifoldVertex"), "{e}");
+    assert_eq!(Cause::ops(&e).code(), "topo.defect.corner_pinched", "{e}");
 }
 
 /// Touching cases may be declined, but must never give a wrong body.

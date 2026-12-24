@@ -5,6 +5,9 @@ mod cmd;
 mod doc;
 mod expr;
 mod feat;
+mod kernel_geom;
+mod kernel_ops;
+mod kernel_topo;
 mod session;
 mod sketch;
 mod view;
@@ -13,6 +16,9 @@ mod view;
 pub(crate) const ALL: &[&[(&str, &str)]] = &[
     expr::ENGLISH,
     feat::ENGLISH,
+    kernel_geom::ENGLISH,
+    kernel_topo::ENGLISH,
+    kernel_ops::ENGLISH,
     sketch::ENGLISH,
     session::ENGLISH,
     doc::ENGLISH,

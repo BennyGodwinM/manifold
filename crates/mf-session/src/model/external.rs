@@ -69,7 +69,7 @@ impl Loader<'_> {
         let mut bodies = BTreeMap::new();
         let mut units = None;
         if self.need_bodies {
-            let (solids, own) = display::solids(&doc, self.features);
+            let (solids, own) = display::solids(&doc, self.features, self.cache);
             let keys = |id| solids.get(&id).copied().into_iter().collect();
             self.units = true;
             let measured = self.numbered(&doc, &keys, path.parent());

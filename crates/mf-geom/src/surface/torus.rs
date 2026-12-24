@@ -15,6 +15,7 @@ use crate::curve::{Curve3, check_range, full_turn};
 use crate::error::GeomError;
 use crate::nurbs::arc::unit_arc;
 use crate::project::SurfaceProjection;
+use crate::reasons::Reason;
 
 /// Torus about frame `z`: tube of radius `minor` around a circle of radius
 /// `major`. `u` is the angle about `z` from `x`; `v` the angle round the tube,
@@ -59,9 +60,7 @@ impl Torus {
         positive(major)?;
         positive(minor)?;
         if minor >= major {
-            return Err(GeomError::InvalidDimension(
-                "torus minor radius must be below the major radius",
-            ));
+            return Err(GeomError::InvalidDimension(Reason::TorusRadii));
         }
         Ok(Torus {
             frame,

@@ -9,6 +9,10 @@ use super::build::{Build, New, Sink};
 use crate::error::OpsError;
 use crate::primitives::{degenerate, use_edge};
 
+use crate::limits::ROUNDING;
+
+use crate::reason::Reason;
+
 /// A coedge of a loop being assembled.
 struct Use {
     /// `None` for an edge that has vanished.
@@ -62,7 +66,7 @@ impl Build<'_> {
             let face = self
                 .body
                 .face(fid)
-                .ok_or_else(|| self.cx.invalid("missing face".into()))?
+                .ok_or_else(|| self.cx.invalid(Reason::MissingFace))?
                 .clone();
             let mut loops = Vec::with_capacity(face.loops.len());
             for &l in &face.loops {
@@ -100,7 +104,7 @@ impl Build<'_> {
         let c = self
             .body
             .coedge(id)
-            .ok_or_else(|| self.cx.invalid("missing coedge".into()))?;
+            .ok_or_else(|| self.cx.invalid(Reason::MissingCoedge))?;
         let old_end = self.body.coedge_vertices(id).map(|v| v.1);
         let Some(edge) = c.edge else {
             let v = self.vertex(c.vertex.unwrap_or(VertexId(u32::MAX)))?;
@@ -166,7 +170,7 @@ impl Build<'_> {
         }
         let pc = if e.range == old.range {
             (c.pcurve.clone(), c.pcurve_range)
-        } else if f0 >= -1e-9 && f1 <= 1.0 + 1e-9 {
+        } else if f0 >= -ROUNDING && f1 <= 1.0 + ROUNDING {
             let r = c.pcurve_range;
             (c.pcurve.clone(), Interval::new(r.lerp(f0), r.lerp(f1)))
         } else {
@@ -205,9 +209,7 @@ impl Build<'_> {
             let back = chain[at].end != e.ends[0];
             let (from, to) = (usize::from(back), usize::from(!back));
             if chain[at].end != e.ends[from] {
-                return Err(self
-                    .cx
-                    .unsupported(format!("the face at vertex {v} does not close up")));
+                return Err(self.cx.unsupported(Reason::FaceAtVertexOpen { vertex: v }));
             }
             let (spec, _) = self.coedge(surface, e, back, None)?;
             let added = Use {

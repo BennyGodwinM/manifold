@@ -15,6 +15,26 @@ use super::region::{Place, curve_distance, holds, inside, loop_box, param_step};
 use super::split::Graph;
 use crate::error::OpsError;
 
+use crate::limits::{MEET, ROUNDING};
+
+use crate::reason::Reason;
+
+/// Fractions across a piece at which interior points are looked for: the middle
+/// first, then spread so that no hole hides them all.
+const ACROSS: [f64; 9] = [0.5, 0.37, 0.63, 0.23, 0.79, 0.11, 0.91, 0.03, 0.97];
+
+/// Sine of the angle between a ray and a face below which the hit is grazing
+/// and another ray is tried.
+const GRAZING_SINE: f64 = 1e-3;
+/// Tolerances round a probe point that must be clear of every face.
+const PROBE_CLEAR: f64 = 8.0;
+/// Tolerances of clearance at which a probe is good enough to stop looking.
+const PROBE_AMPLE: f64 = 100.0;
+/// Tolerances by which face boxes are widened to find candidate hits.
+const CANDIDATES: f64 = 16.0;
+/// Most interior points of a piece tried before it is called too thin.
+const PROBES: usize = 8;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Class {
     Inside,
@@ -89,7 +109,7 @@ fn interior(cx: &Cx, m: &Model, g: &Graph, s: &SubFace) -> Vec<DVec3> {
         lines[0] = Some(line);
     }
     let mut found: Vec<(f64, DVec3)> = Vec::new();
-    for k in [0.5, 0.37, 0.63, 0.23, 0.79, 0.11, 0.91, 0.03, 0.97] {
+    for k in ACROSS {
         let v = lo + (hi - lo) * k;
         let mut cuts = Vec::new();
         for (n, (l, b)) in s.loops.iter().zip(&boxes).enumerate() {
@@ -134,19 +154,19 @@ fn interior(cx: &Cx, m: &Model, g: &Graph, s: &SubFace) -> Vec<DVec3> {
                 for &(e, b) in &bounding {
                     let farther = b.is_some_and(|b| {
                         let off = (b.min - p).max(p - b.max).max(DVec3::ZERO);
-                        off.length() > clear * (1.0 + 1e-9) + cx.tol.linear
+                        off.length() > clear * (1.0 + ROUNDING) + cx.tol.linear
                     });
                     if !farther {
                         let e = &g.edges[e];
                         clear = clear.min(curve_distance(&e.curve, e.range, p, cx.tol).0);
                     }
                 }
-                if clear > 8.0 * cx.tol.linear {
+                if clear > PROBE_CLEAR * cx.tol.linear {
                     found.push((clear, p));
                 }
             }
         }
-        if found.iter().any(|c| c.0 > 100.0 * cx.tol.linear) {
+        if found.iter().any(|c| c.0 > PROBE_AMPLE * cx.tol.linear) {
             break;
         }
     }
@@ -207,7 +227,7 @@ fn cast(
 ) -> Result<Option<bool>, OpsError> {
     let partial = carriers.filter(|_| body == 0);
     // The tree holds boxes before they are widened by a few tolerances.
-    let margin = 16.0 * cx.tol.linear;
+    let margin = CANDIDATES * cx.tol.linear;
     let meets = |b: &Aabb3| ray_meets_box(p, d, &b.inflate(margin));
     // The faces the ray may meet, in the order of the body's ids.
     let mut near = Vec::new();
@@ -268,15 +288,14 @@ fn cast(
             if place == Place::Out {
                 continue;
             }
-            if h.t <= 4.0 * cx.tol.linear {
-                return Err(cx.unsupported(format!(
-                    "a face piece touches {} where they do not coincide",
-                    face.describe()
-                )));
+            if h.t <= MEET * cx.tol.linear {
+                return Err(cx.unsupported(Reason::TouchesNotCoincide {
+                    face: face.describe(),
+                }));
             }
             if place == Place::On
                 || h.kind == HitKind::Tangent
-                || face.surface.normal(h.u, h.v).dot(d).abs() < 1e-3
+                || face.surface.normal(h.u, h.v).dot(d).abs() < GRAZING_SINE
             {
                 return Ok(None);
             }
@@ -324,10 +343,9 @@ fn point_class(
             return Ok(if odd { Class::Inside } else { Class::Outside });
         }
     }
-    Err(cx.unsupported(format!(
-        "{}: inside or outside cannot be decided",
-        face.describe()
-    )))
+    Err(cx.unsupported(Reason::FaceUndecidable {
+        face: face.describe(),
+    }))
 }
 
 fn root(parent: &mut [usize], mut i: usize) -> usize {
@@ -349,8 +367,10 @@ fn piece_class(
     let face = &m.faces[s.face];
     // A point that cannot be decided, as one next to a contact may not, gives
     // way to the next one.
-    let mut class = Err(cx.unsupported(format!("{}: a piece is too thin", face.describe())));
-    for p in interior(cx, m, g, s).into_iter().take(8) {
+    let mut class = Err(cx.unsupported(Reason::PieceTooThin {
+        face: face.describe(),
+    }));
+    for p in interior(cx, m, g, s).into_iter().take(PROBES) {
         class = point_class(cx, m, g, carriers, s.face, p);
         if class.is_ok() {
             break;
@@ -439,24 +459,23 @@ pub(crate) fn classify(
                     let e = groups.remove(&root(&mut parent, i));
                     return Err(e
                         .and_then(Result::err)
-                        .unwrap_or_else(|| cx.unsupported("inside or outside cannot be decided")));
+                        .unwrap_or_else(|| cx.unsupported(Reason::Undecidable)));
                 }
-                None => return Err(cx.unsupported("inside or outside cannot be decided")),
+                None => return Err(cx.unsupported(Reason::Undecidable)),
             },
         });
     }
     for i in 0..pieces.len() {
         let r = root(&mut parent, i);
         if classes[r] != classes[i] {
-            return Err(cx.unsupported(format!(
-                "{} and {} are connected but classify differently",
-                m.faces[pieces[r].face].describe(),
-                m.faces[pieces[i].face].describe()
-            )));
+            return Err(cx.unsupported(Reason::ClassifyDiffers {
+                first: m.faces[pieces[r].face].describe(),
+                second: m.faces[pieces[i].face].describe(),
+            }));
         }
     }
     if (0..pieces.len()).any(|i| anchored[i] && classes[root(&mut parent, i)] != Class::Outside) {
-        return Err(cx.unsupported("a face beside a carried one is not outside"));
+        return Err(cx.unsupported(Reason::CarriedNotOutside));
     }
     Ok(pieces
         .into_iter()

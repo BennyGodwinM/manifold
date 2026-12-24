@@ -120,6 +120,11 @@ impl Mesh {
         self.indices.len() / 3
     }
 
+    /// Sets the box from the positions and edge points.
+    pub fn compute_bounds(&mut self) {
+        self.bounds = bounds_of(&self.positions, &self.edge_lines);
+    }
+
     /// Compact binary form for the display cache.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();

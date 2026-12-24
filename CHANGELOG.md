@@ -72,6 +72,10 @@ this version has not been released.
 - Patterns and Mirror take sketch-based features and holes as their object, not dress-up
   features or other patterns.
 - Draft on extrusions only for lines and arcs.
+- Pad, Pocket, Hole, booleans, fillets and chamfers cost in proportion to what they change.
+  Thickness, Draft and Shell still work on the whole solid, so their time grows with its size.
+- Each feature keeps its own copy of the solid. The memory of a long history is held to
+  `model.result_cache_mb` (512 MB by default); results beyond it are rebuilt when needed.
 
 ## [0.1.0] - 2026-12-23
 

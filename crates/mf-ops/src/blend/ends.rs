@@ -11,6 +11,12 @@ use super::strip::{Strip, smooth, uses};
 use super::sweep::Sweep;
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+
+/// Sine below which a strip's sweep counts as square to a flat end face:
+/// an exact-geometry case that only rounding may disturb.
+const SQUARE_SINE: f64 = 1e-9;
+
 pub(super) struct Ends<'a> {
     pub(super) cx: &'a Cx<'a>,
     pub(super) body: &'a Body,
@@ -81,10 +87,9 @@ impl Ends<'_> {
             .and_then(|c| self.body.coedge(c))
             .and_then(|c| c.edge)
             .ok_or_else(|| {
-                self.cx.unsupported(format!(
-                    "edge {} ends at a singular point of a face",
-                    self.strips[s].edge
-                ))
+                self.cx.unsupported(Reason::SingularEnd {
+                    edge: self.strips[s].edge,
+                })
             })
     }
 
@@ -104,9 +109,11 @@ impl Ends<'_> {
         if n == expected {
             Ok(())
         } else {
-            Err(self.cx.unsupported(format!(
-                "{n} edges meet at vertex {v}; only {expected} can be handled there"
-            )))
+            Err(self.cx.unsupported(Reason::VertexValence {
+                count: n,
+                vertex: v,
+                expected,
+            }))
         }
     }
 
@@ -114,17 +121,17 @@ impl Ends<'_> {
         self.body
             .face(face)
             .map(|f| f.surface.clone())
-            .ok_or_else(|| self.cx.invalid("the body refers to a missing face".into()))
+            .ok_or_else(|| self.cx.invalid(Reason::MissingFace))
     }
 
-    pub(super) fn fail(&self, s: usize, reason: String) -> OpsError {
+    pub(super) fn fail(&self, s: usize, why: Reason) -> OpsError {
         let strip = &self.strips[s];
-        self.cx.invalid(format!(
-            "edge {} between {} and {}: {reason}",
-            strip.edge,
-            self.cx.describe(self.body, strip.faces[0]),
-            self.cx.describe(self.body, strip.faces[1])
-        ))
+        self.cx.invalid(Reason::OnEdge {
+            edge: strip.edge,
+            first: self.cx.describe(self.body, strip.faces[0]),
+            second: self.cx.describe(self.body, strip.faces[1]),
+            cause: why.into(),
+        })
     }
 
     pub(super) fn mixed(&self, members: &[usize], v: VertexId) -> Result<(), OpsError> {
@@ -132,9 +139,7 @@ impl Ends<'_> {
         if members.iter().all(|&m| self.strips[m].convex == first) {
             Ok(())
         } else {
-            Err(self.cx.unsupported(format!(
-                "mixed convexity at vertex {v}: convex and concave edges meet there"
-            )))
+            Err(self.cx.unsupported(Reason::MixedConvexity { vertex: v }))
         }
     }
 
@@ -170,10 +175,10 @@ impl Ends<'_> {
                 nominal
             } else {
                 if self.faces(beside)? != [strip.faces[i]; 2] || self.strip_of(beside).is_some() {
-                    return Err(self.cx.unsupported(format!(
-                        "closed edge {} shares its vertex with edge {beside}",
-                        strip.edge
-                    )));
+                    return Err(self.cx.unsupported(Reason::ClosedEdgeSharesVertex {
+                        edge: strip.edge,
+                        beside,
+                    }));
                 }
                 seams += 1;
                 let e = self
@@ -182,12 +187,10 @@ impl Ends<'_> {
                     .ok_or_else(|| self.cx.no_edge(beside))?;
                 // The seam must cross the trim line where the section does.
                 if e.curve.closest_point(nominal, self.cx.tol).distance > self.cx.tol.linear {
-                    return Err(self.cx.unsupported(format!(
-                        "the seam of {} does not cross the trim line of edge {} squarely, \
-                         or the radius is too large for the face",
-                        self.cx.describe(self.body, strip.faces[i]),
-                        strip.edge
-                    )));
+                    return Err(self.cx.unsupported(Reason::SeamNotSquare {
+                        face: self.cx.describe(self.body, strip.faces[i]),
+                        edge: strip.edge,
+                    }));
                 }
                 nominal
             };
@@ -220,9 +223,7 @@ impl Ends<'_> {
                 if self.tangent(s, self.strips[g].edge, v)? {
                     self.join(s, k, g, None)
                 } else {
-                    Err(self
-                        .cx
-                        .unsupported(format!("two edges cross sharply at vertex {v}")))
+                    Err(self.cx.unsupported(Reason::SharpCross { vertex: v }))
                 }
             }
             [Some(g), Some(h)] => self.corner(s, k, [g, h]),
@@ -248,11 +249,10 @@ impl Ends<'_> {
         v: VertexId,
     ) -> Result<(), OpsError> {
         if self.tangent(s, edge, v)? && !smooth(self.body, edge, self.cx.angle) {
-            return Err(self.cx.unsupported(format!(
-                "edge {} continues tangentially into edge {edge}: select the whole chain \
-                 or turn tangency propagation on",
-                self.strips[s].edge
-            )));
+            return Err(self.cx.unsupported(Reason::ChainNotSelected {
+                edge: self.strips[s].edge,
+                next: edge,
+            }));
         }
         Ok(())
     }
@@ -262,17 +262,15 @@ impl Ends<'_> {
         let (v, at) = self.vertex(s, k)?;
         let faces = self.strips[s].faces;
         if beside[0] == beside[1] {
-            return Err(self.cx.unsupported(format!(
-                "the edge is split at vertex {v} between the same two faces"
-            )));
+            return Err(self.cx.unsupported(Reason::EdgeSplit { vertex: v }));
         }
         let end = self.other_face(beside[0], faces[0])?;
         let second = self.other_face(beside[1], faces[1])?;
         if faces.contains(&end) || faces.contains(&second) {
-            return Err(self.cx.unsupported(format!(
-                "several faces close edge {} at vertex {v}",
-                self.strips[s].edge
-            )));
+            return Err(self.cx.unsupported(Reason::SeveralFacesClose {
+                edge: self.strips[s].edge,
+                vertex: v,
+            }));
         }
         let divider = if end == second {
             self.valence(v, 3)?;
@@ -298,10 +296,10 @@ impl Ends<'_> {
         let ta = strip.sweep.coords(hits[0], t).0;
         let tb = strip.sweep.coords(hits[1], t).0;
         let square = match (&surface, strip.sweep) {
-            (Surface::Plane(p), Sweep::Linear(f)) => p.frame().z.cross(f.z).length() <= 1e-9,
+            (Surface::Plane(p), Sweep::Linear(f)) => p.frame().z.cross(f.z).length() <= SQUARE_SINE,
             (Surface::Plane(p), Sweep::Revolved(f)) => {
                 let n = p.frame().z;
-                n.dot(f.z).abs() <= 1e-9
+                n.dot(f.z).abs() <= SQUARE_SINE
                     && (f.origin - p.frame().origin).dot(n).abs() <= self.cx.tol.linear
             }
             _ => false,
@@ -353,9 +351,9 @@ impl Ends<'_> {
         let mut wanted = [mine, far];
         wanted.sort_unstable();
         if between != wanted {
-            return Err(self.cx.unsupported(format!(
-                "the faces round vertex {v} do not close up as expected"
-            )));
+            return Err(self
+                .cx
+                .unsupported(Reason::VertexFacesUnexpected { vertex: v }));
         }
         if self.tangent(s, self.strips[g].edge, v)? {
             self.join(s, k, g, Some((other, 1 - i)))

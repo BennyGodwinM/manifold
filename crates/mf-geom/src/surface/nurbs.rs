@@ -12,6 +12,7 @@ use crate::nurbs::basis::{basis_derivs, find_span};
 use crate::nurbs::knots;
 use crate::nurbs::ops::{Hom, Spline};
 use crate::project::SurfaceProjection;
+use crate::reasons::Reason;
 
 /// Tensor-product NURBS surface with clamped knot vectors. The control net is
 /// stored with `u` outer: point `(i, j)` is at index `i * count_v + j`.
@@ -85,7 +86,7 @@ impl NurbsSurface {
         knots::validate(degrees.0, nu, &knots_u)?;
         knots::validate(degrees.1, nv, &knots_v)?;
         if nu.checked_mul(nv) != Some(points.len()) {
-            return Err(GeomError::InvalidNurbs("control net size mismatch"));
+            return Err(GeomError::InvalidNurbs(Reason::ControlNetSize));
         }
         check_net(&points, weights.as_deref())?;
         Ok(NurbsSurface {
@@ -230,7 +231,9 @@ impl NurbsSurface {
     pub fn elevate_degree(&self, d: Direction, by: usize) -> Result<Self, GeomError> {
         let s = self.spline(d);
         if s.degree + by.min(MAX_DEGREE + 1) > MAX_DEGREE {
-            return Err(GeomError::InvalidNurbs("degree would exceed the maximum"));
+            return Err(GeomError::InvalidNurbs(Reason::DegreeAboveMaximum {
+                maximum: MAX_DEGREE,
+            }));
         }
         Ok(self.with_spline(d, s.elevate(by)))
     }

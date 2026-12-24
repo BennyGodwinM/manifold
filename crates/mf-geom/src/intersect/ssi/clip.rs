@@ -13,6 +13,21 @@ use crate::error::GeomError;
 use crate::limits::SolveOptions;
 use crate::surface::{ParamSurface, Surface};
 
+/// Cuts closer than this share of the range are one cut.
+const SAME_CUT: f64 = 1e-9;
+
+/// Growth of a bounding box as a share of its diagonal, so that nothing on its
+/// faces is lost.
+const BOX_GROWTH: f64 = 0.01;
+/// Arcs shorter than this many linear tolerances are not curves of their own.
+const SHORTEST_ARC: f64 = 10.0;
+
+/// A surface moving less than this per unit parameter does not move at all
+/// (rounding noise of the derivative).
+const FLAT_RATE: f64 = 1e-12;
+/// Rounding allowance on a whole turn, in radians of curve parameter.
+const TURN_SLACK: f64 = 1e-9;
+
 /// A whole exact intersection curve, before clipping.
 pub(crate) struct Exact {
     pub curve: Curve3,
@@ -30,7 +45,7 @@ fn window(cx: &Context, curve: &Curve3, d: Interval) -> Result<Interval, GeomErr
     for side in cx.sides {
         let Some(b) = side.bounds() else { continue };
         let Curve3::Line(line) = curve else { continue };
-        let b: Aabb3 = b.inflate(1.0 + 0.01 * b.diagonal().length());
+        let b: Aabb3 = b.inflate(1.0 + BOX_GROWTH * b.diagonal().length());
         let reach = b
             .corners()
             .iter()
@@ -61,7 +76,7 @@ fn clip_line(cx: &Context, curve: &Curve3, mut range: Interval) -> Vec<Interval>
             let slack = side.slack(i);
             let flat = match side.periods()[i] {
                 Some(_) => true,
-                None => rate[i].abs() <= 1e-12,
+                None => rate[i].abs() <= FLAT_RATE,
             };
             if flat {
                 let mut x = DVec2::new(side.u.mid(), side.v.mid());
@@ -99,7 +114,7 @@ fn clip_line(cx: &Context, curve: &Curve3, mut range: Interval) -> Vec<Interval>
     }
     cuts.sort_by(f64::total_cmp);
     cuts.windows(2)
-        .filter(|w| w[1] - w[0] > 10.0 * cx.tol.linear)
+        .filter(|w| w[1] - w[0] > SHORTEST_ARC * cx.tol.linear)
         .map(|w| Interval { lo: w[0], hi: w[1] })
         .collect()
 }
@@ -191,7 +206,7 @@ fn jumps(cx: &Context, curve: &Curve3, left: Interval, right: Interval) -> bool 
         let singular = side
             .singular_points()
             .iter()
-            .any(|s| s.distance(p) <= 10.0 * cx.tol.linear);
+            .any(|s| s.distance(p) <= SHORTEST_ARC * cx.tol.linear);
         singular
             || (0..2).any(|i| side.periods()[i].is_some_and(|period| d[i].abs() > 0.5 * period))
     })
@@ -201,9 +216,9 @@ fn jumps(cx: &Context, curve: &Curve3, left: Interval, right: Interval) -> bool 
 fn clip_bounded(cx: &Context, curve: &Curve3, range: Interval) -> Result<Vec<Interval>, GeomError> {
     // An arc of a closed curve is clipped as any other bounded range: only a
     // whole turn may be joined round from its end to its start.
-    let periodic = curve.is_periodic() && range.length() >= TAU - 1e-9;
+    let periodic = curve.is_periodic() && range.length() >= TAU - TURN_SLACK;
     let mut cuts = breakpoints(cx, curve, range)?;
-    let small = 1e-9 * range.length();
+    let small = SAME_CUT * range.length();
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() <= small);
     let mut pieces = Vec::new();
@@ -260,7 +275,8 @@ fn clip_bounded(cx: &Context, curve: &Curve3, range: Interval) -> Result<Vec<Int
             joined[0] = range;
         }
     }
-    joined.retain(|p| curve.eval(p.lo).distance(curve.eval(p.mid())) > 10.0 * cx.tol.linear);
+    joined
+        .retain(|p| curve.eval(p.lo).distance(curve.eval(p.mid())) > SHORTEST_ARC * cx.tol.linear);
     Ok(joined)
 }
 

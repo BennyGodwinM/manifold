@@ -33,11 +33,14 @@ pub struct SolveOptions {
     pub max_depth: usize,
     /// Most cells one intersection search may visit.
     pub max_cells: usize,
+    /// Most nodes one marched surface intersection piece may have (also
+    /// bounded by `max_cells`).
+    pub max_march_nodes: usize,
 }
 
 impl Default for SolveOptions {
     /// 100 iterations, 16 curve samples, 8 surface samples, 24 candidates,
-    /// subdivision depth 80 and 400 000 cells.
+    /// subdivision depth 80, 400 000 cells and 100 000 march nodes.
     fn default() -> Self {
         Self {
             max_iterations: 100,
@@ -46,6 +49,7 @@ impl Default for SolveOptions {
             max_candidates: 24,
             max_depth: 80,
             max_cells: 400_000,
+            max_march_nodes: 100_000,
         }
     }
 }

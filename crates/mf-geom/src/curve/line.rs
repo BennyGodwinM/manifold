@@ -7,6 +7,7 @@ use super::{Nurbs, ParamCurve, check_range};
 use crate::error::GeomError;
 use crate::point::Point;
 use crate::project::CurveProjection;
+use crate::reasons::Reason;
 
 /// Line `origin + t * direction` with unit direction, so `t` is distance.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -43,7 +44,7 @@ impl<P: Point> TryFrom<LineData<P>> for Line<P> {
     fn try_from(d: LineData<P>) -> Result<Self, GeomError> {
         let unit = (d.direction.length() - 1.0).abs() <= Tol::default().angular;
         if !unit || !d.origin.is_finite() {
-            return Err(GeomError::InvalidVector("line direction must be unit"));
+            return Err(GeomError::InvalidVector(Reason::DirectionNotUnit));
         }
         Ok(Line {
             origin: d.origin,
@@ -57,9 +58,9 @@ impl<P: Point> Line<P> {
     pub fn new(origin: P, direction: P) -> Result<Self, GeomError> {
         let direction = direction
             .unit()
-            .ok_or(GeomError::InvalidVector("line direction is zero"))?;
+            .ok_or(GeomError::InvalidVector(Reason::DirectionZero))?;
         if !origin.is_finite() {
-            return Err(GeomError::InvalidVector("line origin is not finite"));
+            return Err(GeomError::InvalidVector(Reason::PointNotFinite));
         }
         Ok(Line { origin, direction })
     }

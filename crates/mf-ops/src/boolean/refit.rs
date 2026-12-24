@@ -10,6 +10,23 @@ use mf_math::{DMat3, DVec3, Interval, Tol};
 
 use super::pcurve::{DEGREE, through};
 
+use crate::limits::MISSED;
+
+/// Points a curve is first fitted through: enough for one turn of a circle.
+const ANCHORS: usize = 8;
+
+/// Fractions of a span at which a fit is checked: off the fitted points and
+/// not symmetric, so that an oscillation cannot vanish at all of them.
+const PROBE_AT: [f64; 5] = [0.07, 0.3, 0.5, 0.7, 0.93];
+
+/// Share of [`MIN_SINE`] under which the Newton system counts as singular.
+const SINGULAR: f64 = 1e-2;
+/// Newton stops when a step is this share of the fit tolerance.
+const CONVERGED: f64 = 1e-3;
+/// Rounding of a point's coordinates, in units of the last place, below which a
+/// Newton step cannot improve it.
+const ULPS: f64 = 8.0;
+
 /// The curve aims to stay this much closer to the surfaces than the tolerance.
 const FINE: f64 = 1e-3;
 /// Most spans of a refitted curve.
@@ -46,12 +63,14 @@ impl Pair<'_> {
                 return None;
             }
             let jacobian = DMat3::from_cols(n, m, across).transpose();
-            if jacobian.determinant().abs() < MIN_SINE * 1e-2 {
+            if jacobian.determinant().abs() < MIN_SINE * SINGULAR {
                 return None;
             }
             let step = jacobian.inverse() * DVec3::new(a, b, c);
             p -= step;
-            if step.length() <= 1e-3 * FINE * self.tol.linear + 8.0 * f64::EPSILON * p.length() {
+            if step.length()
+                <= CONVERGED * FINE * self.tol.linear + ULPS * f64::EPSILON * p.length()
+            {
                 return Some(p);
             }
         }
@@ -72,7 +91,7 @@ impl Pair<'_> {
             };
         }
         let points = through(data);
-        let follows = [0.07, 0.3, 0.5, 0.7, 0.93].iter().all(|&s| {
+        let follows = PROBE_AT.iter().all(|&s| {
             let p: DVec3 = super::pcurve::bernstein(s)
                 .iter()
                 .zip(points)
@@ -94,14 +113,14 @@ pub(crate) fn refit(
 ) -> Option<(Curve3, Interval)> {
     let pair = Pair { surfaces, tol };
     let anchor = |i: usize| {
-        let t = range.lerp(i as f64 / 8.0);
+        let t = range.lerp(i as f64 / ANCHORS as f64);
         let along = guide.derivs(t)[1].try_normalize()?;
         pair.onto(guide.eval(t), along)
     };
-    let mut anchors = (0..=8).map(anchor).collect::<Option<Vec<_>>>()?;
+    let mut anchors = (0..=ANCHORS).map(anchor).collect::<Option<Vec<_>>>()?;
     // A closed curve must close exactly.
     if guide.eval(range.lo).distance(guide.eval(range.hi)) <= tol.linear {
-        anchors[8] = anchors[0];
+        anchors[ANCHORS] = anchors[0];
     }
     let mut stack: Vec<(DVec3, DVec3)> = anchors.windows(2).map(|w| (w[0], w[1])).rev().collect();
     let mut knots = vec![0.0; DEGREE + 1];
@@ -109,7 +128,7 @@ pub(crate) fn refit(
     let (mut spans, mut length) = (0, 0.0);
     while let Some((a, b)) = stack.pop() {
         let Some(span) = pair.span(a, b) else {
-            if spans + stack.len() >= MAX_SPANS || a.distance(b) <= 10.0 * tol.linear {
+            if spans + stack.len() >= MAX_SPANS || a.distance(b) <= MISSED * tol.linear {
                 return None;
             }
             let chord = (b - a).try_normalize()?;

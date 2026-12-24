@@ -22,6 +22,10 @@ use super::sweep::Sweep;
 use crate::error::OpsError;
 use crate::primitives::use_edge;
 
+use crate::limits::{BESIDE, MEET};
+
+use crate::reason::{Cause, Reason};
+
 /// An edge of the new body with its geometry.
 #[derive(Clone)]
 pub(super) struct New {
@@ -119,25 +123,16 @@ impl Build<'_> {
             Sink::Local(s) => (!self.removed.contains(&v) && self.body.vertex(v).is_some())
                 .then(|| s.keep_vertex(v)),
         };
-        found.ok_or_else(|| {
-            self.cx
-                .unsupported(format!("vertex {v} is used by something the blend removes"))
-        })
+        found.ok_or_else(|| self.cx.unsupported(Reason::VertexInTheWay { vertex: v }))
     }
 
-    fn too_large(&self, what: String) -> OpsError {
-        self.cx.invalid(format!(
-            "the radius or setback is too large for the adjacent faces: {what}"
-        ))
+    fn too_large(&self, why: Reason) -> OpsError {
+        self.cx.invalid(Reason::TooLarge { cause: why.into() })
     }
 
     fn fit(&self, surface: &Surface, curve: &Curve3, range: Interval) -> Result<Pcurve, OpsError> {
-        pcurve(surface, curve, range, self.cx.tol).ok_or_else(|| {
-            self.cx.unsupported(
-                "a trim curve cannot be followed in a face's parameter space to the tolerance"
-                    .into(),
-            )
-        })
+        pcurve(surface, curve, range, self.cx.tol)
+            .ok_or_else(|| self.cx.unsupported(Reason::TrimCurveNotFollowed))
     }
 
     fn old_edges(&mut self) -> Result<(), OpsError> {
@@ -184,7 +179,7 @@ impl Build<'_> {
             if self.collapse
                 && new[0] == new[1]
                 && at(new[0]).is_some()
-                && (range.hi - range.lo).abs() <= 2.0 * self.cx.tol.linear
+                && (range.hi - range.lo).abs() <= BESIDE * self.cx.tol.linear
             {
                 self.gone.insert(id, new[0]);
                 continue;
@@ -194,8 +189,8 @@ impl Build<'_> {
                 .length(range, self.cx.tol)
                 .ok()
                 .filter(|_| range.hi > range.lo);
-            if length.is_none_or(|l| l <= 2.0 * self.cx.tol.linear) {
-                return Err(self.too_large(format!("edge {id} is used up")));
+            if length.is_none_or(|l| l <= BESIDE * self.cx.tol.linear) {
+                return Err(self.too_large(Reason::EdgeUsedUp { edge: id }));
             }
             let made = self.add(e.curve.clone(), range, new);
             self.kept.insert(id, made);
@@ -208,9 +203,7 @@ impl Build<'_> {
             let closed = strip.closed(self.body);
             let ends = self.plan.ends[s];
             let [Some(e0), Some(e1)] = ends else {
-                return Err(self
-                    .cx
-                    .invalid(format!("edge {}: an end was not resolved", strip.edge)));
+                return Err(self.cx.invalid(Reason::EndNotResolved { edge: strip.edge }));
             };
             let mut made = Vec::with_capacity(2);
             for i in 0..2 {
@@ -227,15 +220,12 @@ impl Build<'_> {
                     Sweep::Revolved(_) => strip.section.ends[i].x,
                 };
                 let ends = [self.points[p], self.points[q]];
-                if (range.hi - range.lo) * scale <= 2.0 * self.cx.tol.linear {
+                if (range.hi - range.lo) * scale <= BESIDE * self.cx.tol.linear {
                     if self.collapse && ends[0] == ends[1] {
                         made.push(None);
                         continue;
                     }
-                    return Err(self.too_large(format!(
-                        "a trim line of edge {} has no length left",
-                        strip.edge
-                    )));
+                    return Err(self.too_large(Reason::TrimLineGone { edge: strip.edge }));
                 }
                 made.push(Some(match self.shared_rail(&strip.rails[i], ends) {
                     Some(other) => other,
@@ -285,7 +275,7 @@ impl Build<'_> {
         }
         if let Some((f, to)) = near {
             pc = shifted(surface, pc, f, to, self.cx.tol)
-                .ok_or_else(|| self.cx.invalid("cannot move a pcurve by a period".into()))?;
+                .ok_or_else(|| self.cx.invalid(Reason::PeriodShift))?;
         }
         Ok((use_edge(e.id, back, pc.clone()), pc))
     }
@@ -347,7 +337,7 @@ pub(crate) fn build(
     // Trim lines from two old corners may end at one point of a used-up face.
     let mut points: Vec<VertexId> = Vec::with_capacity(plan.points.len());
     for (n, &(_, p)) in plan.points.iter().enumerate() {
-        let near = 4.0 * cx.tol.linear;
+        let near = MEET * cx.tol.linear;
         let same = plan.points[..n]
             .iter()
             .position(|q| q.1.distance(p) <= near);
@@ -377,9 +367,7 @@ pub(crate) fn build(
 }
 
 fn invalid_result(cx: &Cx, defects: &[mf_topo::Defect]) -> OpsError {
-    cx.invalid(format!(
-        "the radius or setback is too large for the adjacent faces, or a trim line runs into \
-         another feature: the result would be invalid ({})",
-        defects.first().map(ToString::to_string).unwrap_or_default()
-    ))
+    cx.invalid(Reason::BlendInvalidResult {
+        cause: Cause::defect(defects.first()),
+    })
 }

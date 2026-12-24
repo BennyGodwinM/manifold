@@ -7,6 +7,7 @@
 //! method) and Delaunay is restored away from the constraints.
 
 mod constrain;
+mod exact;
 mod insert;
 
 use mf_math::{DVec2, Sign, incircle, orient2d};
@@ -55,6 +56,8 @@ struct Tri {
 
 struct Mesh {
     p: Vec<DVec2>,
+    /// The points in grid steps, where all are on the grid.
+    g: Option<Vec<[i64; 2]>>,
     t: Vec<Tri>,
     /// A triangle using each vertex.
     vt: Vec<u32>,
@@ -63,6 +66,8 @@ struct Mesh {
     prev: Vec<u32>,
     /// Triangle on the hull edge from a vertex to its successor.
     hull: Vec<u32>,
+    /// Triangles changed by a flip since the list was last cleared.
+    changed: Vec<u32>,
 }
 
 fn after(i: usize) -> usize {
@@ -75,7 +80,11 @@ fn before(i: usize) -> usize {
 
 impl Mesh {
     fn orient(&self, a: u32, b: u32, c: u32) -> Sign {
-        orient2d(self.p[a as usize], self.p[b as usize], self.p[c as usize])
+        let (a, b, c) = (a as usize, b as usize, c as usize);
+        match &self.g {
+            Some(g) => exact::orient(g[a], g[b], g[c]),
+            None => orient2d(self.p[a], self.p[b], self.p[c]),
+        }
     }
 
     /// Points the bookkeeping at triangle `t` after it changed.
@@ -133,6 +142,7 @@ impl Mesh {
         self.redirect(bp, t, u);
         self.register(t);
         self.register(u);
+        self.changed.extend([t, u]);
         Some((t, u))
     }
 
@@ -147,8 +157,13 @@ impl Mesh {
         let Some(j) = other.n.iter().position(|&n| n == t) else {
             return false;
         };
-        let [a, b, c] = tri.v.map(|v| self.p[v as usize]);
-        incircle(a, b, c, self.p[other.v[j] as usize]) == Sign::Positive
+        let d = other.v[j] as usize;
+        let [a, b, c] = tri.v.map(|v| v as usize);
+        let sign = match &self.g {
+            Some(g) => exact::in_circle(g[a], g[b], g[c], g[d]),
+            None => incircle(self.p[a], self.p[b], self.p[c], self.p[d]),
+        };
+        sign == Sign::Positive
     }
 
     /// Flips until every edge opposite the first vertex of the listed
@@ -286,14 +301,18 @@ pub(crate) fn triangulate_from(
         }
     }
     let mut mesh = Mesh {
+        g: exact::steps(&p),
         p,
         t: Vec::with_capacity(2 * order.len()),
         vt: vec![NONE; n],
         next: vec![NONE; n],
         prev: vec![NONE; n],
         hull: vec![NONE; n],
+        changed: Vec::new(),
     };
     mesh.sweep(&order)?;
+    // The sweep leaves every edge Delaunay.
+    mesh.changed.clear();
     if !mesh.t.is_empty() {
         let mut star = Vec::new();
         for &[a, b] in constraints {
@@ -308,7 +327,7 @@ pub(crate) fn triangulate_from(
             }
         }
         if !constraints.is_empty() {
-            mesh.restore();
+            mesh.restore_changed();
         }
         let mut stack = Vec::new();
         for p in inner as u32..n as u32 {

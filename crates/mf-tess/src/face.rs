@@ -14,6 +14,7 @@ use crate::cdt;
 use crate::edges::{EdgeSamples, segments, steps_spanned};
 use crate::error::TessError;
 use crate::options::TessOptions;
+use crate::reuse::FaceMesh;
 use crate::to_f32;
 
 /// Round-off of a count of segments, not a tolerance on the model.
@@ -41,13 +42,6 @@ pub(crate) struct FacePlan {
     pub step: [Option<f64>; 2],
     /// Whether the point cap made the grid coarser than asked.
     pub capped: bool,
-}
-
-/// Triangles of one face with local indices.
-pub(crate) struct FaceMesh {
-    pub positions: Vec<[f32; 3]>,
-    pub normals: Vec<[f32; 3]>,
-    pub triangles: Vec<[u32; 3]>,
 }
 
 /// Parameter box of a loop with period shifts applied.
@@ -271,6 +265,7 @@ pub(crate) fn mesh_face(
         positions,
         normals,
         triangles,
+        tag: std::sync::OnceLock::new(),
     })
 }
 

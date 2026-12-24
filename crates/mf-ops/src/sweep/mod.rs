@@ -27,6 +27,8 @@ use mf_topo::{BodyBuilder, CoedgeSpec, EdgeId, FaceName, Role};
 use crate::error::OpsError;
 use crate::primitives::{bad, geom, line2, span, use_edge};
 
+use crate::reason::Reason;
+
 fn name(role: Role, element: u64) -> Option<FaceName> {
     Some(FaceName::new(0, role, element))
 }
@@ -100,7 +102,7 @@ fn plane_pcurve(
             )?;
             Ok((Curve2::Nurbs(flat), edge.range))
         }
-        Curve3::Ellipse(_) => Err(bad(op, "internal: ellipse edges are not built")),
+        Curve3::Ellipse(_) => Err(bad(op, Reason::InternalEllipseEdge)),
     }
 }
 

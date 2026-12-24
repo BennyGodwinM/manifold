@@ -53,6 +53,7 @@ mod error;
 mod ids;
 pub mod integrate;
 pub mod name;
+mod reason;
 mod separated;
 mod splice;
 #[doc(hidden)]
@@ -67,6 +68,7 @@ pub use check::{Defect, DefectKind};
 pub use entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 pub use error::TopoError;
 pub use ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+pub use reason::Reason;
 pub use splice::{Rewrite, Splice};
 pub use transform::reflection;
 

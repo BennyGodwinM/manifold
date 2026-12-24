@@ -12,6 +12,9 @@ use crate::ids::{EdgeId, FaceId, VertexId};
 
 /// Tolerances a vertex must keep from others.
 const CLEAR: f64 = 4.0;
+/// New vertices and edges beyond which the answer is not carried over: a cost
+/// trade-off only, the answer is the same when asked for later.
+const MOST_NEW: usize = 256;
 
 impl Body {
     /// Whether no vertex is within four linear tolerances of another or of an
@@ -36,7 +39,7 @@ impl Body {
         };
         // Where much is new, looking at it piece by piece costs more than the
         // whole, which is then left to whoever asks.
-        if vertices.len() + edges.len() > 256 {
+        if vertices.len() + edges.len() > MOST_NEW {
             return;
         }
         let tol = Tol {

@@ -80,6 +80,8 @@ pub struct OpenDocument {
     /// Warnings of the last rebuild.
     pub(crate) warnings: BTreeMap<NodeId, Msg>,
     pub(crate) followings: Followings,
+    /// Integrals of faces measured before.
+    pub(crate) faces: crate::moments::Faces,
     /// Bytes of meshes kept that nothing shows.
     pub(crate) spare_mesh_bytes: usize,
     /// Nodes whose `shown` entry has an error.

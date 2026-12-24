@@ -11,6 +11,20 @@ use super::strip::Strip;
 use super::sweep::Sweep;
 use crate::error::OpsError;
 
+use crate::limits::{MISSED, ROUNDING};
+
+use crate::reason::{Blends, Reason};
+use mf_geom::Mm;
+
+/// Slack of a box round a face, relative to its size: rounding only.
+const BOX_ROUNDING: f64 = 1e-9;
+/// Smallest margin round a blend, as a share of its size, so that the sampled
+/// outlines cannot slip between two samples.
+const SAMPLING_SHARE: f64 = 2e-3;
+/// Overlap widths are reported to this many steps per millimetre (a
+/// nanometre), so that rounding noise does not show in the message.
+const REPORT_STEPS_PER_MM: f64 = 1e6;
+
 /// Segments per side of the sliver outline.
 const OUTLINE: usize = 64;
 /// Samples per edge tested against it.
@@ -85,7 +99,7 @@ fn reach(s: &Strip, polygon: &[DVec2], full: bool, margin: f64) -> Option<Aabb3>
     };
     let corner = |i: usize| f.origin + f.x * x[i & 1] + f.y * y[i >> 1 & 1] + f.z * z[i >> 2];
     let b = Aabb3::from_points((0..8).map(corner));
-    Some(b.inflate(margin + 1e-9 * (b.diagonal().length() + 1.0)))
+    Some(b.inflate(margin + BOX_ROUNDING * (b.diagonal().length() + 1.0)))
 }
 
 pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsError> {
@@ -96,7 +110,7 @@ pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsErr
             .iter()
             .fold(0.0_f64, |m, q| m.max(q.distance(s.corner)));
         // Above the sagitta of the flattened arcs.
-        let margin = (10.0 * cx.tol.linear).max(2e-3 * size);
+        let margin = (MISSED * cx.tol.linear).max(SAMPLING_SHARE * size);
         let full = s.closed(body);
         let reach = reach(s, &polygon, full, margin);
         for id in body.edge_ids() {
@@ -121,11 +135,10 @@ pub(crate) fn check(cx: &Cx, body: &Body, strips: &[Strip]) -> Result<(), OpsErr
                 }
                 let (inside, near) = distance_to(&polygon, q);
                 if inside && near > margin {
-                    return Err(cx.invalid(format!(
-                        "the radius or setback is too large: the blend of edge {} would cut \
-                         through edge {id}",
-                        s.edge
-                    )));
+                    return Err(cx.invalid(Reason::CutsThrough {
+                        edge: s.edge,
+                        other: id,
+                    }));
                 }
             }
         }
@@ -165,7 +178,7 @@ fn band(s: &Strip, side: usize) -> Option<Band> {
 /// By how much two blends facing each other across a flat face reach into each
 /// other (zero where they exactly use it up), if they face each other at all.
 fn excess(a: &Band, b: &Band, tol: f64) -> Option<f64> {
-    let slack = 1e-9;
+    let slack = ROUNDING;
     if a.along.cross(b.along).length() > slack || a.into.dot(b.into) > slack - 1.0 {
         return None;
     }
@@ -186,7 +199,11 @@ pub(crate) fn overlaps(
     strips: &[Strip],
     fillet: bool,
 ) -> Result<(), OpsError> {
-    let what = if fillet { "fillets" } else { "chamfers" };
+    let blends = if fillet {
+        Blends::Fillets
+    } else {
+        Blends::Chamfers
+    };
     for (n, s) in strips.iter().enumerate() {
         for g in &strips[n + 1..] {
             for (i, &face) in s.faces.iter().enumerate() {
@@ -197,22 +214,23 @@ pub(crate) fn overlaps(
                 let Some(over) = excess(&a, &b, cx.tol.linear) else {
                     continue;
                 };
-                let between = format!(
-                    "the {what} of edges {} and {} on {}",
-                    s.edge,
-                    g.edge,
-                    cx.describe(body, face)
-                );
                 if over > cx.tol.linear {
-                    let over = (over * 1e6).round() / 1e6;
-                    return Err(cx.invalid(format!(
-                        "{between} overlap by {over}: the radius or setback is too large"
-                    )));
+                    let over = (over * REPORT_STEPS_PER_MM).round() / REPORT_STEPS_PER_MM;
+                    return Err(cx.invalid(Reason::BlendsOverlap {
+                        blends: blends.clone(),
+                        first: s.edge,
+                        second: g.edge,
+                        face: cx.describe(body, face),
+                        over: Mm(over),
+                    }));
                 }
                 if fillet && over >= -cx.tol.linear {
-                    return Err(cx.unsupported(format!(
-                        "{between} use up the whole face: a full-round fillet is not supported"
-                    )));
+                    return Err(cx.unsupported(Reason::FaceUsedUp {
+                        blends: blends.clone(),
+                        first: s.edge,
+                        second: g.edge,
+                        face: cx.describe(body, face),
+                    }));
                 }
             }
         }

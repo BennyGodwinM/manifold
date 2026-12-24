@@ -7,11 +7,20 @@ use crate::curve::{Nurbs, ParamCurve};
 use crate::limits::{ROUNDING_ULPS, SolveOptions};
 use crate::point::{Point, angle_between};
 
+/// Rounding units within which two values or two distances are the same.
+const SAME_VALUE: f64 = 4.0 * f64::EPSILON;
+/// Rounding units of a parameter step below which the iteration has stalled.
+const STALLED: f64 = 2.0 * f64::EPSILON;
+
+/// Newton steps for the foot on an ellipse; it converges in a few from the
+/// start used.
+const FOOT_STEPS: usize = 8;
+
 /// Eccentric angle of the point of the ellipse `(a cos t, b sin t)` closest to
 /// `(y0, y1)`. Ties (query on an axis of symmetry) are broken towards positive
 /// coordinates.
 pub(crate) fn ellipse_foot(a: f64, b: f64, y0: f64, y1: f64) -> f64 {
-    if (a - b).abs() <= 4.0 * f64::EPSILON * a.max(b) {
+    if (a - b).abs() <= SAME_VALUE * a.max(b) {
         return if y0 == 0.0 && y1 == 0.0 {
             0.0
         } else {
@@ -70,7 +79,7 @@ pub(crate) fn ellipse_foot(a: f64, b: f64, y0: f64, y1: f64) -> f64 {
         (value, slope)
     };
     let mut t = (x1 / b).atan2(x0 / a);
-    for _ in 0..8 {
+    for _ in 0..FOOT_STEPS {
         let (value, slope) = f(t);
         let next = t - value / slope;
         if !(slope > 0.0 && f(next).0.abs() < value.abs()) {
@@ -124,10 +133,10 @@ fn polish<P: Point>(
         if !(slope > 0.0 && next > a && next < b) {
             next = 0.5 * a + 0.5 * b;
         }
-        if (next - t).abs() <= 2.0 * f64::EPSILON * t.abs().max(b.abs()) || next == a || next == b {
+        if (next - t).abs() <= STALLED * t.abs().max(b.abs()) || next == a || next == b {
             // Keep the last iterate: it satisfies orthogonality best.
             let last = CurveProjection::new(next, at(next)[0], p);
-            if last.distance <= best.distance * (1.0 + 4.0 * f64::EPSILON) {
+            if last.distance <= best.distance * (1.0 + SAME_VALUE) {
                 best = last;
             }
             break;

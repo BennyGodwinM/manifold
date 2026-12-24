@@ -11,6 +11,10 @@ use super::pcurve::{Pcurve, reversed};
 use super::solve::signed;
 use crate::error::OpsError;
 
+use crate::limits::BESIDE;
+
+use crate::reason::Reason;
+
 /// Samples along a candidate curve tested against both surfaces.
 const SAMPLES: usize = 7;
 
@@ -142,14 +146,9 @@ pub(super) fn refit(
     surfaces: [&Surface; 2],
     (a, b): (DVec3, DVec3),
 ) -> Result<Refit, OpsError> {
-    let gone = || {
-        cx.invalid(
-            "the offset or angle is too large: an edge would vanish or turn over (the wall is \
-             thicker than the part allows, or a face would disappear)",
-        )
-    };
+    let gone = || cx.invalid(Reason::EdgeVanishes);
     let closed = old.start == old.end;
-    if !closed && a.distance(b) <= 2.0 * cx.tol.linear {
+    if !closed && a.distance(b) <= BESIDE * cx.tol.linear {
         return Err(gone());
     }
     let candidate = match &old.curve {
@@ -176,12 +175,8 @@ pub(super) fn refit(
         _ => {
             let moved = 0.5 * (a - old.curve.eval(old.range.lo) + b - old.curve.eval(old.range.hi));
             let hint = old.curve.eval(old.range.mid()) + moved;
-            intersection(cx, old, surfaces, (a, b), hint)?.ok_or_else(|| {
-                cx.invalid(
-                    "two neighbouring faces no longer meet along an edge: the change is too \
-                     large, or faces joined tangentially are not moved together",
-                )
-            })?
+            intersection(cx, old, surfaces, (a, b), hint)?
+                .ok_or_else(|| cx.invalid(Reason::FacesNoLongerMeet))?
         }
     };
     let along = found.curve.derivs(found.range.mid())[1].dot(old.curve.derivs(old.range.mid())[1]);

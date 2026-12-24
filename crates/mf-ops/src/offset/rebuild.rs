@@ -15,8 +15,10 @@ use super::{interfere, solve};
 use crate::error::OpsError;
 use crate::primitives::{degenerate, use_edge};
 
+use crate::reason::{Cause, Reason};
+
 fn missing(cx: &Cx) -> OpsError {
-    cx.invalid("the body refers to something it does not hold")
+    cx.invalid(Reason::Inconsistent)
 }
 
 /// The apex or pole of `surface` nearest `old`.
@@ -90,12 +92,10 @@ fn new_points(
                 guides.push((across, old));
             }
         }
-        out.push(solve::meet(cx, &around, &guides, old).ok_or_else(|| {
-            cx.invalid(format!(
-                "the faces at vertex {v} no longer meet in one point: the change is too large, \
-                 or a face would need new neighbours"
-            ))
-        })?);
+        out.push(
+            solve::meet(cx, &around, &guides, old)
+                .ok_or_else(|| cx.invalid(Reason::VertexPartsCompany { vertex: v.index() }))?,
+        );
     }
     Ok(out)
 }
@@ -161,12 +161,11 @@ fn coedge_pcurve(
         .map(|uv| uv[usize::from(edge.faces[0] != face)].clone());
     let pc = match given {
         Some(pc) => pc,
-        None => fit(surface, &edge.refit.curve, edge.refit.range, cx.tol).ok_or_else(|| {
-            cx.unsupported("an edge cannot be followed in a face's parameter space")
-        })?,
+        None => fit(surface, &edge.refit.curve, edge.refit.range, cx.tol)
+            .ok_or_else(|| cx.unsupported(Reason::EdgeNotFollowed))?,
     };
     let pc = if back { reversed(&pc) } else { pc };
-    shifted(surface, pc, old, cx.tol).ok_or_else(|| cx.invalid("cannot move a pcurve by a period"))
+    shifted(surface, pc, old, cx.tol).ok_or_else(|| cx.invalid(Reason::PeriodShift))
 }
 
 /// The pole or apex side of the parameter rectangle on the new surface.
@@ -267,10 +266,9 @@ pub(super) fn run(
         b.build_carrying(cx.tol, &[body], &carried)
     };
     let built = built.map_err(|source| match source {
-        TopoError::Invalid(defects) => cx.invalid(format!(
-            "the change is too large for the part: the result would be invalid ({})",
-            defects.first().map(ToString::to_string).unwrap_or_default()
-        )),
+        TopoError::Invalid(defects) => cx.invalid(Reason::OffsetInvalidResult {
+            cause: Cause::defect(defects.first()),
+        }),
         source => OpsError::Topology {
             operation: cx.op,
             source,

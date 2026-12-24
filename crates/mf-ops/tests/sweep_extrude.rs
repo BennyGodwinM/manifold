@@ -7,6 +7,7 @@ use std::f64::consts::{PI, TAU};
 
 use mf_geom::Surface;
 use mf_math::DVec3;
+use mf_ops::Cause;
 use mf_ops::OpsError;
 use mf_ops::sweep::{Profile, ProfileCurve, extrude};
 use mf_topo::{Body, Role};
@@ -178,7 +179,13 @@ fn draft_errors() {
     };
     for p in [&square, &disc] {
         let e = extrude(p, f, 0.0, 10.0, None, 0.5, &t).unwrap_err();
-        assert!(e.to_string().contains("collapses"), "{e}");
+        assert!(
+            matches!(
+                Cause::ops(&e).code(),
+                "ops.draft.collapses_curve" | "ops.profile.no_area" | "ops.profile.curves_cross"
+            ),
+            "{e}"
+        );
     }
     let e = Profile {
         outer: ellipse(v(0.0, 0.0), 2.0, 1.0, 0.0, 1),

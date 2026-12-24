@@ -8,6 +8,7 @@ use crate::cache::Cache;
 use crate::entity::{BodyKind, Coedge, Edge, Face, Loop, Shell, Vertex};
 use crate::error::TopoError;
 use crate::ids::{CoedgeId, EdgeId, Entity, FaceId, LoopId, ShellId, VertexId};
+use crate::reason::Reason;
 
 /// The plain contents of a body: the serialised form. Turning it into a
 /// [`Body`] validates every index and cross-reference, but not the geometry;
@@ -56,11 +57,11 @@ impl TryFrom<BodyData> for Body {
     }
 }
 
-fn fail<T>(entity: Entity, reason: &'static str) -> Result<T, TopoError> {
+fn fail<T>(entity: Entity, reason: Reason) -> Result<T, TopoError> {
     Err(TopoError::Structure { entity, reason })
 }
 
-fn need(ok: bool, entity: Entity, reason: &'static str) -> Result<(), TopoError> {
+fn need(ok: bool, entity: Entity, reason: Reason) -> Result<(), TopoError> {
     if ok { Ok(()) } else { fail(entity, reason) }
 }
 
@@ -85,72 +86,68 @@ fn validate(d: &BodyData) -> Result<(), TopoError> {
     need(
         counts.iter().all(|&n| u32::try_from(n).is_ok()),
         Entity::Body,
-        "too many entities",
+        Reason::TooManyEntities,
     )?;
     let [nv, ne, nc, nl, nf, ns] = counts;
     for (i, v) in d.vertices.iter().enumerate() {
         let at = Entity::Vertex(VertexId::from_index(i));
-        need(v.point.is_finite(), at, "point is not finite")?;
+        need(v.point.is_finite(), at, Reason::PointNotFinite)?;
     }
     for (i, e) in d.edges.iter().enumerate() {
         let at = Entity::Edge(EdgeId::from_index(i));
         need(
             e.start.index() < nv && e.end.index() < nv,
             at,
-            "vertex id out of range",
+            Reason::VertexIdOutOfRange,
         )?;
-        need(range_ok(&e.curve, e.range), at, "bad parameter range")?;
+        need(range_ok(&e.curve, e.range), at, Reason::ParamRange)?;
     }
     for (i, c) in d.coedges.iter().enumerate() {
         let at = Entity::Coedge(CoedgeId::from_index(i));
         need(
             c.edge.is_none_or(|e| e.index() < ne),
             at,
-            "edge id out of range",
+            Reason::EdgeIdOutOfRange,
         )?;
         need(
             c.vertex.is_none_or(|v| v.index() < nv),
             at,
-            "vertex id out of range",
+            Reason::VertexIdOutOfRange,
         )?;
         need(
             c.edge.is_some() != c.vertex.is_some(),
             at,
-            "needs exactly one of an edge and a vertex",
+            Reason::EdgeOrVertex,
         )?;
-        need(c.loop_.index() < nl, at, "loop id out of range")?;
+        need(c.loop_.index() < nl, at, Reason::LoopIdOutOfRange)?;
         need(
             c.next.index() < nc && c.prev.index() < nc,
             at,
-            "coedge id out of range",
+            Reason::CoedgeIdOutOfRange,
         )?;
         need(
             c.mate.is_none_or(|m| m.index() < nc),
             at,
-            "mate id out of range",
+            Reason::MateIdOutOfRange,
         )?;
-        need(
-            range_ok(&c.pcurve, c.pcurve_range),
-            at,
-            "bad pcurve parameter range",
-        )?;
+        need(range_ok(&c.pcurve, c.pcurve_range), at, Reason::PcurveRange)?;
     }
     for (i, c) in d.coedges.iter().enumerate() {
         let at = Entity::Coedge(CoedgeId::from_index(i));
         let next = &d.coedges[c.next.index()];
-        need(next.prev.index() == i, at, "next/prev are not inverse")?;
-        need(next.loop_ == c.loop_, at, "next is in another loop")?;
+        need(next.prev.index() == i, at, Reason::NextPrevNotInverse)?;
+        need(next.loop_ == c.loop_, at, Reason::NextInOtherLoop)?;
     }
     // `next` is now a permutation, so every walk returns to its start.
     let mut walked = 0;
     for (i, l) in d.loops.iter().enumerate() {
         let at = Entity::Loop(LoopId::from_index(i));
-        need(l.face.index() < nf, at, "face id out of range")?;
-        need(l.first_coedge.index() < nc, at, "coedge id out of range")?;
+        need(l.face.index() < nf, at, Reason::FaceIdOutOfRange)?;
+        need(l.first_coedge.index() < nc, at, Reason::CoedgeIdOutOfRange)?;
         need(
             d.coedges[l.first_coedge.index()].loop_.index() == i,
             at,
-            "first coedge belongs to another loop",
+            Reason::FirstCoedgeElsewhere,
         )?;
         let mut c = l.first_coedge;
         loop {
@@ -161,40 +158,48 @@ fn validate(d: &BodyData) -> Result<(), TopoError> {
             }
         }
     }
-    need(walked == nc, Entity::Body, "coedges outside their loop")?;
+    need(walked == nc, Entity::Body, Reason::CoedgesOutsideLoop)?;
     let mut loop_used = vec![false; nl];
     for (i, f) in d.faces.iter().enumerate() {
         let at = Entity::Face(FaceId::from_index(i));
-        need(f.shell.index() < ns, at, "shell id out of range")?;
-        need(!f.loops.is_empty(), at, "face has no loop")?;
+        need(f.shell.index() < ns, at, Reason::ShellIdOutOfRange)?;
+        need(!f.loops.is_empty(), at, Reason::FaceWithoutLoop)?;
         for &l in &f.loops {
-            need(l.index() < nl, at, "loop id out of range")?;
+            need(l.index() < nl, at, Reason::LoopIdOutOfRange)?;
             need(
                 d.loops[l.index()].face.index() == i,
                 at,
-                "loop belongs to another face",
+                Reason::LoopOtherFace,
             )?;
-            need(!loop_used[l.index()], at, "loop listed twice")?;
+            need(!loop_used[l.index()], at, Reason::LoopListedTwice)?;
             loop_used[l.index()] = true;
         }
     }
-    need(loop_used.iter().all(|&u| u), Entity::Body, "orphan loop")?;
+    need(
+        loop_used.iter().all(|&u| u),
+        Entity::Body,
+        Reason::OrphanLoop,
+    )?;
     let mut face_used = vec![false; nf];
     for (i, s) in d.shells.iter().enumerate() {
         let at = Entity::Shell(ShellId::from_index(i));
-        need(!s.faces.is_empty(), at, "shell has no face")?;
+        need(!s.faces.is_empty(), at, Reason::ShellWithoutFace)?;
         for &f in &s.faces {
-            need(f.index() < nf, at, "face id out of range")?;
+            need(f.index() < nf, at, Reason::FaceIdOutOfRange)?;
             need(
                 d.faces[f.index()].shell.index() == i,
                 at,
-                "face belongs to another shell",
+                Reason::FaceOtherShell,
             )?;
-            need(!face_used[f.index()], at, "face listed twice")?;
+            need(!face_used[f.index()], at, Reason::FaceListedTwice)?;
             face_used[f.index()] = true;
         }
     }
-    need(face_used.iter().all(|&u| u), Entity::Body, "orphan face")
+    need(
+        face_used.iter().all(|&u| u),
+        Entity::Body,
+        Reason::OrphanFace,
+    )
 }
 
 macro_rules! arena {

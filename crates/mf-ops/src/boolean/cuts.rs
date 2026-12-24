@@ -15,6 +15,13 @@ use super::refit::refit;
 use super::region::{Place, into_window};
 use crate::error::OpsError;
 
+use crate::limits::ROUNDING;
+
+use crate::reason::{Cause, Reason};
+
+/// Tolerances by which face boxes are widened to find face pairs that meet.
+const CANDIDATES: f64 = 16.0;
+
 /// The intersection curves of one face pair.
 pub(crate) struct PairCurves {
     /// Faces of the first and second body.
@@ -41,7 +48,7 @@ fn broad_phase(cx: &Cx, m: &Model) -> Result<Vec<[usize; 2]>, OpsError> {
     let many = 1 - few;
     let tree = m.face_tree(many);
     // The tree holds boxes before they are widened by a few tolerances.
-    let margin = 16.0 * cx.tol.linear;
+    let margin = CANDIDATES * cx.tol.linear;
     let mut out = Vec::new();
     let mut found = Vec::new();
     for i in m.first[few]..m.first[few] + count[few] {
@@ -53,7 +60,9 @@ fn broad_phase(cx: &Cx, m: &Model) -> Result<Vec<[usize; 2]>, OpsError> {
             if a.bounds.intersects(&m.faces[j].bounds) {
                 out.push(if few == 0 { [i, j] } else { [j, i] });
                 if out.len() > cx.opts.max_face_pairs {
-                    return Err(cx.unsupported("too many face pairs for the pair limit"));
+                    return Err(cx.unsupported(Reason::TooManyFacePairs {
+                        limit: cx.opts.max_face_pairs,
+                    }));
                 }
             }
         }
@@ -63,11 +72,11 @@ fn broad_phase(cx: &Cx, m: &Model) -> Result<Vec<[usize; 2]>, OpsError> {
 }
 
 fn failed(cx: &Cx, m: &Model, [a, b]: [usize; 2], e: &GeomError) -> OpsError {
-    cx.unsupported(format!(
-        "{} and {}: {e}",
-        m.faces[a].describe(),
-        m.faces[b].describe()
-    ))
+    cx.unsupported(Reason::FacePairFailed {
+        first: m.faces[a].describe(),
+        second: m.faces[b].describe(),
+        cause: Cause::geom(e),
+    })
 }
 
 /// How many times closer than the tolerance a curve is traced where it cannot
@@ -280,7 +289,7 @@ pub(crate) fn ends(
     let whole = c
         .curve
         .period()
-        .is_some_and(|p| c.range.length() >= p - 1e-9);
+        .is_some_and(|p| c.range.length() >= p - ROUNDING);
     if whole {
         return [None, None];
     }
@@ -299,5 +308,10 @@ pub(crate) fn surface_params(
     p: DVec3,
 ) -> DVec2 {
     let r = surface.closest_point(p, cx.tol);
-    into_window(surface, window, DVec2::new(r.u, r.v), DVec2::splat(1e-9))
+    into_window(
+        surface,
+        window,
+        DVec2::new(r.u, r.v),
+        DVec2::splat(ROUNDING),
+    )
 }

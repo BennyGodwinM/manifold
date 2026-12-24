@@ -10,6 +10,10 @@ use super::meet::{mitre, rail_rail, rail_surface};
 use super::plan::{Corner, End};
 use crate::error::OpsError;
 
+use crate::limits::MEET;
+
+use crate::reason::Reason;
+
 impl Ends<'_> {
     /// Two blends of a tangent chain sharing their section; `through` is the
     /// third edge at the vertex, if any, with the side of `s` it borders.
@@ -29,16 +33,17 @@ impl Ends<'_> {
         let mine = [0, 1].map(|i| strip.sweep.point(strip.section.ends[i], t));
         let theirs = [0, 1].map(|i| next.sweep.point(next.section.ends[i], tg));
         // Which of my sides each of the other's sides continues.
-        let near = |a: DVec3, b: DVec3| a.distance(b) <= 4.0 * self.cx.tol.linear;
+        let near = |a: DVec3, b: DVec3| a.distance(b) <= MEET * self.cx.tol.linear;
         let map = if near(mine[0], theirs[0]) && near(mine[1], theirs[1]) {
             [0, 1]
         } else if near(mine[0], theirs[1]) && near(mine[1], theirs[0]) {
             [1, 0]
         } else {
-            return Err(self.cx.unsupported(format!(
-                "the blends of edges {} and {} do not meet smoothly at vertex {v}",
-                strip.edge, next.edge
-            )));
+            return Err(self.cx.unsupported(Reason::BlendsNotSmooth {
+                first: strip.edge,
+                second: next.edge,
+                vertex: v,
+            }));
         };
         let points = mine.map(|p| self.plan.point(self.cx, v, p));
         if let Some((edge, side)) = through {
@@ -75,7 +80,7 @@ impl Ends<'_> {
         let (strip, next) = (&self.strips[s], &self.strips[g]);
         let j = next
             .side(strip.faces[i])
-            .ok_or_else(|| self.cx.invalid("edges do not share a face".into()))?;
+            .ok_or_else(|| self.cx.invalid(Reason::NoSharedFace))?;
         let (t, tg) = (self.nominal(s, k), self.nominal(g, kg));
         let a =
             rail_rail(self.cx, (strip, i, t), (next, j, tg), at).map_err(|e| self.fail(s, e))?;
@@ -84,12 +89,12 @@ impl Ends<'_> {
             rail_surface(self.cx, strip, 1 - i, &surface, t, at).map_err(|e| self.fail(s, e))?;
         let mine = self.surface(strip.faces[1 - i])?;
         let b2 = rail_surface(self.cx, next, 1 - j, &mine, tg, at).map_err(|e| self.fail(g, e))?;
-        if b.distance(b2) > 4.0 * self.cx.tol.linear {
-            return Err(self.cx.unsupported(format!(
-                "the blends of edges {} and {} reach the sharp edge at vertex {v} at \
-                 different points; only equal setbacks can be mitred",
-                strip.edge, next.edge
-            )));
+        if b.distance(b2) > MEET * self.cx.tol.linear {
+            return Err(self.cx.unsupported(Reason::UnequalMitre {
+                first: strip.edge,
+                second: next.edge,
+                vertex: v,
+            }));
         }
         let pa = self.plan.point(self.cx, v, a);
         let pb = self.plan.point(self.cx, v, b);
@@ -139,9 +144,7 @@ impl Ends<'_> {
         faces.sort_unstable();
         faces.dedup();
         if faces.len() != 3 {
-            return Err(self
-                .cx
-                .unsupported(format!("vertex {v} is not a corner of three faces")));
+            return Err(self.cx.unsupported(Reason::NotThreeFaces { vertex: v }));
         }
         // The point of each face where its two trim lines cross.
         let mut on_face = Vec::with_capacity(3);
@@ -154,9 +157,7 @@ impl Ends<'_> {
                 })
                 .collect();
             let [(a, i, ta), (b, j, tb)] = pair[..] else {
-                return Err(self
-                    .cx
-                    .unsupported(format!("vertex {v} is not a corner of three faces")));
+                return Err(self.cx.unsupported(Reason::NotThreeFaces { vertex: v }));
             };
             let p = rail_rail(
                 self.cx,
@@ -182,13 +183,10 @@ impl Ends<'_> {
                     .sweep
                     .point(strip.section.ends[i], meet)
                     .distance(p[i])
-                    > 4.0 * self.cx.tol.linear
+                    > MEET * self.cx.tol.linear
             });
             if off {
-                return Err(self.cx.unsupported(format!(
-                    "the three blends at vertex {v} do not close with one section each \
-                     (unequal setbacks or an oblique corner)"
-                )));
+                return Err(self.cx.unsupported(Reason::UnequalCorner { vertex: v }));
             }
             if let super::section::Cut::Arc { centre, .. } = strip.section.cut {
                 centres[m] = strip.sweep.point(centre, meet);

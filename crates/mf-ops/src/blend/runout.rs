@@ -10,6 +10,8 @@ use super::meet::{Arc, curves};
 use super::plan::End;
 use crate::error::OpsError;
 
+use crate::reason::Reason;
+
 /// How the dividing edge lies to the corner the blend replaces.
 pub(super) enum Divider {
     /// It carries straight on from the neighbouring edge on side `side`, away
@@ -31,10 +33,10 @@ impl Ends<'_> {
     ) -> Result<Divider, OpsError> {
         let strip = &self.strips[s];
         let refused = || {
-            self.cx.unsupported(format!(
-                "several faces close edge {} at vertex {v}",
-                strip.edge
-            ))
+            self.cx.unsupported(Reason::SeveralFacesClose {
+                edge: strip.edge,
+                vertex: v,
+            })
         };
         let rest: Vec<EdgeId> = self
             .body
@@ -123,7 +125,7 @@ impl Ends<'_> {
                 let cut = self.plan.point(self.cx, v, hit);
                 self.plan.shorten(self.cx, self.body, edge, v, cut)?;
                 let [first, second] = split(&arc, hit, self.cx.tol)
-                    .ok_or_else(|| self.fail(s, "the end curve cannot be split".into()))?;
+                    .ok_or_else(|| self.fail(s, Reason::EndCurveNotSplit))?;
                 // `first` is the piece at the start of the arc's range.
                 let (a, b) = (points[0], points[1]);
                 let (curve, more) = if arc.from_a {

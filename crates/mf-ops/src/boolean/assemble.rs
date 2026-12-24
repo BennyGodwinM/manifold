@@ -14,6 +14,8 @@ use super::{Cx, Op};
 use crate::error::OpsError;
 use crate::mass::mass_properties;
 
+use crate::reason::{Cause, Face, Faces, Reason};
+
 /// One loop of a face being assembled.
 #[derive(Clone, Copy)]
 pub(crate) enum Slot {
@@ -108,15 +110,14 @@ pub(crate) fn build(
     }
     for list in uses.values() {
         if !(list.len() == 2 && list[0].1 != list[1].1) {
-            let names: Vec<String> = list
+            let names = list
                 .iter()
                 .map(|&(i, _)| m.faces[faces[i].face].describe())
                 .collect();
-            return Err(cx.unsupported(format!(
-                "the result would not be manifold: an edge has {} uses, on {}",
-                list.len(),
-                names.join(", ")
-            )));
+            return Err(cx.unsupported(Reason::NonManifoldEdge {
+                uses: list.len(),
+                faces: Faces(names),
+            }));
         }
     }
     // A vertex where lumps of the result only touch is one vertex of each:
@@ -194,11 +195,10 @@ pub(crate) fn build(
         TopoError::Invalid(defects) => {
             let at = defects.first().map(|d| d.entity);
             let involved = involved(m, faces, &vertices_in_order, &edges_in_order, at);
-            cx.unsupported(format!(
-                "the result would be invalid ({}), at {}",
-                defects.first().map(ToString::to_string).unwrap_or_default(),
-                involved.join(", ")
-            ))
+            cx.unsupported(Reason::BooleanInvalidResult {
+                cause: Cause::defect(defects.first()),
+                faces: Faces(involved),
+            })
         }
         source => OpsError::Topology {
             operation: cx.op,
@@ -217,11 +217,9 @@ pub(crate) fn build(
         .filter(|list| list.iter().any(|&i| lumps[i] != lumps[list[0]]));
     for list in touching {
         if let Some(&i) = list.iter().find(|&&i| cavity(i)) {
-            return Err(cx.unsupported(format!(
-                "the result would not be manifold: a cavity would touch the wall round it \
-                 at a point, on {}",
-                m.faces[faces[i].face].describe()
-            )));
+            return Err(cx.unsupported(Reason::CavityTouches {
+                face: m.faces[faces[i].face].describe(),
+            }));
         }
     }
     Ok(built)
@@ -253,7 +251,7 @@ fn involved(
     vertices: &[usize],
     edges: &[usize],
     at: Option<Entity>,
-) -> Vec<String> {
+) -> Vec<Face> {
     let touches = |f: &Kept| {
         let mut halves = f.loops.iter().flatten();
         match at {
@@ -298,11 +296,11 @@ pub(crate) fn guard(op: Op, cx: &Cx, a: &Body, b: &Body, result: &Body) -> Resul
             .filter(|v| *v > 0.0 && !cx.opts.full_check)
         {
             Some(v) => Ok(v),
-            None => mass_properties(x, 1e-6).map(|p| p.volume),
+            None => mass_properties(x, cx.opts.volume_accuracy).map(|p| p.volume),
         }
     };
     let (va, vb, v) = (volume(a)?, volume(b)?, volume(result)?);
-    let slack = 1e-5 * (va + vb);
+    let slack = cx.opts.volume_slack * (va + vb);
     let (lo, hi) = match op {
         Op::Union => (va.max(vb), va + vb),
         Op::Subtract => ((va - vb).max(0.0), va),
@@ -311,8 +309,10 @@ pub(crate) fn guard(op: Op, cx: &Cx, a: &Body, b: &Body, result: &Body) -> Resul
     if v >= lo - slack && v <= hi + slack {
         Ok(())
     } else {
-        Err(cx.unsupported(format!(
-            "the result has volume {v}, outside [{lo}, {hi}] set by the operands"
-        )))
+        Err(cx.unsupported(Reason::VolumeOutside {
+            volume: v,
+            low: lo,
+            high: hi,
+        }))
     }
 }
